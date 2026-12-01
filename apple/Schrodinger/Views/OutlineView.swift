@@ -53,6 +53,8 @@ struct OutlineView: View {
     @State private var searchIndex = SearchIndex()
     /// The calendar box at the bottom has been pushed off screen (its tab stays, to bring it back).
     @AppStorage("agendaPushed") private var agendaPushed = false
+    /// The calendar box is open in full (swiped up): every calendared item, by day, in a sheet.
+    @State private var agendaFull = false
     @AppStorage("reviewPushed") private var reviewPushed = false
     /// Harp mode (long press the hide/show-all button): the outline holds still and each item is a string; running a
     /// finger across the rows plays each item's note.
@@ -241,7 +243,8 @@ struct OutlineView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !keyboardUp && agendaShown {
-                AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } })
+                AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
+                          onExpand: { finishTyping(); agendaFull = true })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             }
@@ -249,6 +252,10 @@ struct OutlineView: View {
             .animation(.snappy(duration: 0.22), value: calendared.count)
             .animation(.snappy(duration: 0.22), value: reviewing.count)
             .animation(.snappy(duration: 0.22), value: reviewPushed)
+        }
+        // The calendar box in full. Choosing an item closes the sheet and goes to it in the outline.
+        .sheet(isPresented: $agendaFull) {
+            AgendaFullView(items: calendared) { id in agendaFull = false; sel.open(id) }
         }
         // Calendared items are mirrored to the calendar chosen in Settings (if any) whenever one of them changes.
         .task(id: CalendarSync.signature(all) + AppSettings.shared.syncCalendarID) { await CalendarSync.syncAll(container: ctx.container) }
