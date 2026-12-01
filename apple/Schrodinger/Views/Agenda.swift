@@ -116,33 +116,44 @@ struct AgendaFullView: View {
         switch n { case 0: return "Today \u{00B7} " + date; case 1: return "Tomorrow \u{00B7} " + date; case -1: return "Yesterday \u{00B7} " + date; default: return date }
     }
 
+    /// In a window of its own (the Mac): just the list, which fills the window. Otherwise a sheet with a title and Done.
+    var windowed = false
+
     var body: some View {
+        if windowed {
+            list
+        } else {
+            NavigationStack {
+                list
+                    .navigationTitle("Calendar")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+            }
+            .font(Appearance.shared.font.font(.body))
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            #if os(macOS)
+            .frame(minWidth: 420, idealWidth: 520, minHeight: 420, idealHeight: 600)
+            #endif
+        }
+    }
+
+    private var list: some View {
         // Reading a deleted model traps; the view can render once more after an item is deleted.
         let live = items.filter { !$0.isDeleted && $0.modelContext != nil }
         let today = Calendar.current.startOfDay(for: Date())
-        NavigationStack {
-            List {
-                if live.isEmpty { Text("Nothing is on the calendar.").foregroundStyle(.secondary) }
-                ForEach(AgendaFullView.days(live)) { d in
-                    Section {
-                        ForEach(d.items) { n in row(n) }
-                    } header: {
-                        Text(AgendaFullView.title(d.id)).foregroundStyle(d.id < today ? Color.red : Color.secondary)
-                    }
+        return List {
+            if live.isEmpty { Text("Nothing is on the calendar.").foregroundStyle(.secondary) }
+            ForEach(AgendaFullView.days(live)) { d in
+                Section {
+                    ForEach(d.items) { n in row(n) }
+                } header: {
+                    Text(AgendaFullView.title(d.id)).foregroundStyle(d.id < today ? Color.red : Color.secondary)
                 }
             }
-            .navigationTitle("Calendar")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
         }
-        .font(Appearance.shared.font.font(.body))
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 520, minHeight: 420, idealHeight: 600)
-        #endif
     }
 
     @ViewBuilder private func row(_ n: Node) -> some View {
@@ -165,6 +176,28 @@ struct AgendaFullView: View {
         }
     }
 }
+
+#if os(macOS)
+/// The Mac's calendar window: the full calendar view in a standard window of its own, which can be resized, zoomed
+/// (green button) and put in full screen, and stays open beside the outline. Opened from the calendar box's up
+/// chevron (or a swipe up on its header), and listed in the Window menu. Choosing an item shows it in the outline.
+struct AgendaWindow: View {
+    static let id = "calendar"
+    @Query private var all: [Node]
+
+    var body: some View {
+        // The same items as the calendar box: dated and not done.
+        let items = all.filter { !$0.isDeleted && $0.due != nil && $0.state != .done }
+        AgendaFullView(items: items, onOpen: { id in
+            ReminderRouter.shared.openID = id   // the outline opens the item (as for a tapped notification)
+            NSApp.windows.first { $0.isVisible && $0.title == "Schrodinger" }?.makeKeyAndOrderFront(nil)
+        }, windowed: true)
+        .font(Appearance.shared.font.font(.body))
+        .frame(minWidth: 300, minHeight: 240)
+        .navigationTitle("Calendar")
+    }
+}
+#endif
 
 /// What is left on screen once the calendar box has been pushed off: a small tab at the bottom edge with the number
 /// of calendared items. Tap it, or drag it up, to bring the box back.
