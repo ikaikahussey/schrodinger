@@ -6,12 +6,16 @@ import SwiftData
 
 /// The box at the bottom of the outline: calendared items, soonest first. Tap one to go to it. Dragging its header
 /// down (or tapping the chevron) pushes the box off the bottom of the screen, where `AgendaTab` stands in for it.
+/// Swiping its header up (or tapping the other chevron) opens the full view: every calendared item, by day
+/// (`AgendaFullView`).
 struct AgendaBox: View {
     let items: [Node]
     let onOpen: (UUID) -> Void
     let onPush: () -> Void
+    var onExpand: () -> Void = {}
     private let rowHeight: CGFloat = 30
-    /// How far the box has been dragged down.
+    /// How far the box has been dragged: down (positive) toward off screen, or up (negative, a short way) toward
+    /// the full view.
     @GestureState private var pull: CGFloat = 0
 
     var body: some View {
@@ -21,13 +25,21 @@ struct AgendaBox: View {
                 Text("CALENDAR").font(PanelPalette.label(.caption2))
                 Text("\(items.count)").font(PanelPalette.label(.caption2)).opacity(0.6)
                 Spacer(minLength: 0)
+                FieldIcon(systemImage: "chevron.up", width: 34, action: onExpand).help("Open the full calendar view").accessibilityLabel("Open full calendar view")
                 FieldIcon(systemImage: "chevron.down", width: 34, action: onPush).help("Push off screen").accessibilityLabel("Hide calendar box")
             }
             .foregroundStyle(Color.ink.opacity(0.55))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 6)
-                .updating($pull) { v, s, _ in s = max(0, v.translation.height) }
-                .onEnded { v in if v.translation.height > 30 || v.predictedEndTranslation.height > 120 { onPush() } })
+                // Down: the box follows the finger. Up: it gives a little (it is about to open in full).
+                .updating($pull) { v, s, _ in let h = v.translation.height; s = h < 0 ? max(-18, h * 0.35) : h }
+                .onEnded { v in
+                    switch AgendaBox.swipe(dy: v.translation.height, predicted: v.predictedEndTranslation.height) {
+                    case .push: onPush()
+                    case .expand: onExpand()
+                    case .none: break
+                    }
+                })
             // Up to three rows show; more scroll.
             ScrollView {
                 VStack(spacing: 0) { ForEach(items) { row($0) } }
@@ -45,6 +57,15 @@ struct AgendaBox: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .offset(y: pull)
         .animation(.snappy(duration: 0.22), value: pull == 0)
+    }
+
+    enum Swipe { case push, expand }
+    /// What a drag on the header means when it ends: far enough (or fast enough) down pushes the box off screen; up
+    /// opens the full view.
+    nonisolated static func swipe(dy: CGFloat, predicted: CGFloat) -> Swipe? {
+        if dy > 30 || predicted > 120 { return .push }
+        if dy < -24 || predicted < -100 { return .expand }
+        return nil
     }
 
     @ViewBuilder private func row(_ n: Node) -> some View {
@@ -66,6 +87,81 @@ struct AgendaBox: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+/// The calendar box opened in full: every calendared item, soonest first, under a heading for each day. Tap one to go
+/// to it. A sheet over the outline; swipe it down (or Done) to close.
+struct AgendaFullView: View {
+    let items: [Node]
+    let onOpen: (UUID) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    struct Day: Identifiable { let id: Date; var items: [Node] }
+    /// The items by calendar day, earliest day first, each day's items soonest first. Items with no date are left out.
+    static func days(_ items: [Node], calendar: Calendar = .current) -> [Day] {
+        var out: [Day] = []
+        let dated = items.compactMap { n in n.due.map { (n, $0) } }.sorted { $0.1 < $1.1 }
+        for (n, due) in dated {
+            let day = calendar.startOfDay(for: due)
+            if let last = out.indices.last, out[last].id == day { out[last].items.append(n) } else { out.append(Day(id: day, items: [n])) }
+        }
+        return out
+    }
+    /// A day's heading: "Today", "Tomorrow", "Yesterday", or the weekday and date.
+    static func title(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let n = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: day)).day ?? 0
+        let date = day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        switch n { case 0: return "Today \u{00B7} " + date; case 1: return "Tomorrow \u{00B7} " + date; case -1: return "Yesterday \u{00B7} " + date; default: return date }
+    }
+
+    var body: some View {
+        // Reading a deleted model traps; the view can render once more after an item is deleted.
+        let live = items.filter { !$0.isDeleted && $0.modelContext != nil }
+        let today = Calendar.current.startOfDay(for: Date())
+        NavigationStack {
+            List {
+                if live.isEmpty { Text("Nothing is on the calendar.").foregroundStyle(.secondary) }
+                ForEach(AgendaFullView.days(live)) { d in
+                    Section {
+                        ForEach(d.items) { n in row(n) }
+                    } header: {
+                        Text(AgendaFullView.title(d.id)).foregroundStyle(d.id < today ? Color.red : Color.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Calendar")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+        }
+        .font(Appearance.shared.font.font(.body))
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 520, minHeight: 420, idealHeight: 600)
+        #endif
+    }
+
+    @ViewBuilder private func row(_ n: Node) -> some View {
+        if let due = n.due {
+            let late = due < (due.hasTime ? Date() : Calendar.current.startOfDay(for: Date()))
+            Button { onOpen(n.id) } label: {
+                HStack(spacing: 10) {
+                    Text(due.hasTime ? due.formatted(date: .omitted, time: .shortened) : "All day")
+                        .font(Appearance.shared.font.font(.caption, weight: .semibold))
+                        .foregroundStyle(late ? Color.red : Color.ink.opacity(0.6))
+                        .frame(width: 72, alignment: .leading).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(n.title.isEmpty ? "New item" : n.title).font(Appearance.shared.font.font(.body))
+                        .foregroundStyle(Color.ink).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel((n.title.isEmpty ? "New item" : n.title) + ", " + due.agendaLabel)
         }
     }
 }

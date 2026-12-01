@@ -887,6 +887,36 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(OutlineFile.snapshot(s2).items, file.items)
     }
 
+    // MARK: Calendar box, full view
+
+    func testAgendaSwipeUpOpensFullViewAndDownPushes() {
+        XCTAssertEqual(AgendaBox.swipe(dy: -40, predicted: -40), .expand)
+        XCTAssertEqual(AgendaBox.swipe(dy: -10, predicted: -160), .expand)   // a short, fast flick up
+        XCTAssertEqual(AgendaBox.swipe(dy: 40, predicted: 40), .push)
+        XCTAssertEqual(AgendaBox.swipe(dy: 10, predicted: 200), .push)
+        XCTAssertNil(AgendaBox.swipe(dy: -10, predicted: -20))
+        XCTAssertNil(AgendaBox.swipe(dy: 8, predicted: 20))
+    }
+
+    func testAgendaFullViewGroupsByDaySoonestFirst() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Pacific/Honolulu")!
+        func at(_ d: Int, _ h: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h))! }
+        let p = s.create(title: "P")
+        _ = s.create(title: "late on the 2nd", parentID: p.id, due: at(2, 17))
+        _ = s.create(title: "the 5th", parentID: p.id, due: at(5, 9))
+        _ = s.create(title: "early on the 2nd", parentID: p.id, due: at(2, 8))
+        _ = s.create(title: "the 1st", parentID: p.id, due: at(1, 0))
+        _ = s.create(title: "no date", parentID: p.id)
+        let days = AgendaFullView.days(s.allNodes(), calendar: cal)
+        XCTAssertEqual(days.map(\.id), [at(1, 0), at(2, 0), at(5, 0)])
+        XCTAssertEqual(days.map { $0.items.map(\.title) }, [["the 1st"], ["early on the 2nd", "late on the 2nd"], ["the 5th"]])
+        XCTAssertTrue(AgendaFullView.title(at(2, 0), now: at(2, 13), calendar: cal).hasPrefix("Today"))
+        XCTAssertTrue(AgendaFullView.title(at(3, 0), now: at(2, 13), calendar: cal).hasPrefix("Tomorrow"))
+        XCTAssertTrue(AgendaFullView.title(at(1, 0), now: at(2, 13), calendar: cal).hasPrefix("Yesterday"))
+        XCTAssertFalse(AgendaFullView.title(at(5, 0), now: at(2, 13), calendar: cal).contains("\u{00B7}"))
+    }
+
     // MARK: Selected color (custom scheme)
 
     func testSelectedColorIsTheCustomSchemesOwnOnlyWhenSet() {
