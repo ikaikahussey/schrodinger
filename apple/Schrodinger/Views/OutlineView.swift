@@ -53,8 +53,19 @@ struct OutlineView: View {
     @State private var searchIndex = SearchIndex()
     /// The calendar box at the bottom has been pushed off screen (its tab stays, to bring it back).
     @AppStorage("agendaPushed") private var agendaPushed = false
-    /// The calendar box is open in full (swiped up): every calendared item, by day, in a sheet.
+    /// The calendar box is open in full (swiped up): every calendared item, by day, in a sheet (iPhone/iPad).
     @State private var agendaFull = false
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+    /// The full calendar view: on the Mac a window of its own, which can be resized and expanded; elsewhere a sheet.
+    private func openAgenda() {
+        #if os(macOS)
+        openWindow(id: AgendaWindow.id)
+        #else
+        agendaFull = true
+        #endif
+    }
     @AppStorage("reviewPushed") private var reviewPushed = false
     /// Harp mode (long press the hide/show-all button): the outline holds still and each item is a string; running a
     /// finger across the rows plays each item's note.
@@ -237,7 +248,7 @@ struct OutlineView: View {
             }
             if !keyboardUp && agendaShown {
                 AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
-                          onExpand: { finishTyping(); agendaFull = true })
+                          onExpand: { finishTyping(); openAgenda() })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             }

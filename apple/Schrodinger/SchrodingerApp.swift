@@ -51,6 +51,11 @@ struct SchrodingerApp: App {
             .windowResizability(.contentMinSize)
             .defaultSize(width: 900, height: 820)
             .commands { UndoCommands(); TextSizeCommands() }
+        // The calendar in a window of its own: resizable, with the zoom button and full screen like any window.
+        Window("Calendar", id: AgendaWindow.id) { AgendaWindow() }
+            .modelContainer(container)
+            .windowResizability(.contentMinSize)
+            .defaultSize(width: 440, height: 620)
         Settings { SettingsView().modelContainer(container) }
         #else
         WindowGroup { ContentView().task { ReminderRefresh.schedule() } }
