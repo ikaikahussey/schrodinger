@@ -23,6 +23,31 @@ struct Store {
     }
     func projects() -> [Node] { children(of: nil) }
 
+    // MARK: - Quick notes (items not placed in the outline yet; see `Node.quickNotesID`)
+    /// The quick notes, in the order they are listed below the outline.
+    func quickNotes() -> [Node] { children(of: Node.quickNotesID) }
+    /// A new quick note, after the ones already there.
+    @discardableResult
+    func createQuickNote(title: String = "") -> Node { create(title: title, parentID: Node.quickNotesID) }
+    /// The item is a quick note, or sits under one.
+    func isInQuickNotes(_ n: Node) -> Bool {
+        var cur = n
+        for _ in 0..<256 {   // the limit stops a loop in bad data
+            guard let p = cur.parentID else { return false }
+            if p == Node.quickNotesID { return true }
+            guard let parent = node(p) else { return false }
+            cur = parent
+        }
+        return false
+    }
+    /// Puts a quick note into the outline: at the end of `parentID`'s children, or at the end of the top level (nil).
+    /// What sits under the note goes with it. Does nothing for an item that is not a quick note.
+    func placeQuickNote(_ n: Node, under parentID: UUID? = nil) {
+        guard n.isQuickNote else { return }
+        if let parentID, node(parentID) == nil { return }
+        try? move(n, to: parentID, position: children(of: parentID).count)
+    }
+
     // MARK: - Attachments (photos and links on an item)
     func attachments(for nodeID: UUID) -> [Attachment] {
         let item = Attachment.Kind.item.rawValue   // links between items are not attachments: see itemLinks(of:)
@@ -235,7 +260,7 @@ struct Store {
             tombs[t.nodeID] = nil
             let u = t.undo ?? [:]
             var parent = parentID(t)
-            if let p = parent, node(p) == nil {
+            if let p = parent, p != Node.quickNotesID, node(p) == nil {
                 if let pt = tombs[p] { _ = revive(pt) } else { parent = nil }
             }
             let siblings = children(of: parent)
@@ -317,7 +342,7 @@ struct Store {
             let u = t.undo ?? [:]
             var parent = (u["parent_id"] as? String).flatMap(UUID.init(uuidString:))
             // Its parent is gone and out of the period: show it at the top level.
-            if let p = parent, !live.contains(p), !tombIDs.contains(p) { parent = nil }
+            if let p = parent, p != Node.quickNotesID, !live.contains(p), !tombIDs.contains(p) { parent = nil }
             items.append(Item(row: HistoryRow(id: t.nodeID, depth: 0, title: t.detail, oldTitle: nil, changes: [.deleted], when: t.createdAt,
                                               done: u["state"] as? String == TaskState.done.rawValue, deleted: true),
                               parentID: parent, position: u["position"] as? Int ?? 0))
@@ -346,6 +371,7 @@ struct Store {
             return any
         }
         walk(nil, 0)
+        walk(Node.quickNotesID, 0)   // the quick notes, after the outline (as they are listed)
         return out
     }
 

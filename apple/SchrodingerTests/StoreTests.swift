@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import SwiftData
 @testable import Schrodinger
 
@@ -810,6 +811,110 @@ final class StoreTests: XCTestCase {
         let next = SpotlightIndex.changes(from: old, to: SpotlightIndex.docs(s.allNodes()), known: docs.map(\.id.uuidString))
         XCTAssertEqual(next.index.map(\.title), ["Call Alice"])
         XCTAssertEqual(next.remove, [parent])
+    }
+
+    // MARK: Quick notes
+
+    func testQuickNotesStayOutOfTheOutlineUntilPlaced() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "P")
+        let a = s.create(title: "A", parentID: p.id)
+        let n1 = s.createQuickNote(title: "call Keoni")
+        let n2 = s.createQuickNote(title: "buy rice")
+        let sub = s.create(title: "which kind", parentID: n2.id)
+        XCTAssertEqual(s.projects().map(\.title), ["P"])
+        XCTAssertEqual(s.quickNotes().map(\.title), ["call Keoni", "buy rice"])
+        XCTAssertTrue(n1.isQuickNote); XCTAssertFalse(n1.isProject); XCTAssertFalse(sub.isQuickNote)
+        XCTAssertTrue(s.isInQuickNotes(n1)); XCTAssertTrue(s.isInQuickNotes(sub))
+        XCTAssertFalse(s.isInQuickNotes(a)); XCTAssertFalse(s.isInQuickNotes(p))
+        // Placed under an item: at the end of its children, with what was under it.
+        s.placeQuickNote(n2, under: p.id)
+        XCTAssertEqual(s.children(of: p.id).map(\.title), ["A", "buy rice"])
+        XCTAssertEqual(s.children(of: n2.id).map(\.title), ["which kind"])
+        XCTAssertFalse(s.isInQuickNotes(sub))
+        XCTAssertEqual(s.quickNotes().map(\.title), ["call Keoni"])
+        // Placed with no item named: it becomes a top-level item, after the others.
+        s.placeQuickNote(n1)
+        XCTAssertEqual(s.projects().map(\.title), ["P", "call Keoni"])
+        XCTAssertTrue(n1.isProject); XCTAssertEqual(n1.assignee, .unassigned)
+        XCTAssertTrue(s.quickNotes().isEmpty)
+        // An item that is not a quick note is left where it is; an unknown item to go under changes nothing.
+        s.placeQuickNote(a)
+        XCTAssertEqual(a.parentID, p.id)
+        let n3 = s.createQuickNote(title: "later")
+        s.placeQuickNote(n3, under: UUID())
+        XCTAssertTrue(n3.isQuickNote)
+        // An outline item can be moved among the quick notes (dragged below the outline).
+        try s.move(a, to: Node.quickNotesID, position: 0)
+        XCTAssertEqual(s.quickNotes().map(\.title), ["A", "later"])
+        XCTAssertEqual(s.children(of: p.id).map(\.title), ["buy rice"])
+    }
+
+    func testDeletedQuickNoteShowsInHistoryAndComesBackAsAQuickNote() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        _ = s.create(title: "P")
+        let n = s.createQuickNote(title: "jot"); s.save()
+        let id = n.id
+        let since = Date().addingTimeInterval(-3600)
+        // Quick notes come after the outline, under their own reserved parent (never at the top level).
+        var rows = s.history(since: since)
+        XCTAssertEqual(rows.map(\.title), ["P", "jot"])
+        XCTAssertEqual(rows.last?.parentID, Node.quickNotesID)
+        s.delete(n); s.save()
+        rows = s.history(since: since)
+        let tomb = try XCTUnwrap(rows.first { $0.id == id })
+        XCTAssertTrue(tomb.deleted)
+        let h = OutlineHistory(rows)
+        XCTAssertEqual(h.tombs[Node.quickNotesID]?.map(\.title), ["jot"])
+        XCTAssertNil(h.tombs[nil])
+        let back = try XCTUnwrap(s.reinstate(id)); s.save()
+        XCTAssertTrue(back.isQuickNote)
+        XCTAssertEqual(s.quickNotes().map(\.title), ["jot"])
+        XCTAssertEqual(s.projects().map(\.title), ["P"])
+    }
+
+    func testOutlineFileKeepsQuickNotes() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "P"); _ = s.create(title: "A", parentID: p.id)
+        let q = s.createQuickNote(title: "jot"); _ = s.create(title: "under", parentID: q.id); s.save()
+        let file = try OutlineFile.read(OutlineFile.snapshot(s).data())
+        XCTAssertEqual(file.items.map(\.title), ["P", "A", "jot", "under"])
+        let c2 = try makeContainer(); let s2 = Store(c2.mainContext)
+        XCTAssertEqual(file.load(into: s2), 4)
+        XCTAssertEqual(s2.projects().map(\.title), ["P"])
+        XCTAssertEqual(s2.quickNotes().map(\.title), ["jot"])
+        XCTAssertEqual(s2.children(of: q.id).map(\.title), ["under"])
+        XCTAssertEqual(OutlineFile.snapshot(s2).items, file.items)
+    }
+
+    // MARK: Selected color (custom scheme)
+
+    func testSelectedColorIsTheCustomSchemesOwnOnlyWhenSet() {
+        let look = Appearance.shared, env = EnvironmentValues()
+        let (palette, own, contexts, modes) = (look.palette, look.customSelected, look.customContexts, look.customModes)
+        defer { look.palette = palette; look.customContexts = contexts; look.customModes = modes; look.customSelected = own }
+        func same(_ a: Color, _ b: Color, line: UInt = #line) {
+            let x = a.resolve(in: env), y = b.resolve(in: env)
+            XCTAssertEqual(x.red, y.red, accuracy: 0.002, line: line)
+            XCTAssertEqual(x.green, y.green, accuracy: 0.002, line: line)
+            XCTAssertEqual(x.blue, y.blue, accuracy: 0.002, line: line)
+        }
+        let pick = Color(hex: "112233")
+        // A preset keeps its own "on" color (its second level color), whatever the custom scheme holds.
+        look.palette = .retro70s; look.customSelected = pick.resolve(in: env)
+        same(look.selectedColor, Palette.retro70s.contexts[1])
+        // The custom scheme uses the color chosen for selections.
+        look.palette = .custom
+        same(look.selectedColor, pick)
+        same(PanelPalette.selected, pick)
+        // None chosen: the scheme's second level color, as before.
+        look.customSelected = nil
+        same(look.selectedColor, look.contextColor(1))
+        // Starting again from a preset drops the chosen color.
+        look.customSelected = pick.resolve(in: env)
+        look.copyToCustom(.reef)
+        XCTAssertNil(look.customSelected)
+        same(look.selectedColor, Palette.reef.contexts[1])
     }
 }
 
