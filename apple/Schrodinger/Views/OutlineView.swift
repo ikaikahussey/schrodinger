@@ -67,10 +67,18 @@ struct OutlineView: View {
         #endif
     }
     @AppStorage("reviewPushed") private var reviewPushed = false
-    /// Harp mode (long press the hide/show-all button): the outline holds still and each item is a string; running a
-    /// finger across the rows plays each item's note.
+    /// Xylophone mode (long press the hide/show-all button): the outline holds still, its text goes away and each
+    /// item's oval becomes a key of a keyboard laid on its side; touching or running a finger across the keys plays them.
     @State private var harp = false
-    @State private var harpLastY: CGFloat? = nil
+    /// The keys are laid out as the keyboard (false: each sits on its item's oval). Animated, so the ovals travel
+    /// between the outline and the keyboard.
+    @State private var harpOpen = false
+    /// How far the outline was scrolled when the mode was entered: the keyboard starts at the top of what is on screen.
+    @State private var harpTop: CGFloat = 0
+    /// Counts mode changes, so a delayed step of an earlier change does not run after a later one.
+    @State private var harpGen = 0
+    @State private var harpLast: CGPoint? = nil
+    @State private var harpLastKey: UUID? = nil
     @State private var plucked: UUID? = nil
     @State private var plucks = 0
 
@@ -179,10 +187,14 @@ struct OutlineView: View {
                 // be dragged into position.
                 quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
+            // Xylophone mode: the ovals are drawn by the keyboard (so they can travel), and everything else fades out.
+            .environment(\.xylophone, harp)
+            .opacity(harpOpen ? 0 : 1)
             // Squares start at the first pixel on the left; text keeps its margin on the right.
             .padding(.trailing, 16).padding(.top, 8)
             .coordinateSpace(name: "outline")
             .onPreferenceChange(RowFrameKey.self) { v in Task { @MainActor in drag.frames = v } }
+            .onPreferenceChange(MarkFrameKey.self) { v in Task { @MainActor in drag.marks = v } }
             .overlay(alignment: .topLeading) {
                 if let t = drag.target, drag.id != nil {
                     Rectangle().fill(Color.ink).frame(height: 2)
@@ -191,8 +203,7 @@ struct OutlineView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background { if harp { harpKeys } }
-            .overlay { if harp { harpStrings } }
+            .overlay(alignment: .topLeading) { if harp { harpBoard } }
         }
         .scrollDisabled(drag.id != nil || harp)
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
@@ -388,7 +399,7 @@ struct OutlineView: View {
     private var allFolded: Bool { let f = foldable; return !f.isEmpty && f.allSatisfy(\.collapsed) }
     /// Hide or show every item's children, in the oval motif: a single oval while children are showing, a stack of two
     /// (like an item whose children are hidden) once they are all folded away. Tap to switch.
-    /// Long press: harp mode (the icon becomes a harp; tap it to leave).
+    /// Long press: xylophone mode (the icon becomes a harp; tap it to leave).
     private var foldAllButton: some View {
         let folded = allFolded
         let ink = PanelPalette.text(on: PanelPalette.orange)
@@ -410,11 +421,11 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.2), value: harp)
         .onTapGesture { harp ? setHarp(false) : foldAll(!folded) }
         .onLongPressGesture(minimumDuration: 0.45) { setHarp(!harp) }
-        .help(harp ? "Leave harp mode" : folded ? "Show all items (hold for harp mode)" : "Hide all children (hold for harp mode)")
+        .help(harp ? "Leave xylophone mode" : folded ? "Show all items (hold for xylophone mode)" : "Hide all children (hold for xylophone mode)")
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(harp ? "Leave harp mode" : folded ? "Show all items" : "Hide all children")
-        .accessibilityAction(named: harp ? "Leave harp mode" : "Harp mode") { setHarp(!harp) }
+        .accessibilityLabel(harp ? "Leave xylophone mode" : folded ? "Show all items" : "Hide all children")
+        .accessibilityAction(named: harp ? "Leave xylophone mode" : "Xylophone mode") { setHarp(!harp) }
     }
 
     private func foldAll(_ target: Bool) {
@@ -426,78 +437,125 @@ struct OutlineView: View {
         }
     }
 
+    /// Into the mode: the keys take the ovals' places, then travel to the keyboard (one after another, top first)
+    /// while the rest of the outline fades out. Out of it: the keys travel back to their items and the outline
+    /// fades back in.
     private func setHarp(_ on: Bool) {
-        // Every item is shown, so every item is a string.
-        if on { finishTyping(); foldAll(false) }
-        harpLastY = nil; plucked = nil
-        withAnimation(.snappy(duration: 0.2)) { harp = on }
-    }
-
-    // MARK: Harp
-
-    struct HarpString: Identifiable { let id: UUID; let top: CGFloat; var bottom: CGFloat; let depth: Int; let note: Int }
-
-    /// One key per row on screen; a row's band runs down to the next row. Top to bottom the rows play a chromatic
-    /// scale, one semitone per row, from C4 (four octaves, then it starts again).
-    private var harpRows: [HarpString] {
-        var rows = drag.frames.compactMap { id, f -> HarpString? in
-            guard let n = store.node(id) else { return nil }
-            return HarpString(id: id, top: f.minY, bottom: f.maxY, depth: shownDepth(n), note: 0)
-        }
-        .sorted { $0.top < $1.top }
-        for i in rows.indices.dropLast() { rows[i].bottom = rows[i + 1].top }
-        return rows.enumerated().map { i, r in HarpString(id: r.id, top: r.top, bottom: r.bottom, depth: r.depth, note: 60 + i % 48) }
-    }
-
-    static func isSharp(_ midi: Int) -> Bool { [1, 3, 6, 8, 10].contains(midi % 12) }
-
-    /// Behind the rows in harp mode: a keyboard laid on its side, one key per row. Naturals are pale and reach the left
-    /// edge; sharps and flats are dark and set in from it (staggered, as on a xylophone). The key being played lights up.
-    private var harpKeys: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(harpRows) { r in
-                let sharp = Self.isSharp(r.note), lit = r.id == plucked
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.ink.opacity(lit ? 0.3 : sharp ? 0.16 : 0.04))
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.ink.opacity(sharp ? 0 : 0.12), lineWidth: 1) }
-                    .frame(height: max(0, r.bottom - r.top - 3))
-                    .padding(.leading, sharp ? 28 : 4).padding(.trailing, 12)
-                    .offset(y: r.top + 1.5)
-                    .animation(.easeOut(duration: lit ? 0.02 : 0.4), value: lit)
+        harpLast = nil; harpLastKey = nil; plucked = nil
+        harpGen += 1
+        let gen = harpGen
+        if on {
+            // Every item is shown, so every item is a key.
+            let unfolding = foldable.contains { $0.collapsed }
+            finishTyping(); foldAll(false)
+            harpTop = balloon.scrollY
+            harpOpen = false
+            harp = true
+            Task { @MainActor in
+                // Hidden items unfold first, so their ovals are in place to leave from.
+                try? await Task.sleep(for: .milliseconds(unfolding ? 320 : 30))
+                guard gen == harpGen else { return }
+                withAnimation(.easeOut(duration: 0.25)) { harpOpen = true }
+            }
+        } else {
+            guard harp else { return }
+            let travel = 520 + min(drag.marks.count, Self.harpStagger) * 12
+            withAnimation(.easeIn(duration: 0.25).delay(0.2)) { harpOpen = false }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(travel))
+                guard gen == harpGen else { return }
+                harp = false
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .allowsHitTesting(false)
     }
 
-    /// Over the outline in harp mode: the touch that plays the keys. Rows underneath don't react.
-    private var harpStrings: some View {
-        let rows = harpRows
-        return Color.canvas.opacity(0.001)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { v in harpMove(to: v.location.y, rows) }
-            .onEnded { _ in harpLastY = nil })
+    // MARK: Xylophone
+
+    /// One key of the keyboard: the item it stands for, its note, where its oval sits in the outline and where the
+    /// key sits in the keyboard.
+    struct HarpKey: Identifiable { let id: UUID; let index: Int; let note: Int; let sharp: Bool; let color: Color; let oval: CGRect; let key: CGRect }
+
+    /// Keys leave one after another; after this many they leave together.
+    private static let harpStagger = 40
+
+    /// One key per item on screen, top to bottom: a chromatic scale, one semitone per item, from C4 (four octaves,
+    /// then it starts again). Laid out as XyloKeyboard does, from the top of what is on screen.
+    private func harpKeys(width: CGFloat) -> [HarpKey] {
+        let rows = drag.marks.compactMap { id, f -> (node: Node, oval: CGRect)? in
+            guard f.maxY > harpTop, let n = store.node(id) else { return nil }
+            return (n, f)
+        }
+        .sorted { $0.oval.minY < $1.oval.minY }
+        guard let first = rows.first else { return [] }
+        let origin = CGPoint(x: StatusBar.margin, y: max(first.oval.minY - 4, harpTop + 8))
+        let layout = XyloKeyboard.keys(count: rows.count, origin: origin, length: max(StatusBar.length, width - StatusBar.margin - 16))
+        return rows.enumerated().map { i, r -> HarpKey in
+            let n = r.node
+            let color = look.itemColor(depth: shownDepth(n), state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+            return HarpKey(id: n.id, index: i, note: layout[i].note, sharp: layout[i].sharp, color: color, oval: r.oval, key: layout[i].frame)
+        }
     }
 
-    /// Touching a row plays it; moving into another row plays that one, and every row passed over on the way, in
+    /// Over the outline in xylophone mode: the keyboard, and the touch that plays it. Rows underneath don't react.
+    private var harpBoard: some View {
+        GeometryReader { geo in
+            let keys = harpKeys(width: geo.size.width)
+            ZStack(alignment: .topLeading) {
+                Color.canvas.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in harpMove(to: v.location, keys) }
+                        .onEnded { _ in harpLast = nil; harpLastKey = nil })
+                ForEach(keys) { k in harpKey(k) }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+
+    /// A key is the item's oval. In the outline it is the oval as the row draws it (same place, size and color). In
+    /// the keyboard a natural is a long oval in the item's color; a sharp or flat is a short dark one lying over the
+    /// gap between two naturals, as on a keyboard. The key being played lights up.
+    private func harpKey(_ k: HarpKey) -> some View {
+        let f = harpOpen ? k.key : k.oval
+        let dark = harpOpen && k.sharp
+        let lit = k.id == plucked
+        return Capsule()
+            .fill(dark ? Color.ink : k.color)
+            .overlay { Capsule().strokeBorder(Color.canvas, lineWidth: dark ? 1.5 : 0) }
+            .overlay { Capsule().fill(Color.canvas.opacity(lit ? 0.5 : 0)) }
+            .frame(width: f.width, height: f.height)
+            .offset(x: f.minX, y: f.minY)
+            .zIndex(k.sharp ? 1 : 0)
+            .animation(.spring(response: 0.42, dampingFraction: 0.8).delay(Double(min(k.index, Self.harpStagger)) * 0.012), value: harpOpen)
+            .animation(.easeOut(duration: lit ? 0.02 : 0.35), value: lit)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Touching a key plays it; moving onto another key plays that one, and every key passed over on the way, in
     /// order.
-    private func harpMove(to y: CGFloat, _ rows: [HarpString]) {
-        defer { harpLastY = y }
-        func band(_ y: CGFloat) -> Int? { rows.firstIndex { y >= $0.top && y < $0.bottom } }
-        guard let now = band(y) else { return }
-        guard let lastY = harpLastY else { strike(rows[now]); return }
-        let was = band(lastY) ?? (lastY < rows[0].top ? -1 : rows.count)
-        guard was != now else { return }
-        for i in stride(from: was + (now > was ? 1 : -1), through: now, by: now > was ? 1 : -1) where rows.indices.contains(i) { strike(rows[i]) }
+    private func harpMove(to p: CGPoint, _ keys: [HarpKey]) {
+        guard harpOpen, !keys.isEmpty else { return }
+        let layout = keys.map { XyloKeyboard.Key(note: $0.note, sharp: $0.sharp, frame: $0.key) }
+        let from = harpLast ?? p
+        var last = harpLastKey
+        let steps = max(1, min(60, Int((hypot(p.x - from.x, p.y - from.y) / 6).rounded(.up))))
+        for s in 1...steps {
+            let t = CGFloat(s) / CGFloat(steps)
+            let q = CGPoint(x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t)
+            guard let i = XyloKeyboard.hit(q, in: layout) else { last = nil; continue }
+            if keys[i].id != last { last = keys[i].id; strike(keys[i]) }
+        }
+        harpLast = p; harpLastKey = last
     }
 
-    private func strike(_ r: HarpString) {
-        Xylophone.shared.play(r.note, force: true)
-        plucked = r.id; plucks += 1
+    private func strike(_ k: HarpKey) {
+        Xylophone.shared.play(k.note, force: true)
+        let id = k.id
+        plucked = id; plucks += 1
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(160))
-            if plucked == r.id { plucked = nil }
+            if plucked == id { plucked = nil }
         }
     }
 
@@ -1259,6 +1317,8 @@ struct BalloonTransition: Transition {
     var dx: CGFloat = 0
     var dy: CGFloat = 0
     var frames: [UUID: CGRect] = [:]
+    /// Each row's oval, in the outline's coordinates (xylophone mode: where each key leaves from and returns to).
+    var marks: [UUID: CGRect] = [:]
     /// The lifted row's frame at the moment it was lifted. Its live frame includes the drag offset, so it can't be used.
     var origin: CGRect? = nil
     var target: Target? = nil
@@ -1267,6 +1327,17 @@ struct BalloonTransition: Transition {
 struct RowFrameKey: PreferenceKey {
     static let defaultValue: [UUID: CGRect] = [:]
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+/// Each row's oval (see OutlineDrag.marks).
+struct MarkFrameKey: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+extension EnvironmentValues {
+    /// Xylophone mode is on: rows do not draw their ovals (the keyboard draws them).
+    @Entry var xylophone = false
 }
 
 /// Hairline progress under a top-level item.
@@ -1463,15 +1534,18 @@ struct DepthBars: View {
     var blink = false
     /// Each item blinks on its own timing (stable for the item, different from its neighbours).
     private var seed: Int { Int(node.id.uuid.0) + Int(node.id.uuid.15) * 3 }
+    @Environment(\.xylophone) private var xylophone
     var body: some View {
         // No blink here: the mark's strength carries the status, so it holds still.
         StatusBar(state: node.state, assignee: node.assignee, isProject: node.isProject, color: color, depth: depth, indicators: indicators,
                   checkable: onCheck != nil, hiddenCount: hiddenCount, countShown: countShown)
             .animation(.snappy(duration: 0.22), value: hiddenCount)
+            .background(GeometryReader { g in Color.clear.preference(key: MarkFrameKey.self, value: [node.id: g.frame(in: .named("outline"))]) })
             .overlay(alignment: .leading) { if let onCheck { CheckBox(done: node.state == .done, tint: overdue ? .red : node.state == .todo || node.state == .in_progress || node.state == .done ? .canvas : color, action: onCheck) } }
             .modifier(CursorBlink(on: blink))
             .overlay { if open { StatusBar.ownShape.strokeBorder(Color.ink, lineWidth: 1.5).padding(-3) } }
             .animation(.snappy(duration: 0.25), value: open)
+            .opacity(xylophone ? 0 : 1)
             .padding(.leading, StatusBar.margin + StatusBar.indent(depth))
             .frame(width: StatusBar.textStart(depth), alignment: .leading)
             .contentShape(Rectangle())
@@ -2613,7 +2687,7 @@ extension Color {
     #endif
 }
 
-/// A harp, for harp mode's button: the pillar on the left, the curved neck across the top, the sound box on the
+/// A harp, for xylophone mode's button: the pillar on the left, the curved neck across the top, the sound box on the
 /// diagonal, and three strings between neck and box.
 struct HarpIcon: Shape {
     func path(in r: CGRect) -> Path {
