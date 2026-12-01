@@ -37,4 +37,40 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertEqual(NodeRow.markCount(children: 3, shown: true, zoomed: true), 3)
         XCTAssertEqual(NodeRow.markCount(children: 0, shown: true, zoomed: true), 0)
     }
+
+    func testKeyboardLaysNaturalsDownThePageWithSharpsOverTheGaps() {
+        let keys = XyloKeyboard.keys(count: 13, origin: CGPoint(x: 12, y: 100), length: 300)
+        XCTAssertEqual(keys.map(\.note), Array(60...72))
+        XCTAssertEqual(keys.map(\.sharp), [false, true, false, true, false, false, true, false, true, false, true, false, false])
+        // C, D, E: one pitch apart, full length.
+        XCTAssertEqual(keys[0].frame, CGRect(x: 12, y: 100, width: 300, height: 24))
+        XCTAssertEqual(keys[2].frame.minY, 126)
+        XCTAssertEqual(keys[4].frame.minY, 152)
+        // C sharp: shorter, centered on the gap between C and D.
+        XCTAssertEqual(keys[1].frame.midY, 125)
+        XCTAssertEqual(keys[1].frame.height, 16)
+        XCTAssertEqual(keys[1].frame.width, 174, accuracy: 0.001)
+        // E and F are neighbours, with no sharp between them.
+        XCTAssertEqual(keys[5].frame.minY, 178)
+        XCTAssertTrue(XyloKeyboard.keys(count: 0, origin: .zero, length: 300).isEmpty)
+    }
+
+    func testKeyboardStartsAgainAfterFourOctaves() {
+        XCTAssertEqual(XyloKeyboard.note(47), 107)
+        XCTAssertEqual(XyloKeyboard.note(48), 60)
+        let keys = XyloKeyboard.keys(count: 50, origin: .zero, length: 200)
+        // 28 naturals in four octaves; the next C follows the last B.
+        XCTAssertEqual(keys[48].frame.minY, 28 * XyloKeyboard.pitch)
+    }
+
+    func testTouchFindsSharpOverNaturals() {
+        let keys = XyloKeyboard.keys(count: 5, origin: CGPoint(x: 12, y: 100), length: 300)
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 105), in: keys), 0)     // C
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 125), in: keys), 1)     // on C sharp
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 250, y: 124.5), in: keys), 0)  // past C sharp's end: still C
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 250, y: 125.5), in: keys), 2)  // D
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 2, y: 130), in: keys), 1)      // left of the keys: the sharp's band
+        XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 90), in: keys))
+        XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 300), in: keys))
+    }
 }
