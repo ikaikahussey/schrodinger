@@ -139,6 +139,16 @@ final class Node {
     var isYourTurn: Bool { assignee == .shared && aiStatus == .done && state != .done }
 }
 
+extension Node {
+    /// Quick notes are items jotted down before they have a place in the outline. They are ordinary items kept under
+    /// this reserved id (no item has it), so they are not top-level items and not under any: the outline lists them
+    /// below itself, and moving one under a real item (or to the top level) puts it in position. Stored this way so
+    /// the iCloud schema needs no new record type or field.
+    static let quickNotesID = UUID(uuidString: "00000000-0000-0000-0000-0000514E4F54")!
+    /// A quick note that has not been placed in the outline yet.
+    var isQuickNote: Bool { parentID == Node.quickNotesID }
+}
+
 /// `retitle`, `note` and `feedback` are made on request for one item (see ItemAdvisor) and shown in its field.
 enum ProposalType: String, Codable { case new_task, decompose, reassign, stale, blocked_chain, no_path, retitle, note, feedback }
 enum ProposalStatus: String, Codable { case open, accepted, dismissed }

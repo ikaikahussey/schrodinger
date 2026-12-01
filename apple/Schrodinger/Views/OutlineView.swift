@@ -162,6 +162,9 @@ struct OutlineView: View {
                 .id(zoomID)
                 // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
                 .transition(BalloonTransition(balloon: balloon))
+                // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
+                // be dragged into position.
+                quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
             // Squares start at the first pixel on the left; text keeps its margin on the right.
             .padding(.trailing, 16).padding(.top, 8)
@@ -217,6 +220,7 @@ struct OutlineView: View {
             if keyboardUp && searchFocused {
                 cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
             } else if focused == nil && editRequest == nil && !searchFocused {
+                quickNoteButton { addQuickNote(proxy) }
                 newItemButton {
                     let n = zoomed.map { store.create(parentID: $0.id, position: (kids[$0.id] ?? []).count) } ?? store.create()
                     store.save(); beginEdit(n.id)
@@ -559,9 +563,9 @@ struct OutlineView: View {
         } label: {
             // The header's right end: a circle (like the + button). It takes the "on" color while a filter is on.
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? PanelPalette.peach : PanelPalette.orange))
+                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? PanelPalette.selected : PanelPalette.orange))
                 .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                .background { Circle().fill(filtering ? PanelPalette.peach : PanelPalette.orange).panelBlink(31) }
+                .background { Circle().fill(filtering ? PanelPalette.selected : PanelPalette.orange).panelBlink(31) }
                 .contentShape(Circle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -581,6 +585,8 @@ struct OutlineView: View {
 
     /// Zoom into an item (nil = whole outline), animated.
     private func zoom(to id: UUID?) {
+        // Quick notes are not in the outline yet: there is nothing to zoom into there, or out to.
+        if let id, id == Node.quickNotesID || (store.node(id).map { store.isInQuickNotes($0) } ?? false) { return }
         endEdit()
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
@@ -594,6 +600,81 @@ struct OutlineView: View {
     /// New item: a circle with a plus.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
         cornerButton("NEW ITEM", systemImage: "plus", fill: PanelPalette.orange, help: "New item at the end of the list", action: action)
+    }
+
+    /// Quick note: a smaller circle beside the + button. The note goes below the outline, to be placed later.
+    private func quickNoteButton(_ action: @escaping () -> Void) -> some View {
+        let fill = PanelPalette.lavender
+        return Button(action: action) {
+            Image(systemName: Self.quickNoteSymbol)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(PanelPalette.text(on: fill))
+                .frame(width: 44, height: 44)
+                .background { Circle().fill(fill).panelBlink(34) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("n", modifiers: [.command, .shift])
+        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+        // Its middle is level with the middle of the + button (54 high, 12 from the bottom).
+        .padding(.trailing, 10).padding(.bottom, 17)
+        .help("Quick note: jot it down now, place it in the outline later (\u{21E7}\u{2318}N)")
+        .accessibilityLabel("Quick note")
+    }
+    static let quickNoteSymbol = "square.and.pencil"
+
+    /// A new quick note below the outline, with the keyboard in it.
+    private func addQuickNote(_ proxy: ScrollViewProxy) {
+        let n = store.createQuickNote()
+        store.save(); beginEdit(n.id)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(n.id, anchor: .center) }
+        }
+    }
+
+    /// A quick note that is open or being typed stays on screen whatever the search and the filters say (a new one
+    /// has no text to match yet).
+    private func pinnedNote(_ n: Node) -> Bool { n.isQuickNote && (sel.infoID == n.id || editRequest == n.id || focused == n.id) }
+
+    /// The quick notes, below the outline: items jotted down that have no place yet. Each is an ordinary row, so it
+    /// is placed the way any item is moved: hold it and drag it into the outline (how far right picks the level). A
+    /// pull to the left, or "Move into Outline" in its menu, sends it to the end of the outline. Search and filters
+    /// apply to them as to the outline. In History mode, deleted notes show here and can be brought back.
+    @ViewBuilder private func quickNotesSection(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
+        let limited = filtering || searching
+        let notes = (kids[Node.quickNotesID] ?? []).filter { !limited || pinnedNote($0) || subtreeMatches($0, kids: kids) }
+        let tombs = history?.tombs[Node.quickNotesID] ?? []
+        if !notes.isEmpty || !tombs.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: Self.quickNoteSymbol).font(.system(size: 10, weight: .heavy))
+                    Text("QUICK NOTES").font(PanelPalette.label(.caption))
+                    Text("\(notes.count)").font(PanelPalette.label(.caption)).monospacedDigit().opacity(0.7)
+                    Text("Hold and drag a note into the outline").font(Appearance.shared.font.font(.caption)).opacity(0.8).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.ink.opacity(0.55))
+                .padding(.leading, StatusBar.margin).padding(.top, 10).padding(.bottom, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // A rule sets the notes apart from the outline above.
+                .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1).padding(.leading, StatusBar.margin) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Quick notes, \(notes.count). Hold and drag a note into the outline.")
+                .accessibilityAddTraits(.isHeader)
+                if let h = history {
+                    ForEach(h.entries(under: Node.quickNotesID, children: notes)) { e in
+                        switch e {
+                        case .node(let n): nodeTree(n, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: h, trail: [], context: look.contextColor(0), active: true)
+                        case .tomb(let t): tombTree(t, depth: 0, history: h)
+                        }
+                    }
+                } else {
+                    ForEach(notes) { n in nodeTree(n, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: true) }
+                }
+            }
+            .padding(.top, 18)
+        }
     }
 
     /// Ends whatever is being typed and puts the keyboard away.
@@ -734,7 +815,7 @@ struct OutlineView: View {
                     ForEach(Filter.allCases.filter { $0 != .all }) { f in
                         let on = filter == f
                         let n = count(f, zoom: zoomID)
-                        let fill = on ? PanelPalette.peach : PanelPalette.periwinkle
+                        let fill = on ? PanelPalette.selected : PanelPalette.periwinkle
                         Button { withAnimation(.snappy(duration: 0.25)) { filter = on ? .all : f } } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: f.icon).font(.system(size: 11, weight: .heavy)).frame(width: 14)
@@ -758,7 +839,7 @@ struct OutlineView: View {
                             ForEach(views) { v in
                                 let on = isCurrent(v)
                                 let n = count(v)
-                                let fill = on ? PanelPalette.peach : PanelPalette.lavender
+                                let fill = on ? PanelPalette.selected : PanelPalette.lavender
                                 Button { apply(v) } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: on ? "bookmark.fill" : "bookmark").font(.system(size: 9, weight: .heavy))
@@ -787,7 +868,7 @@ struct OutlineView: View {
                                 // On through the search (#tag typed or tapped), or as a saved view's tag filter.
                                 let filtered = tagFilter == t
                                 let on = active.contains(t) || filtered
-                                let fill = on ? PanelPalette.peach : PanelPalette.color(for: t)
+                                let fill = on ? PanelPalette.selected : PanelPalette.color(for: t)
                                 Button {
                                     if filtered { withAnimation(.snappy(duration: 0.25)) { tagFilter = nil } }
                                     if !filtered || active.contains(t) { toggleTag(t) }
@@ -971,7 +1052,7 @@ struct OutlineView: View {
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         // Filters hide non-matching items below the top level; a search hides non-matching top-level items too.
-        let hidden = ((filter != .all || tagFilter != nil) && depth > 0 && n.id != zoomID || searching) && !subtreeMatches(n, kids: kids)
+        let hidden = ((filter != .all || tagFilter != nil) && depth > 0 && n.id != zoomID || searching) && !subtreeMatches(n, kids: kids) && !pinnedNote(n)
         if hidden { return AnyView(EmptyView()) }
         let mark = history?.marks[n.id]
         // History mode looks inside collapsed items (as a search does), so every change shows.
@@ -1070,7 +1151,10 @@ struct OutlineView: View {
         let minD = below?.depth ?? 0
         let want = (above?.depth ?? 0) + Int((dx / 44).rounded())
         var depth = max(min(minD, maxD), min(maxD, want))
-        if let z = zoomID.flatMap({ store.node($0) }) { depth = max(depth, depthOf(z) + 1) }
+        // Zoomed in: an item dropped in the outline stays under the zoomed item. Dropped among the quick notes (below
+        // the outline) it is a quick note, at their level.
+        let amongNotes = above.map { store.isInQuickNotes($0.node) } ?? false
+        if !amongNotes, let z = zoomID.flatMap({ store.node($0) }) { depth = max(depth, depthOf(z) + 1) }
         let target = OutlineDrag.Target(y: lineY, depth: depth, aboveID: above?.node.id)
         if let old = drag.target {
             if old.depth != depth { Xylophone.shared.play(OutlinePitch.depth(OutlineView.shownDepth(depth, zoomBase: zoomBase))) }
@@ -1121,6 +1205,14 @@ struct OutlineView: View {
             try? s.move(n, to: siblings[idx - 1].id, position: 999); s.save(); keep()
             Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
         case .shiftTab:
+            // A quick note has no level to move out of: outdenting it places it, at the end of the outline (zoomed
+            // in: at the end of the zoomed item). The outline then scrolls to where it went.
+            if n.isQuickNote {
+                withAnimation(.snappy(duration: 0.25)) { s.placeQuickNote(n, under: zoomID.flatMap { s.node($0)?.id }); s.save() }
+                Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
+                sel.revealID = n.id
+                return
+            }
             guard let pid = n.parentID, let parent = s.node(pid) else { return }
             try? s.move(n, to: parent.parentID, position: parent.position + 1); s.save(); keep()
             Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
@@ -2119,6 +2211,12 @@ struct NodeRow: View {
             }
             // The rest, used less often. Delete is here, apart from Done; an item with children asks whether they go too.
             Menu {
+                // A quick note: put it in the outline (at the end; drag it for an exact place).
+                if node.isQuickNote {
+                    Button { commit(); onKey(.shiftTab) } label: { Label("Move into Outline", systemImage: "arrow.up.to.line") }
+                        .disabled(empty)
+                    Divider()
+                }
                 Button { showPhotos = true } label: { Label("Add Photos…", systemImage: "photo") }
                 // Not while the item has no text: it would have no name in the other item's list.
                 Button { commit(); showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
@@ -2244,8 +2342,9 @@ struct NodeRow: View {
             Divider()
         }
         Button { startEdit() } label: { Label("Edit text", systemImage: "pencil") }
+        if node.isQuickNote { Button { commit(); onKey(.shiftTab) } label: { Label("Move into Outline", systemImage: "arrow.up.to.line") } }
         if hasChildren { Button(node.collapsed ? "Show children" : "Hide children") { toggleChildren() } }
-        if !node.isProject {
+        if !node.isProject && !node.isQuickNote {
             ControlGroup {
                 Button { onKey(.shiftTab) } label: { Label("Outdent", systemImage: "arrow.left") }
                 Button { onKey(.tab) } label: { Label("Indent", systemImage: "arrow.right") }

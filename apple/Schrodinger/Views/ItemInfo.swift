@@ -20,6 +20,9 @@ enum PanelPalette {
     static var orange: Color { slot(0) }
     /// "On" state (active search, active filter, the current breadcrumb, a selected pill).
     static var peach: Color { slot(1) }
+    /// A selected tag, focus (filter) or saved view under the search field. The same as the "on" color unless the
+    /// custom scheme sets its own (Settings ▸ Appearance).
+    static var selected: Color { Appearance.shared.selectedColor }
     static var lavender: Color { slot(2) }
     static var periwinkle: Color { slot(3) }
     static var rose: Color { slot(4) }

@@ -107,6 +107,7 @@ struct OutlineFile: Codable, Equatable, Sendable {
             }
         }
         walk(nil)
+        walk(Node.quickNotesID)   // quick notes come last, as they are listed
         let ids = Set(file.items.map(\.id))
         let all = (try? store.ctx.fetch(FetchDescriptor<Attachment>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         file.attachments = all.filter { ids.contains($0.nodeID) }.map {
@@ -135,7 +136,8 @@ struct OutlineFile: Codable, Equatable, Sendable {
         var placed: Set<UUID> = []
         var next: [UUID?: Int] = [:]
         for it in items where !placed.contains(it.id) {
-            let parent = it.parentID.flatMap { placed.contains($0) ? $0 : nil }
+            // (A quick note's parent is the reserved id, which is no item: it stays a quick note.)
+            let parent = it.parentID.flatMap { placed.contains($0) || $0 == Node.quickNotesID ? $0 : nil }
             let n = Node(title: it.title, parentID: parent, due: it.due, position: next[parent, default: 0])
             next[parent, default: 0] += 1
             n.id = it.id

@@ -373,6 +373,11 @@ struct AppearanceSection: View {
                 ForEach(0..<Palette.contextCount, id: \.self) { i in
                     ColorPicker("Level \(i + 1) color", selection: contextBinding(i), supportsOpacity: false)
                 }
+                // The color a tag or focus (Mine, AI, Review…) takes while it is selected under the search field.
+                ColorPicker("Selected tag or focus color", selection: selectedBinding, supportsOpacity: false)
+                if look.customSelected != nil {
+                    Button("Use the level 2 color for selections") { look.customSelected = nil }
+                }
             }
             Picker("Font", selection: $look.font) {
                 ForEach(AppFontFamily.allCases) { f in Text(f.label).font(f.font(.body)).tag(f) }
@@ -386,9 +391,16 @@ struct AppearanceSection: View {
     private var swatches: some View {
         let p = look.current
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 1) { ForEach(0..<p.contexts.count, id: \.self) { i in Rectangle().fill(p.contexts[i]).frame(width: 16, height: 16) } }
+            HStack(spacing: 1) {
+                ForEach(0..<p.contexts.count, id: \.self) { i in Rectangle().fill(p.contexts[i]).frame(width: 16, height: 16) }
+                // Set apart at the end: the color of a selected tag or focus.
+                Capsule().fill(look.selectedColor).frame(width: 28, height: 16).padding(.leading, 8)
+            }
         }
         .accessibilityHidden(true)
+    }
+    private var selectedBinding: Binding<Color> {
+        Binding(get: { look.selectedColor }, set: { look.customSelected = $0.resolve(in: EnvironmentValues()) })
     }
     private func contextBinding(_ i: Int) -> Binding<Color> {
         Binding(get: { Color(look.customContexts[i]) }, set: { look.customContexts[i] = $0.resolve(in: EnvironmentValues()) })

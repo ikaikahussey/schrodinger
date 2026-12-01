@@ -115,6 +115,15 @@ final class Appearance {
     /// Custom scheme colors, stored as resolved sRGB values.
     var customModes: [Color.Resolved] { didSet { store(customModes, "customModeColors") } }
     var customContexts: [Color.Resolved] { didSet { store(customContexts, "customContextColors") } }
+    /// Custom scheme: the color a tag or focus (Mine, AI, Review…) takes under the search field while it is selected.
+    /// nil: the scheme's own "on" color (its second level color), as in the presets.
+    var customSelected: Color.Resolved? {
+        didSet {
+            if let c = customSelected, let data = try? JSONEncoder().encode(c) { d.set(data, forKey: Self.selectedKey) }
+            else { d.removeObject(forKey: Self.selectedKey) }
+        }
+    }
+    private static let selectedKey = "customSelectedColor"
 
     private init() {
         palette = PaletteKind(rawValue: d.string(forKey: "palette") ?? "") ?? .retro70s   // default scheme
@@ -125,10 +134,17 @@ final class Appearance {
         let env = EnvironmentValues()
         customModes = Self.load("customModeColors", count: Palette.modeCount) ?? Palette.retro70s.modes.map { $0.resolve(in: env) }
         customContexts = Self.load("customContextColors", count: Palette.contextCount) ?? Palette.retro70s.contexts.map { $0.resolve(in: env) }
+        customSelected = d.data(forKey: Self.selectedKey).flatMap { try? JSONDecoder().decode(Color.Resolved.self, from: $0) }
     }
 
     var current: Palette {
         palette == .custom ? Palette(modes: customModes.map { Color($0) }, contexts: customContexts.map { Color($0) }) : .preset(palette)
+    }
+    /// The fill of a selected tag or focus: the custom scheme's own choice when one is set, otherwise the scheme's
+    /// "on" color (its second level color).
+    var selectedColor: Color {
+        if palette == .custom, let c = customSelected { return Color(c) }
+        return contextColor(1)
     }
     func contextColor(_ index: Int) -> Color {
         let c = current.contexts
@@ -167,6 +183,7 @@ final class Appearance {
         let env = EnvironmentValues(), p = Palette.preset(k)
         customModes = p.modes.map { $0.resolve(in: env) }
         customContexts = p.contexts.map { $0.resolve(in: env) }
+        customSelected = nil   // a preset has no color of its own for selections
     }
 
     private func store(_ v: [Color.Resolved], _ key: String) {
