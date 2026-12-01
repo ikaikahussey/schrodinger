@@ -222,16 +222,9 @@ struct OutlineView: View {
             if keyboardUp && searchFocused {
                 cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
             } else if focused == nil && editRequest == nil && !searchFocused {
-                quickNoteButton { addQuickNote(proxy) }
-                newItemButton {
-                    let n = zoomed.map { store.create(parentID: $0.id, position: (kids[$0.id] ?? []).count) } ?? store.create()
-                    store.save(); beginEdit(n.id)
-                    // The new item goes at the end of the list: bring it into view.
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(150))
-                        withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(n.id, anchor: .center) }
-                    }
-                }
+                // + jots a quick note: it goes below the outline, to be dragged into position. (An item is made in
+                // place from an open item's own controls, or with Return.)
+                newItemButton { addQuickNote(proxy) }
             }
             }
             // Calendared items, soonest first, in a box that can be pushed off the bottom of the screen. Not while
@@ -604,31 +597,11 @@ struct OutlineView: View {
         // Inward overshoots and settles, as a balloon does when it fills; outward lets the air out quickly.
         withAnimation(inward ? .bouncy(duration: 0.5, extraBounce: 0.18) : .snappy(duration: 0.32)) { zoomID = id; sel.nodeID = nil; sel.infoID = nil }
     }
-    /// New item: a circle with a plus.
+    /// The + button: a circle with a plus. It makes a quick note.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
-        cornerButton("NEW ITEM", systemImage: "plus", fill: PanelPalette.orange, help: "New item at the end of the list", action: action)
+        cornerButton("QUICK NOTE", systemImage: "plus", fill: PanelPalette.orange, help: "Quick note: jot it down now, drag it into the outline later (\u{21E7}\u{2318}N)", action: action)
+            .keyboardShortcut("n", modifiers: [.command, .shift])
     }
-
-    /// Quick note: a smaller circle beside the + button. The note goes below the outline, to be placed later.
-    private func quickNoteButton(_ action: @escaping () -> Void) -> some View {
-        let fill = PanelPalette.lavender
-        return Button(action: action) {
-            Image(systemName: Self.quickNoteSymbol)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(PanelPalette.text(on: fill))
-                .frame(width: 44, height: 44)
-                .background { Circle().fill(fill).panelBlink(34) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut("n", modifiers: [.command, .shift])
-        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        // Its middle is level with the middle of the + button (54 high, 12 from the bottom).
-        .padding(.trailing, 10).padding(.bottom, 17)
-        .help("Quick note: jot it down now, place it in the outline later (\u{21E7}\u{2318}N)")
-        .accessibilityLabel("Quick note")
-    }
-    static let quickNoteSymbol = "square.and.pencil"
 
     /// A new quick note below the outline, with the keyboard in it.
     private func addQuickNote(_ proxy: ScrollViewProxy) {
@@ -644,7 +617,8 @@ struct OutlineView: View {
     /// has no text to match yet).
     private func pinnedNote(_ n: Node) -> Bool { n.isQuickNote && (sel.infoID == n.id || editRequest == n.id || focused == n.id) }
 
-    /// The quick notes, below the outline: items jotted down that have no place yet. Each is an ordinary row, so it
+    /// The quick notes, below the outline, under a rule: items jotted down that have no place yet. Each one's mark
+    /// blinks like a cursor until it is placed. Each is an ordinary row, so it
     /// is placed the way any item is moved: hold it and drag it into the outline (how far right picks the level). A
     /// pull to the left, or "Move into Outline" in its menu, sends it to the end of the outline. Search and filters
     /// apply to them as to the outline. In History mode, deleted notes show here and can be brought back.
@@ -654,21 +628,12 @@ struct OutlineView: View {
         let tombs = history?.tombs[Node.quickNotesID] ?? []
         if !notes.isEmpty || !tombs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image(systemName: Self.quickNoteSymbol).font(.system(size: 10, weight: .heavy))
-                    Text("QUICK NOTES").font(PanelPalette.label(.caption))
-                    Text("\(notes.count)").font(PanelPalette.label(.caption)).monospacedDigit().opacity(0.7)
-                    Text("Hold and drag a note into the outline").font(Appearance.shared.font.font(.caption)).opacity(0.8).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Color.ink.opacity(0.55))
-                .padding(.leading, StatusBar.margin).padding(.top, 10).padding(.bottom, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // A rule sets the notes apart from the outline above.
-                .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1).padding(.leading, StatusBar.margin) }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Quick notes, \(notes.count). Hold and drag a note into the outline.")
-                .accessibilityAddTraits(.isHeader)
+                // A rule sets the notes apart from the outline above. No label: their blinking marks say what they are.
+                Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1)
+                    .padding(.leading, StatusBar.margin).padding(.bottom, 6)
+                    .accessibilityElement()
+                    .accessibilityLabel("Quick notes, \(notes.count). Hold and drag a note into the outline.")
+                    .accessibilityAddTraits(.isHeader)
                 if let h = history {
                     ForEach(h.entries(under: Node.quickNotesID, children: notes)) { e in
                         switch e {
@@ -1483,6 +1448,8 @@ struct DepthBars: View {
     var overdue = false
     /// What the item carries (date, notes, links, photos), drawn as glyphs in the mark.
     var indicators: [MarkIndicator] = []
+    /// The mark blinks on and off like a terminal cursor (a quick note, waiting to be placed).
+    var blink = false
     /// Each item blinks on its own timing (stable for the item, different from its neighbours).
     private var seed: Int { Int(node.id.uuid.0) + Int(node.id.uuid.15) * 3 }
     var body: some View {
@@ -1491,11 +1458,35 @@ struct DepthBars: View {
                   checkable: onCheck != nil, hiddenCount: hiddenCount, countShown: countShown)
             .animation(.snappy(duration: 0.22), value: hiddenCount)
             .overlay(alignment: .leading) { if let onCheck { CheckBox(done: node.state == .done, tint: overdue ? .red : node.state == .todo || node.state == .in_progress || node.state == .done ? .canvas : color, action: onCheck) } }
+            .modifier(CursorBlink(on: blink))
             .overlay { if open { StatusBar.ownShape.strokeBorder(Color.ink, lineWidth: 1.5).padding(-3) } }
             .animation(.snappy(duration: 0.25), value: open)
             .padding(.leading, StatusBar.margin + StatusBar.indent(depth))
             .frame(width: StatusBar.textStart(depth), alignment: .leading)
             .contentShape(Rectangle())
+    }
+}
+
+/// Blinks its content like the cursor of an old computer: fully on, then fully off, with no fade, about once a
+/// second. Every blinking mark is in step (the phase comes from the clock). Still when Reduce Motion is on.
+struct CursorBlink: ViewModifier {
+    var on = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How long the cursor stays on, and then off.
+    static let period: TimeInterval = 0.53
+
+    func body(content: Content) -> some View {
+        if on && !reduceMotion {
+            TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: Self.period)) { t in
+                content.opacity(Self.visible(at: t.date) ? 1 : 0)
+            }
+        } else {
+            content
+        }
+    }
+    /// On for one period, off for the next. A tick lands on a boundary, so the time is read a little past it.
+    nonisolated static func visible(at date: Date) -> Bool {
+        Int(((date.timeIntervalSinceReferenceDate + period / 4) / period).rounded(.down)) % 2 == 0
     }
 }
 
@@ -1848,7 +1839,7 @@ struct NodeRow: View {
         VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .rowLine, spacing: 0) {
             DepthBars(node: node, depth: depth, hasChildren: hasChildren, trail: trail, color: color, open: open, hiddenCount: hiddenCount, countShown: zoomed,
-                      onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators)
+                      onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators, blink: node.isQuickNote && !lifting)
                 .padding(.vertical, 4)   // wider grab area (the circle and the space left of it are a touch target)
                 .contentShape(Rectangle())
                 // Tap: open the item (again: close it). Hold: zoom in (on the zoomed item: zoom out). Hold and

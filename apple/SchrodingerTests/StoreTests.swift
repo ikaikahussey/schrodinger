@@ -887,6 +887,14 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(OutlineFile.snapshot(s2).items, file.items)
     }
 
+    func testCursorBlinkIsOnForOnePeriodThenOff() {
+        let p = CursorBlink.period
+        func at(_ periods: Double) -> Bool { CursorBlink.visible(at: Date(timeIntervalSinceReferenceDate: 1000 * 2 * p + periods * p)) }
+        XCTAssertTrue(at(0)); XCTAssertTrue(at(0.5))     // on from one tick…
+        XCTAssertFalse(at(1)); XCTAssertFalse(at(1.5))   // …off from the next…
+        XCTAssertTrue(at(2))                             // …and on again
+    }
+
     // MARK: Calendar box, full view
 
     func testAgendaSwipeUpOpensFullViewAndDownPushes() {
