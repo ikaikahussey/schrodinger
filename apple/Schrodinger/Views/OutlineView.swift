@@ -1609,18 +1609,31 @@ struct NodeRow: View {
         guard let job = jobs.latest(for: node.id), job.kind != .suggest, job.status == .done else { return nil }
         return job
     }
-    /// A glyph in the item's controls for a finished hand-off. Tapping it shows what the AI brought back, in a line.
-    private func aiNoteButton(_ job: AgentJob) -> some View {
-        FieldIcon(systemImage: "info.circle", on: true, width: ItemField.compact) { showAINote.toggle() }
-            .help(job.statusLine).accessibilityLabel("AI result").accessibilityHint("Shows what the AI brought back")
+    /// The item carries a result (the AI's work, or a woven piece) that can be read.
+    private var hasResult: Bool { !(node.artifact ?? "").isEmpty }
+    /// A glyph in the item's controls for a finished hand-off or an item with a result. Tapping it shows what the AI
+    /// brought back, in a line, and a button that opens the result (the woven piece) to read.
+    private func aiNoteButton(_ job: AgentJob?) -> some View {
+        let line = job?.statusLine ?? "Result ready."
+        return FieldIcon(systemImage: hasResult ? "doc.text" : "info.circle", on: true, width: ItemField.compact) { showAINote.toggle() }
+            .help(line).accessibilityLabel("AI result").accessibilityHint("Shows what the AI brought back")
             .popover(isPresented: $showAINote) {
-                Text(job.statusLine)
-                    .font(Appearance.shared.font.font(.callout))
-                    .foregroundStyle(Color.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 280, alignment: .leading)
-                    .padding(14)
-                    .presentationCompactAdaptation(.popover)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(line)
+                        .font(Appearance.shared.font.font(.callout))
+                        .foregroundStyle(Color.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if hasResult {
+                        Button { showAINote = false; commit(); sel.resultID = node.id } label: {
+                            Label("Read", systemImage: "arrow.up.left.and.arrow.down.right")
+                                .font(Appearance.shared.font.font(.callout, weight: .semibold))
+                        }
+                        .accessibilityHint("Opens the result full screen")
+                    }
+                }
+                .frame(maxWidth: 280, alignment: .leading)
+                .padding(14)
+                .presentationCompactAdaptation(.popover)
             }
     }
     /// The AI's status on this item as a line of text in the row, with what can be done about it: Stop while it
@@ -2094,7 +2107,7 @@ struct NodeRow: View {
                 .help("New item below").accessibilityLabel("New item below")
             if hasChildren { weaveButton.disabled(empty || working).opacity(empty || working ? 0.35 : 1) }
             // A finished hand-off: its note (what came back) is behind this glyph, not a line of text in the row.
-            if let job = finishedJob { aiNoteButton(job) }
+            if finishedJob != nil || hasResult { aiNoteButton(finishedJob) }
             if node.state == .done && !node.isProject {
                 FieldIcon(systemImage: "arrow.uturn.backward", width: ItemField.compact) { markNotDone() }.help("Mark as not done").accessibilityLabel("Mark as not done")
             }
