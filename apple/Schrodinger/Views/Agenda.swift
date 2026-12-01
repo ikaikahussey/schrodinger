@@ -5,9 +5,23 @@ import SwiftData
 // listed in a box at the bottom of the outline, and mirrored to a calendar if one is chosen in Settings.
 
 /// The box at the bottom of the outline: calendared items, soonest first. Tap one to go to it. Dragging its header
-/// down (or tapping the chevron) pushes the box off the bottom of the screen, where `AgendaTab` stands in for it.
-/// Swiping its header up (or tapping the other chevron) opens the full view: every calendared item, by day
-/// (`AgendaFullView`).
+/// down pushes the box off the bottom of the screen, where `AgendaTab` stands in for it; swiping it up opens the
+/// full view: every calendared item, by day (`AgendaFullView`). On iOS a grip of two ridges at the top of the box
+/// says so; on the Mac two chevron buttons do the same.
+struct RidgedGrip: View {
+    var body: some View {
+        VStack(spacing: 3) {
+            Capsule().frame(width: 36, height: 2)
+            Capsule().frame(width: 36, height: 2)
+        }
+        .foregroundStyle(Color.ink.opacity(0.35))
+        .frame(maxWidth: .infinity)
+        .padding(.top, 7).padding(.bottom, 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The calendar box (see `RidgedGrip` above for how it opens and hides).
 struct AgendaBox: View {
     let items: [Node]
     let onOpen: (UUID) -> Void
@@ -20,14 +34,34 @@ struct AgendaBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "calendar").font(.system(size: 11, weight: .semibold))
-                Text("CALENDAR").font(PanelPalette.label(.caption2))
-                Text("\(items.count)").font(PanelPalette.label(.caption2)).opacity(0.6)
-                Spacer(minLength: 0)
-                FieldIcon(systemImage: "chevron.up", width: 34, action: onExpand).help("Open the full calendar view").accessibilityLabel("Open full calendar view")
-                FieldIcon(systemImage: "chevron.down", width: 34, action: onPush).help("Push off screen").accessibilityLabel("Hide calendar box")
+            VStack(spacing: 0) {
+                #if os(iOS)
+                // The grip: swipe up on it (or anywhere on this header) for the full view, down to hide the box.
+                // (The box is padded 14 on the left and 4 on the right: the 10 here puts the grip in its middle.)
+                RidgedGrip().padding(.trailing, 10)
+                #endif
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar").font(.system(size: 11, weight: .semibold))
+                    Text("CALENDAR").font(PanelPalette.label(.caption2))
+                    Text("\(items.count)").font(PanelPalette.label(.caption2)).opacity(0.6)
+                    Spacer(minLength: 0)
+                    #if os(macOS)
+                    FieldIcon(systemImage: "chevron.up", width: 34, action: onExpand).help("Open the full calendar view").accessibilityLabel("Open full calendar view")
+                    FieldIcon(systemImage: "chevron.down", width: 34, action: onPush).help("Push off screen").accessibilityLabel("Hide calendar box")
+                    #endif
+                }
+                #if os(iOS)
+                .frame(minHeight: 24)
+                #endif
             }
+            #if os(iOS)
+            // No buttons on iOS: VoiceOver gets the two swipes as actions.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Calendar, \(items.count)")
+            .accessibilityHint("Swipe up for the full view, down to hide")
+            .accessibilityAction(named: "Open full calendar view", onExpand)
+            .accessibilityAction(named: "Hide calendar box", onPush)
+            #endif
             .foregroundStyle(Color.ink.opacity(0.55))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 6)
