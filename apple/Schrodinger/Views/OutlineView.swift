@@ -1507,6 +1507,8 @@ struct NodeRow: View {
     @State private var listTrail: [(indent: Int, id: UUID)] = []
     private var jobs: JobQueue { JobQueue.shared }
     @State private var runFailure: String? = nil
+    /// The note on what the AI brought back is up (the info glyph in the item's controls was tapped).
+    @State private var showAINote = false
     @State private var title: String = ""
     @State private var pull: CGFloat = 0
     /// A long press lifted this item during the current touch; the tap that its release completes must not zoom.
@@ -1596,11 +1598,30 @@ struct NodeRow: View {
                      help: runnable.count == 1 ? "Hand this to the AI" : "Hand the \(runnable.count) AI items here to the AI") { run() }
         }
     }
-    /// The hand-off whose status the row shows: one under way, one that failed, a result not opened yet, and, while
-    /// the item is open, the last one.
+    /// The hand-off whose status the row shows as a line of text: one under way, one that failed, one with a question
+    /// for the owner. A finished one has no line: its note is behind a glyph in the item's controls (`finishedJob`).
     private var rowJob: AgentJob? {
-        guard let job = jobs.latest(for: node.id), job.kind != .suggest else { return nil }
+        guard let job = jobs.latest(for: node.id), job.kind != .suggest, job.status != .done else { return nil }
         return job.live || job.status == .failed || jobs.unseen.contains(node.id) || open ? job : nil
+    }
+    /// The item's last hand-off, if it finished: what came back is said in a note, shown when its glyph is tapped.
+    private var finishedJob: AgentJob? {
+        guard let job = jobs.latest(for: node.id), job.kind != .suggest, job.status == .done else { return nil }
+        return job
+    }
+    /// A glyph in the item's controls for a finished hand-off. Tapping it shows what the AI brought back, in a line.
+    private func aiNoteButton(_ job: AgentJob) -> some View {
+        FieldIcon(systemImage: "info.circle", on: true, width: ItemField.compact) { showAINote.toggle() }
+            .help(job.statusLine).accessibilityLabel("AI result").accessibilityHint("Shows what the AI brought back")
+            .popover(isPresented: $showAINote) {
+                Text(job.statusLine)
+                    .font(Appearance.shared.font.font(.callout))
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 280, alignment: .leading)
+                    .padding(14)
+                    .presentationCompactAdaptation(.popover)
+            }
     }
     /// The AI's status on this item as a line of text in the row, with what can be done about it: Stop while it
     /// works; Try again or Dismiss when it failed.
@@ -1793,7 +1814,7 @@ struct NodeRow: View {
                 controlRow
             }
             }
-            // Where the AI stands on this item, under its title: working, failed (and why), or what came back.
+            // Where the AI stands on this item, under its title: working, failed (and why), or asking something.
             if let job = rowJob { aiStatusLine(job) }
             // The item's notes, read and edited here in the row, only while the item is open. Closed, a row is just
             // its title.
@@ -2072,6 +2093,8 @@ struct NodeRow: View {
                 .disabled(empty)
                 .help("New item below").accessibilityLabel("New item below")
             if hasChildren { weaveButton.disabled(empty || working).opacity(empty || working ? 0.35 : 1) }
+            // A finished hand-off: its note (what came back) is behind this glyph, not a line of text in the row.
+            if let job = finishedJob { aiNoteButton(job) }
             if node.state == .done && !node.isProject {
                 FieldIcon(systemImage: "arrow.uturn.backward", width: ItemField.compact) { markNotDone() }.help("Mark as not done").accessibilityLabel("Mark as not done")
             }
