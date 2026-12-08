@@ -43,6 +43,9 @@ struct OutlineView: View {
     /// Row that should switch to its text field and take focus. Focus can't be set on a field that isn't on screen yet,
     /// so the row shows its field first, then claims focus (see NodeRow.claimEdit).
     @State private var editRequest: UUID?
+    /// The quick note just made with +. While it is open it is drawn in a card that floats over the outline, above
+    /// the keyboard, so it is on screen however long the outline is. Closed, it takes its place below the outline.
+    @State private var floatingID: UUID?
     @State private var drag = OutlineDrag()
     /// Item the outline is zoomed into (shown at the top with its children), or nil for the whole outline.
     @State private var zoomID: UUID? = nil
@@ -229,6 +232,11 @@ struct OutlineView: View {
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
             let reviewing = toReview
             VStack(alignment: .trailing, spacing: 0) {
+            // The new quick note, floating over the outline (and above the keyboard) while it is being written.
+            if let n = floatingNote {
+                floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             HStack(alignment: .bottom, spacing: 0) {
             // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
             if !keyboardUp && agendaPushed && !calendared.isEmpty {
@@ -244,9 +252,9 @@ struct OutlineView: View {
             if keyboardUp && searchFocused {
                 cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
             } else if focused == nil && editRequest == nil && !searchFocused {
-                // + jots a quick note: it goes below the outline, to be dragged into position. (An item is made in
-                // place from an open item's own controls, or with Return.)
-                newItemButton { addQuickNote(proxy) }
+                // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
+                // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
+                newItemButton { addQuickNote() }
             }
             }
             // Calendared items, soonest first, in a box that can be pushed off the bottom of the screen. Not while
@@ -267,6 +275,18 @@ struct OutlineView: View {
             .animation(.snappy(duration: 0.22), value: calendared.count)
             .animation(.snappy(duration: 0.22), value: reviewing.count)
             .animation(.snappy(duration: 0.22), value: reviewPushed)
+            .animation(.snappy(duration: 0.22), value: floatingNote?.id)
+        }
+        // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
+        // user has gone on to type in another item.
+        .onChange(of: floatingNote?.id) { _, now in
+            guard now == nil, let old = floatingID else { return }
+            floatingID = nil
+            guard focused == nil, editRequest == nil, store.node(old)?.isQuickNote == true else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(old, anchor: .center) }
+            }
         }
         // The calendar box in full. Choosing an item closes the sheet and goes to it in the outline.
         .sheet(isPresented: $agendaFull) {
@@ -672,15 +692,25 @@ struct OutlineView: View {
             .keyboardShortcut("n", modifiers: [.command, .shift])
     }
 
-    /// A new quick note below the outline, with the keyboard in it.
-    private func addQuickNote(_ proxy: ScrollViewProxy) {
+    /// A new quick note, with the keyboard in it, floating over the outline (see `floatingID`).
+    private func addQuickNote() {
         let n = store.createQuickNote()
-        store.save(); beginEdit(n.id)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(n.id, anchor: .center) }
-        }
+        store.save()
+        withAnimation(.snappy(duration: 0.22)) { floatingID = n.id; beginEdit(n.id) }
     }
+    /// The floating note's card: the note's ordinary row (so everything an open item offers is there), on a raised card.
+    private func floatingCard(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
+        nodeTree(n, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: true)
+            .padding(.trailing, 12).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { RoundedRectangle(cornerRadius: 16).fill(Color.canvas) }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.ink.opacity(0.18), lineWidth: 1) }
+            .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+            .padding(.horizontal, 8).padding(.bottom, 8)
+    }
+    /// The quick note that is floating over the outline now: the one made with +, for as long as it is open.
+    private var floatingNote: Node? { floatingID.flatMap { store.node($0) }.flatMap { pinnedNote($0) ? $0 : nil } }
 
     /// A quick note that is open or being typed stays on screen whatever the search and the filters say (a new one
     /// has no text to match yet).
@@ -693,7 +723,9 @@ struct OutlineView: View {
     /// apply to them as to the outline. In History mode, deleted notes show here and can be brought back.
     @ViewBuilder private func quickNotesSection(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         let limited = filtering || searching
-        let notes = (kids[Node.quickNotesID] ?? []).filter { !limited || pinnedNote($0) || subtreeMatches($0, kids: kids) }
+        // The note floating over the outline is drawn there, not here.
+        let floating = floatingNote?.id
+        let notes = (kids[Node.quickNotesID] ?? []).filter { $0.id != floating && (!limited || pinnedNote($0) || subtreeMatches($0, kids: kids)) }
         let tombs = history?.tombs[Node.quickNotesID] ?? []
         if !notes.isEmpty || !tombs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -1234,6 +1266,8 @@ struct OutlineView: View {
             let created: Node
             if n.id == zoomID || (!(kids[n.id] ?? []).isEmpty && !n.collapsed) { created = s.create(parentID: n.id, position: 0) }
             else { created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1) }
+            // Return in the floating note: the next note floats in its place.
+            if n.id == floatingID && created.isQuickNote { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .child:
             // New child at the end of this item's children, ready to type.
