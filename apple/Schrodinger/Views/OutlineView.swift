@@ -332,20 +332,10 @@ struct OutlineView: View {
         // Zoomed in: a quick swipe right anywhere on the page goes back one level (to the zoomed item's parent; from a
         // top-level item, to the whole outline). A back arrow at the left edge follows the finger. In the grid, where
         // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row indents it.
-        #if os(iOS)
-        .gesture(HorizontalPanGesture(onChanged: { t in backSwipeChanged(t) }, onEnded: { t, vx in
-            backSwipeEnded(OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: vx, allowSlow: gridShown))
-        }))
-        #else
-        .simultaneousGesture(DragGesture(minimumDistance: 20)
-            .onChanged { v in backSwipeChanged(v.translation) }
-            .onEnded { v in backSwipeEnded(isMacBackSwipe(v)) })
-        #endif
-        .overlay(alignment: .leading) { backArrow }
-        #if os(macOS)
-        // ⌘[ : back one level, as in other Mac apps.
-        .background { Button("Back") { backOneLevel() }.keyboardShortcut("[", modifiers: .command).disabled(zoomID == nil).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
-        #endif
+        // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
+        .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
+                            changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
+                            back: { backOneLevel() }, arrow: AnyView(backArrow)))
         .background(Color.canvas)
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
@@ -736,12 +726,6 @@ struct OutlineView: View {
     private func backOneLevel() {
         guard let z = zoomID else { return }
         zoom(to: Self.backTarget(zoomedParent: store.node(z)?.parentID))
-    }
-    /// The Mac's drag: a quick swipe (by its predicted end), or in the grid a slow long one.
-    private func isMacBackSwipe(_ v: DragGesture.Value) -> Bool {
-        if Self.isBackSwipe(v) { return true }
-        let t: CGSize = v.translation
-        return Self.isBackSwipe(dx: t.width, dy: t.height, vx: 0, allowSlow: gridShown)
     }
     private func backSwipeChanged(_ t: CGSize) {
         // The arrow shows in the grid only: in the list a slow drag right on a row indents it (its own arrow shows).
