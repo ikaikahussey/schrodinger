@@ -801,6 +801,22 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(PaletteKind(rawValue: "lcars"), .pastel, "a saved Pastel choice still loads")
     }
 
+    /// Console shows the outline as a grid, except while searching, filtering, in History or xylophone mode;
+    /// other themes never do. A tile's count is two digits, or dots for an item with nothing under it.
+    func testConsoleOutlineIsAGrid() {
+        XCTAssertTrue(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: true, filtering: false, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: true, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: true, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: false, harp: true))
+        for k in PaletteKind.allCases where k != .console {
+            XCTAssertFalse(OutlineView.usesGrid(palette: k, searching: false, filtering: false, history: false, harp: false), k.label)
+        }
+        XCTAssertEqual(ConsoleTile.countLabel(3), "03")
+        XCTAssertEqual(ConsoleTile.countLabel(120), "120")
+        XCTAssertEqual(ConsoleTile.countLabel(0), "\u{00B7}\u{00B7}")
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()

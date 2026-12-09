@@ -177,7 +177,10 @@ struct OutlineView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let z = zoomed {
+                    if Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
+                        // Console theme: the current level as a grid of tiles (ConsoleGrid.swift).
+                        consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+                    } else if let z = zoomed {
                         // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
                         // everything under it is one level in from there. The header's path shows where it really sits.
                         nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active)
@@ -1205,7 +1208,71 @@ struct OutlineView: View {
         })
     }
 
-    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool) -> AnyView {
+    /// The outline is a grid of tiles: in the Console theme, unless a search, a filter, History or xylophone mode is
+    /// on (those show matches at every level, as a list).
+    nonisolated static func usesGrid(palette: PaletteKind, searching: Bool, filtering: Bool, history: Bool, harp: Bool) -> Bool {
+        palette == .console && !searching && !filtering && !history && !harp
+    }
+    /// The item is being typed in, or is open: in the grid it shows as a full row so it can be edited.
+    private func isBeingEdited(_ id: UUID) -> Bool { focused == id || editRequest == id || sel.infoID == id }
+
+    /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
+    /// as tiles. Tap a tile to zoom into it. Items being edited show as rows above the tiles.
+    @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
+        let items = zoomed.map { kids[$0.id] ?? [] } ?? roots
+        let level = zoomed == nil ? 0 : 1
+        // Paused and archived projects don't run: zoomed in, every item here is in the zoomed item's project.
+        let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
+        VStack(alignment: .leading, spacing: 10) {
+            if let z = zoomed {
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false)
+            }
+            ForEach(items.filter { isBeingEdited($0.id) }) { n in
+                nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { i, n in
+                    if !isBeingEdited(n.id) { consoleTile(n, index: i, kids: kids) }
+                }
+            }
+            .padding(.leading, 16)
+            // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
+            if let z = zoomed {
+                ForEach(ghosts[z.id] ?? []) { g in
+                    GhostRow(proposal: g, depth: 1,
+                             onAccept: { withAnimation(.snappy(duration: 0.22)) { try? store.accept(g); store.save() } },
+                             onDismiss: { withAnimation(.snappy(duration: 0.22)) { store.dismiss(g); store.save() } })
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
+    /// strength by status and darkness by holder.
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]]) -> some View {
+        let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+        let done = !n.isProject && n.state == .done
+        return Button { zoom(to: n.id) } label: {
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill)
+        }
+        .buttonStyle(ConsoleTileButtonStyle())
+        .contextMenu {
+            Button { zoom(to: n.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
+            Button { beginEdit(n.id) } label: { Label("Edit", systemImage: "pencil") }
+            if !n.isProject {
+                Button {
+                    store.update(n) { $0.state = done ? .todo : .done }; store.save()
+                } label: { Label(done ? "Mark Not Done" : "Mark Done", systemImage: done ? "arrow.uturn.backward" : "checkmark") }
+            }
+            Button(role: .destructive) {
+                if (kids[n.id] ?? []).isEmpty { store.delete(n, keepChildren: false); store.save() } else { sel.deleteAskID = n.id }
+            } label: { Label("Delete", systemImage: "trash") }
+        }
+        .id(n.id)   // scroll target for reveal()
+    }
+
+    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true) -> AnyView {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
@@ -1238,7 +1305,7 @@ struct OutlineView: View {
                 .background { RailLines(trail: trail, own: open && !children.isEmpty ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
                 .id(n.id)   // scroll target for reveal()
-            if open {   // a search looks inside collapsed items
+            if open && showChildren {   // a search looks inside collapsed items
                 if let h = history {
                     // Deleted items sit among the current ones, where they were.
                     ForEach(h.entries(under: n.id, children: children)) { e in
