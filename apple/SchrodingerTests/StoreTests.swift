@@ -832,6 +832,26 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(OutlineView.backTarget(zoomedParent: nil))
     }
 
+    /// Grid tiles are sized by the items under them (1 to 3 cells across, area growing with the count), and packed
+    /// in order into the first free spot, so small tiles fill the gaps beside big ones.
+    func testGridTilesAreSizedByChildCountAndPacked() {
+        XCTAssertEqual(TileMosaic.span(count: 0, maxCount: 10, columns: 4), 1)
+        XCTAssertEqual(TileMosaic.span(count: 10, maxCount: 10, columns: 4), 3)
+        XCTAssertEqual(TileMosaic.span(count: 3, maxCount: 12, columns: 4), 2)   // sqrt(0.25) = 0.5 of the way
+        XCTAssertEqual(TileMosaic.span(count: 1, maxCount: 100, columns: 4), 1)
+        XCTAssertEqual(TileMosaic.span(count: 5, maxCount: 0, columns: 4), 1)
+        XCTAssertEqual(TileMosaic.span(count: 10, maxCount: 10, columns: 2), 2, "never wider than the grid")
+        XCTAssertEqual(TileMosaic.span(count: 10, maxCount: 10, columns: 1), 1)
+        // A 3-wide tile, then small ones: the first small one fills the gap to its right, the next rows after.
+        let places = TileMosaic.place(spans: [3, 1, 1, 1, 1, 2], columns: 4)
+        XCTAssertEqual(places.map(\.column), [0, 3, 3, 3, 0, 1])
+        XCTAssertEqual(places.map(\.row), [0, 0, 1, 2, 3, 3])
+        // Wider than the grid: clamped.
+        XCTAssertEqual(TileMosaic.place(spans: [5], columns: 2).first?.column, 0)
+        XCTAssertEqual(TileMosaic.columns(width: 300, minCell: 140, spacing: 8), 2)
+        XCTAssertEqual(TileMosaic.columns(width: 100, minCell: 140, spacing: 8), 1)
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
