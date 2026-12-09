@@ -753,6 +753,15 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: 40), "downward")
     }
 
+    /// An item is removed when the keyboard leaves it only if nothing was typed in it: notes typed but not yet
+    /// saved keep it.
+    func testAnItemWithOnlyUnsavedNotesIsNotEmpty() {
+        XCTAssertTrue(OutlineView.nothingTyped(title: "  ", note: "\n", storedNote: ""))
+        XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "call back Tuesday", storedNote: ""))
+        XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "", storedNote: "kept"))
+        XCTAssertFalse(OutlineView.nothingTyped(title: "Call", note: "", storedNote: ""))
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
