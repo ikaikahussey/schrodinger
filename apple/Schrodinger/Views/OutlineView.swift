@@ -1708,6 +1708,8 @@ struct NodeRow: View {
     @State private var showCalendar = false
     /// The list of items to link this one to is up.
     @State private var showLinkPicker = false
+    /// The prompt sheet is up: a prompt is being written to apply to this item.
+    @State private var showPrompt = false
     @State private var viewing: Attachment? = nil
     /// The AI is working on suggestions for this item (the lightbulb was tapped).
     /// One line under the suggestions: nothing new came back, or why the request failed.
@@ -1912,6 +1914,17 @@ struct NodeRow: View {
             .help(working ? "The AI is working on this" : "Weave this and the items under it into one piece")
             .accessibilityLabel("Weave").accessibilityHint("Makes one piece of writing from this item and the items under it")
     }
+    /// The prompt button in the item's field: opens the sheet where a prompt is written (or a saved one picked) and
+    /// applied to this item. What comes back goes on the item as its result, or is spun off as items under it.
+    private var promptButton: some View {
+        FieldIcon(systemImage: PromptBrief.symbol, on: true, width: ItemField.compact) { openPrompt() }
+            .help(working ? "The AI is working on this" : "Apply a prompt to this item")
+            .accessibilityLabel("Apply a prompt").accessibilityHint("Write what the AI should do with this item")
+    }
+    private func openPrompt() {
+        commit(); commitNote(convertLists: false)
+        showPrompt = true
+    }
     /// A tap on the item, on its text or on its squares, opens it: the item field and the children are shown.
     private func openItem() {
         withAnimation(.snappy(duration: 0.22)) {
@@ -2111,6 +2124,9 @@ struct NodeRow: View {
         .sheet(isPresented: $showLinkPicker) {
             LinkPicker(nodeID: node.id)   // link mode: the whole outline; tap items to link or unlink them
         }
+        .sheet(isPresented: $showPrompt) {
+            PromptSheet(nodeID: node.id)
+        }
         .sheet(item: $viewing) { a in
             AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }
         }
@@ -2125,7 +2141,7 @@ struct NodeRow: View {
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 if !gone && title.trimmingCharacters(in: .whitespaces).isEmpty && !hasChildren && noteSource.isEmpty && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showCalendar && !showLinkPicker && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showCalendar && !showLinkPicker && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
         }
@@ -2279,7 +2295,7 @@ struct NodeRow: View {
 
     /// The item field's controls, as bare glyphs on their own line under the title, most used first: the AI control
     /// (who holds the item, joined to "have the AI do this now"), calendar (give the item a date), new child, new
-    /// item below, then a "more" menu with the rest (add photos, link to another item, delete). Approve / Redo join them while an AI
+    /// item below, apply a prompt, then a "more" menu with the rest (apply a prompt, add photos, link to another item, delete). Approve / Redo join them while an AI
     /// draft awaits review. Done is alone at the right; Delete is in the menu, away from it. Links have no button:
     /// a web address typed in the text is shown apart from it as a chip.
     @ViewBuilder private var controlRow: some View {
@@ -2314,6 +2330,9 @@ struct NodeRow: View {
             FieldIcon(systemImage: "plus", on: true, width: ItemField.compact) { commit(); onKey(.enter) }
                 .disabled(empty)
                 .help("New item below").accessibilityLabel("New item below")
+            // Apply a prompt: on any item, top-level ones included. While a result awaits review its place goes to
+            // Redo and Approve (the row has no room for all three on a phone); it is in the "more" menu then.
+            if node.state != .review { promptButton.disabled(empty || working) }
             if hasChildren { weaveButton.disabled(empty || working).opacity(empty || working ? 0.35 : 1) }
             // A finished hand-off: its note (what came back) is behind this glyph, not a line of text in the row.
             if finishedJob != nil || hasResult { aiNoteButton(finishedJob) }
@@ -2334,6 +2353,8 @@ struct NodeRow: View {
                         .disabled(empty)
                     Divider()
                 }
+                Button { openPrompt() } label: { Label("Apply a Prompt…", systemImage: PromptBrief.symbol) }
+                    .disabled(empty || working)
                 Button { showPhotos = true } label: { Label("Add Photos…", systemImage: "photo") }
                 // Not while the item has no text: it would have no name in the other item's list.
                 Button { commit(); showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
@@ -2348,7 +2369,7 @@ struct NodeRow: View {
                     .contentShape(Rectangle().inset(by: -6))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("More: photos, link, delete").accessibilityLabel("More")
+            .help("More: prompt, photos, link, delete").accessibilityLabel("More")
             Spacer(minLength: 12)
             // Done: close the item's field.
             FieldIcon(systemImage: "checkmark", on: true, width: ItemField.compact) { doneItem() }
@@ -2438,6 +2459,8 @@ struct NodeRow: View {
             Button { sel.resultID = node.id } label: { Label("Read result", systemImage: "arrow.up.left.and.arrow.down.right") }
             ShareLink(item: ResultFile(title: node.title, markdown: a), preview: SharePreview(ResultFile.filename(for: node.title))) { Label("Share result…", systemImage: "doc.text") }
         }
+        Button { openPrompt() } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
+            .disabled(working || node.title.trimmingCharacters(in: .whitespaces).isEmpty)
         if hasChildren {
             Button { weave() } label: { Label("Weave into one piece", systemImage: WeaveBrief.symbol) }.disabled(working)
         }

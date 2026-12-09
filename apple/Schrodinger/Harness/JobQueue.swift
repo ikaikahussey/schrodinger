@@ -2,12 +2,12 @@ import Foundation
 import SwiftData
 import Observation
 
-/// One piece of work given to the AI: an item handed off, an item woven into one piece from the items under it, or a
-/// pass over the outline to recommend tasks.
+/// One piece of work given to the AI: an item handed off, an item woven into one piece from the items under it, a
+/// prompt applied to an item, or a pass over the outline to recommend tasks.
 /// Jobs belong to the device that started them (the request in flight is this device's), so they are kept in a file
 /// here and not in the synced store. What a job produces is written to the outline, which does sync.
 struct AgentJob: Codable, Identifiable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case handoff, suggest, weave }
+    enum Kind: String, Codable, Sendable { case handoff, suggest, weave, prompt }
     enum Status: String, Codable, Sendable { case queued, working, needsYou, done, failed }
     /// `background`: one request carried by the system, which finishes with the app closed (Claude).
     /// `inProcess`: run by the app itself while it is open (Apple Intelligence, a local model).
@@ -28,6 +28,10 @@ struct AgentJob: Codable, Identifiable, Equatable, Sendable {
     var continuations = 0
     var createdAt = Date()
     var finishedAt: Date? = nil
+    /// A prompt job: what the owner asked for, and whether the result is spun off into items under the item
+    /// (otherwise it goes on the item). Optional so a queue saved by an earlier version still loads.
+    var prompt: String? = nil
+    var spinOff: Bool? = nil
 
     /// Stands for "needs you" wherever the app says so: the AI has returned and the owner has something to do.
     static let needsYouMark = "🚦"
@@ -42,6 +46,8 @@ struct AgentJob: Codable, Identifiable, Equatable, Sendable {
         case .working:
             kind == .weave
                 ? (route == .background ? "Weaving the items under this into one piece" : "Weaving the items under this into one piece. Keep the app open.")
+                : kind == .prompt
+                ? (route == .background ? "The AI is applying your prompt to this" : "The AI is applying your prompt to this. Keep the app open.")
                 : route == .background
                 ? (continuations > 0 ? "The AI is working on this (a long one, still going)" : "The AI is working on this")
                 : "The AI is working on this. Keep the app open."
@@ -51,7 +57,7 @@ struct AgentJob: Codable, Identifiable, Equatable, Sendable {
         }
     }
     /// What went wrong, in three words.
-    var failedLead: String { kind == .weave ? "The weave failed" : "The hand-off failed" }
+    var failedLead: String { kind == .weave ? "The weave failed" : kind == .prompt ? "The prompt failed" : "The hand-off failed" }
 }
 
 /// The AI's work queue. Nothing enters it unless the owner asks. Handing an item off makes a job and starts it at once; jobs run side by side and do not
@@ -131,8 +137,31 @@ final class JobQueue {
         Task { await ResultNotifier.prepare() }
     }
 
+    /// Applies a prompt the owner wrote to an item. What comes back is put on the item as its result, or, with
+    /// `spinOff`, cut into parts that become items under it. The item's status and holder are left as they are.
+    func applyPrompt(_ id: UUID, prompt: String, spinOff: Bool) {
+        resume()
+        let s = Store(container.mainContext)
+        let ask = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let n = s.node(id), !n.isDeleted, !isLive(id), !ask.isEmpty else { return }
+        jobs.removeAll { $0.nodeID == id && $0.status == .failed }
+        var job = AgentJob(kind: .prompt, nodeID: id, title: n.title)
+        job.prompt = ask
+        job.spinOff = spinOff
+        jobs.insert(job, at: 0)
+        trim(); persist(); pump()
+        Task { await ResultNotifier.prepare() }
+    }
+
     /// Runs a failed item again.
-    func retry(_ nodeID: UUID) { if latest(for: nodeID)?.kind == .weave { weave(nodeID) } else { handOff([nodeID]) } }
+    func retry(_ nodeID: UUID) {
+        guard let last = latest(for: nodeID) else { handOff([nodeID]); return }
+        switch last.kind {
+        case .weave: weave(nodeID)
+        case .prompt: applyPrompt(nodeID, prompt: last.prompt ?? "", spinOff: last.spinOff ?? false)
+        case .handoff, .suggest: handOff([nodeID])
+        }
+    }
     /// Forgets the item's failed job (its warning goes away).
     func dismissFailure(_ nodeID: UUID) { jobs.removeAll { $0.nodeID == nodeID && $0.status == .failed }; persist() }
     func markSeen(_ nodeID: UUID) { if unseen.remove(nodeID) != nil { persist() } }
@@ -203,6 +232,11 @@ final class JobQueue {
         case .weave:
             guard let nodeID = job.nodeID, let brief = WeaveBrief.make(nodeID: nodeID, container: container) else { fail(id, "There is nothing under the item to weave."); return }
             post(id, body: ClaudeRequest.weaveBody(model: model, system: brief.system, prompt: brief.prompt))
+        case .prompt:
+            guard let nodeID = job.nodeID,
+                  let brief = PromptBrief.make(nodeID: nodeID, prompt: job.prompt ?? "", spinOff: job.spinOff ?? false, web: true, container: container)
+            else { fail(id, "The item no longer exists."); return }
+            post(id, body: ClaudeRequest.promptBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true))
         }
     }
 
@@ -224,8 +258,8 @@ final class JobQueue {
             if status == 400 || status == 403, let body = storedBody(jobID), ClaudeRequest.hasServerTools(body) {
                 post(jobID, body: ClaudeRequest.withoutServerTools(body)); return
             }
-            // The chosen model writes less at a time than a weave asks for: ask for what it can give.
-            if status == 400, job.kind == .weave, var body = storedBody(jobID), (body["max_tokens"] as? Int ?? 0) > ClaudeRequest.weaveFallbackTokens {
+            // The chosen model writes less at a time than a weave or a prompt asks for: ask for what it can give.
+            if status == 400, job.kind == .weave || job.kind == .prompt, var body = storedBody(jobID), (body["max_tokens"] as? Int ?? 0) > ClaudeRequest.weaveFallbackTokens {
                 body["max_tokens"] = ClaudeRequest.weaveFallbackTokens
                 post(jobID, body: body); return
             }
@@ -242,6 +276,8 @@ final class JobQueue {
             switch job.kind {
             case .handoff: complete(jobID, HandoffResult(summary: "Result ready for you to review.", markdown: text, done: false))
             case .weave: woven(jobID, text, cut: json["stop_reason"] as? String == "max_tokens")
+            // What was written before a web search ("I'll look that up") is not part of the result.
+            case .prompt: prompted(jobID, ClaudeRequest.finalText(json) ?? text, cut: json["stop_reason"] as? String == "max_tokens")
             case .suggest: recommended(jobID, SuggestBrief.parse(text))
             }
         case .paused(let content):
@@ -273,6 +309,13 @@ final class JobQueue {
                 guard let nodeID = job.nodeID, let brief = WeaveBrief.make(nodeID: nodeID, container: container, budget: budget) else { fail(id, "There is nothing under the item to weave."); return }
                 let text = try await provider.complete(system: brief.system, prompt: brief.prompt)
                 woven(id, text)
+            case .prompt:
+                let budget = AppSettings.shared.provider == .apple ? 5_000 : 24_000
+                guard let nodeID = job.nodeID,
+                      let brief = PromptBrief.make(nodeID: nodeID, prompt: job.prompt ?? "", spinOff: job.spinOff ?? false, web: false, container: container, budget: budget)
+                else { fail(id, "The item no longer exists."); return }
+                let text = try await provider.complete(system: brief.system, prompt: brief.prompt)
+                prompted(id, text)
             }
         } catch {
             fail(id, error.localizedDescription)
@@ -315,6 +358,40 @@ final class JobQueue {
         finish(id, .done, summary: line)
         let title = n.title.isEmpty ? "(untitled)" : n.title
         Task { await ResultNotifier.post(title: "Woven: \(title)", body: line, nodeID: nodeID) }
+    }
+
+    /// Applies a prompt's result and tells the owner: onto the item as its result, or spun off into items under it.
+    /// `cut`: the model ran out of room before the end.
+    private func prompted(_ id: UUID, _ text: String, cut: Bool = false) {
+        guard let job = job(id), job.live, let nodeID = job.nodeID else { return }
+        let s = Store(container.mainContext)
+        guard let n = s.node(nodeID), !n.isDeleted else { finish(id, .done, summary: "The item was deleted before the result came back."); return }
+        let body = PromptParts.unfenced(text)
+        guard !body.isEmpty else { fail(id, "The model returned nothing."); return }
+        var line: String
+        if job.spinOff ?? false {
+            let made = s.spinOff(body, under: n, actor: .ai)
+            // Every part was already an item under it: the text is kept on the item, so the work is not lost.
+            if made.isEmpty {
+                s.applyPromptResult(body, to: n, prompt: job.prompt ?? "")
+                unseen.insert(nodeID)
+                line = "Nothing new to add as items. The result is on the item."
+            } else {
+                // The new items that carry text show the new-result glyph until they are opened.
+                for child in made where !(child.artifact ?? "").isEmpty { unseen.insert(child.id) }
+                line = made.count == 1 ? "1 item added under this." : "\(made.count) items added under this."
+            }
+        } else {
+            s.applyPromptResult(body, to: n, prompt: job.prompt ?? "")
+            unseen.insert(nodeID)
+            let words = body.split(whereSeparator: { $0.isWhitespace }).count
+            line = "Prompt applied: \(words) \(words == 1 ? "word" : "words")."
+        }
+        if cut { line += " It was cut off at the model's length limit." }
+        s.save()
+        finish(id, .done, summary: line)
+        let title = n.title.isEmpty ? "(untitled)" : n.title
+        Task { await ResultNotifier.post(title: "Prompt applied: \(title)", body: line, nodeID: nodeID) }
     }
 
     private func recommended(_ id: UUID, _ items: [[String: Any]]) {

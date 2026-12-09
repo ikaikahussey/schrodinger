@@ -44,6 +44,26 @@ enum ClaudeRequest {
         ["model": model, "max_tokens": weaveTokens, "system": system, "messages": [["role": "user", "content": prompt]]]
     }
 
+    /// A prompt applied to an item: the item and the prompt go in, the result comes back as the reply's text. Web
+    /// search and web fetch run on Anthropic's side when the key and model have them.
+    static func promptBody(model: String, system: String, prompt: String, serverTools: Bool) -> [String: Any] {
+        var body = weaveBody(model: model, system: system, prompt: prompt)
+        if serverTools {
+            body["tools"] = [["type": "web_search_20250305", "name": "web_search", "max_uses": 6],
+                             ["type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 6]] as [[String: Any]]
+        }
+        return body
+    }
+
+    /// The text of a reply that comes after the last thing in it that is not text (a web search, a fetched page):
+    /// the answer itself, without what was said on the way to it. nil when no text follows.
+    static func finalText(_ json: [String: Any]) -> String? {
+        let content = json["content"] as? [[String: Any]] ?? []
+        let start = (content.lastIndex { $0["type"] as? String != "text" }).map { $0 + 1 } ?? 0
+        let text = content[start...].compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     static func suggestBody(model: String, system: String, prompt: String) -> [String: Any] {
         let item: [String: Any] = [
             "type": "object",
@@ -73,7 +93,9 @@ enum ClaudeRequest {
     /// The same request without web search and web fetch, for a key or model that can't use them.
     static func withoutServerTools(_ body: [String: Any]) -> [String: Any] {
         var b = body
-        b["tools"] = (body["tools"] as? [[String: Any]] ?? []).filter { $0["type"] == nil }
+        let own = (body["tools"] as? [[String: Any]] ?? []).filter { $0["type"] == nil }
+        // A request left with no tools carries no tools key at all.
+        if own.isEmpty { b.removeValue(forKey: "tools") } else { b["tools"] = own }
         return b
     }
     /// The request that continues a turn the API paused: the paused reply is sent back as it came.
