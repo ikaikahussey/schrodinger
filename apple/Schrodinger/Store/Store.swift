@@ -48,7 +48,7 @@ struct Store {
         try? move(n, to: parentID, position: children(of: parentID).count)
     }
 
-    // MARK: - Attachments (photos and links on an item)
+    // MARK: - Attachments (photos, files and links on an item)
     func attachments(for nodeID: UUID) -> [Attachment] {
         let item = Attachment.Kind.item.rawValue   // links between items are not attachments: see itemLinks(of:)
         return (try? ctx.fetch(FetchDescriptor<Attachment>(predicate: #Predicate { $0.nodeID == nodeID && $0.kindRaw != item }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
@@ -56,6 +56,14 @@ struct Store {
     @discardableResult
     func addPhoto(_ data: Data, to nodeID: UUID) -> Attachment {
         let a = Attachment(nodeID: nodeID, kind: .photo, data: data)
+        ctx.insert(a)
+        return a
+    }
+    /// Puts a file of any kind on the item, as it is. `name` is the file's name (the last part of a path is kept).
+    @discardableResult
+    func addFile(name: String, data: Data, to nodeID: UUID) -> Attachment {
+        let clean = (name as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let a = Attachment(nodeID: nodeID, kind: .file, urlString: clean.isEmpty ? "File" : clean, data: data)
         ctx.insert(a)
         return a
     }

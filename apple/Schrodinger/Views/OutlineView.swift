@@ -1735,6 +1735,11 @@ struct NodeRow: View {
     /// The prompt sheet is up: a prompt is being written to apply to this item.
     @State private var showPrompt = false
     @State private var viewing: Attachment? = nil
+    /// The file picker is up (a file of any kind is being attached), or the field for a link's address.
+    @State private var showFiles = false
+    @State private var showLinkEntry = false
+    /// An attached file open in Quick Look: where its temporary copy is.
+    @State private var previewURL: URL? = nil
     /// The AI is working on suggestions for this item (the lightbulb was tapped).
     /// One line under the suggestions: nothing new came back, or why the request failed.
     @State private var adviceNote: String? = nil
@@ -1773,7 +1778,8 @@ struct NodeRow: View {
         MarkIndicator.present(hasDate: node.due != nil,
                               hasNotes: !noteSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               webLinks: attachments.filter { $0.kind == .link }.count, itemLinks: links.count,
-                              photos: attachments.filter { $0.kind == .photo }.count, checkable: checkable)
+                              photos: attachments.filter { $0.kind == .photo }.count,
+                              files: attachments.filter { $0.kind == .file }.count, checkable: checkable)
     }
     /// The linked-items glyph is in the mark (false when the mark is too short for it).
     private var linkShownInMark: Bool {
@@ -2100,9 +2106,10 @@ struct NodeRow: View {
                     .onSubmit { noteReturn() }
             }
             if open && !attachments.isEmpty {
-                AttachmentStrip(items: attachments, editing: open,
-                                onOpen: { a in if a.kind == .photo { viewing = a } else if let u = a.url { openURL(u) } },
-                                onDelete: { a in store.deleteAttachment(a); store.save() })
+                AttachmentList(items: attachments, editing: open,
+                               onOpen: { a in openAttachment(a) },
+                               onDelete: { a in store.deleteAttachment(a); store.save() },
+                               onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true })
             }
             if open && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
@@ -2145,6 +2152,7 @@ struct NodeRow: View {
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, maxSelectionCount: 6, matching: .images)
         .onChange(of: pickedPhotos) { _, items in importPhotos(items) }
+        .modifier(AttachmentActions(nodeID: node.id, showFiles: $showFiles, showLink: $showLinkEntry, preview: $previewURL))
         .sheet(isPresented: $showLinkPicker) {
             LinkPicker(nodeID: node.id)   // link mode: the whole outline; tap items to link or unlink them
         }
@@ -2165,7 +2173,7 @@ struct NodeRow: View {
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 if !gone && title.trimmingCharacters(in: .whitespaces).isEmpty && !hasChildren && noteSource.isEmpty && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showCalendar && !showLinkPicker && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
         }
@@ -2319,7 +2327,7 @@ struct NodeRow: View {
 
     /// The item field's controls, as bare glyphs on their own line under the title, most used first: the AI control
     /// (who holds the item, joined to "have the AI do this now"), calendar (give the item a date), new child, new
-    /// item below, apply a prompt, then a "more" menu with the rest (apply a prompt, add photos, link to another item, delete). Approve / Redo join them while an AI
+    /// item below, apply a prompt, then a "more" menu with the rest (apply a prompt, attach photos, files or a link, link to another item, delete). Approve / Redo join them while an AI
     /// draft awaits review. Done is alone at the right; Delete is in the menu, away from it. Links have no button:
     /// a web address typed in the text is shown apart from it as a chip.
     @ViewBuilder private var controlRow: some View {
@@ -2379,7 +2387,7 @@ struct NodeRow: View {
                 }
                 Button { openPrompt() } label: { Label("Apply a Prompt…", systemImage: PromptBrief.symbol) }
                     .disabled(empty || working)
-                Button { showPhotos = true } label: { Label("Add Photos…", systemImage: "photo") }
+                AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
                 // Not while the item has no text: it would have no name in the other item's list.
                 Button { commit(); showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
                     .disabled(empty)
@@ -2393,7 +2401,7 @@ struct NodeRow: View {
                     .contentShape(Rectangle().inset(by: -6))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("More: prompt, photos, link, delete").accessibilityLabel("More")
+            .help("More: prompt, attach, link, delete").accessibilityLabel("More")
             Spacer(minLength: 12)
             // Done: close the item's field.
             FieldIcon(systemImage: "checkmark", on: true, width: ItemField.compact) { doneItem() }
@@ -2410,6 +2418,14 @@ struct NodeRow: View {
         store.update(node) { $0.assignee = next }; store.save()
     }
 
+    /// Opens an attachment: a photo full size, a file in Quick Look (from a temporary copy), a link in the browser.
+    private func openAttachment(_ a: Attachment) {
+        switch a.kind {
+        case .photo: viewing = a
+        case .file: if let data = a.data { previewURL = AttachmentFiles.temporaryCopy(id: a.id, name: a.urlString, data: data) }
+        case .link, .item: if let u = a.url { openURL(u) }
+        }
+    }
     /// Stores the picked photos on the item, downscaled.
     private func importPhotos(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }

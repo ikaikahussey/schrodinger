@@ -21,7 +21,14 @@ enum ClaudeRequest {
         return req
     }
 
-    static func handoffBody(model: String, system: String, prompt: String, serverTools: Bool) -> [String: Any] {
+    /// What the user message holds: the prompt alone, or the item's photos and files (content blocks, see
+    /// `AttachmentPayload.blocks`) and then the prompt.
+    static func content(prompt: String, attachments: [[String: Any]]) -> Any {
+        guard !attachments.isEmpty else { return prompt }
+        return attachments + [["type": "text", "text": prompt] as [String: Any]]
+    }
+
+    static func handoffBody(model: String, system: String, prompt: String, serverTools: Bool, attachments: [[String: Any]] = []) -> [String: Any] {
         var tools: [[String: Any]] = []
         if serverTools {
             tools.append(["type": "web_search_20250305", "name": "web_search", "max_uses": 6])
@@ -31,7 +38,7 @@ enum ClaudeRequest {
                       "description": "Hand in the finished work and the changes to make to the owner's outline. Call exactly once, as your last step.",
                       "input_schema": HandoffResult.schema])
         return ["model": model, "max_tokens": 8000, "system": system, "tools": tools,
-                "messages": [["role": "user", "content": prompt]]]
+                "messages": [["role": "user", "content": content(prompt: prompt, attachments: attachments)]]]
     }
 
     /// What a weave asks the model to be able to write, and what it asks for when the model refuses that much.
@@ -46,8 +53,9 @@ enum ClaudeRequest {
 
     /// A prompt applied to an item: the item and the prompt go in, the result comes back as the reply's text. Web
     /// search and web fetch run on Anthropic's side when the key and model have them.
-    static func promptBody(model: String, system: String, prompt: String, serverTools: Bool) -> [String: Any] {
+    static func promptBody(model: String, system: String, prompt: String, serverTools: Bool, attachments: [[String: Any]] = []) -> [String: Any] {
         var body = weaveBody(model: model, system: system, prompt: prompt)
+        if !attachments.isEmpty { body["messages"] = [["role": "user", "content": content(prompt: prompt, attachments: attachments)]] }
         if serverTools {
             body["tools"] = [["type": "web_search_20250305", "name": "web_search", "max_uses": 6],
                              ["type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 6]] as [[String: Any]]

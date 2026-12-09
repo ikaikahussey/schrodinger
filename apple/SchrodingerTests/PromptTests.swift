@@ -193,6 +193,104 @@ final class PromptTests: XCTestCase {
         AppSettings.shared.designGuidance = true
     }
 
+    /// What an item's photos and files become on the way to the model, by kind.
+    func testAttachmentsBecomeImagesDocumentsTextOrANote() {
+        typealias F = AttachmentPayload.File
+        let parts = AttachmentPayload.parts([
+            F(name: "", isPhoto: true, data: Data([0xFF, 0xD8, 0xFF])),
+            F(name: "chart.png", isPhoto: false, data: Data([0x89, 0x50])),
+            F(name: "notes.md", isPhoto: false, data: Data("# Agenda\n- venue".utf8)),
+            F(name: "budget.xlsx", isPhoto: false, data: Data([1, 2, 3])),
+            F(name: "broken.pdf", isPhoto: false, data: Data("not a pdf".utf8)),
+            F(name: "empty.txt", isPhoto: false, data: Data("  ".utf8)),
+        ])
+        XCTAssertEqual(parts.count, 6)
+        XCTAssertEqual(parts[0], .image(name: "Photo 1", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF])))
+        XCTAssertEqual(parts[1], .image(name: "chart.png", mediaType: "image/png", data: Data([0x89, 0x50])))
+        XCTAssertEqual(parts[2], .text(name: "notes.md", text: "# Agenda\n- venue"))
+        for i in 3...5 { if case .unreadable = parts[i] {} else { XCTFail("part \(i) should be unreadable: \(parts[i].name)") } }
+
+        // To Claude: a block for each thing it can read, in order; nothing for the rest.
+        let blocks = AttachmentPayload.blocks(parts)
+        XCTAssertEqual(blocks.map { $0["type"] as? String }, ["image", "image", "text"])
+        let source = blocks[1]["source"] as? [String: Any]
+        XCTAssertEqual(source?["media_type"] as? String, "image/png")
+        XCTAssertEqual(source?["data"] as? String, Data([0x89, 0x50]).base64EncodedString())
+        XCTAssertTrue((blocks[2]["text"] as? String ?? "").contains("# Agenda"))
+        // The prompt says what was sent and what was not.
+        let note = AttachmentPayload.note(parts) ?? ""
+        XCTAssertTrue(note.contains("- chart.png (image)"))
+        XCTAssertTrue(note.contains("- budget.xlsx:"))
+        XCTAssertNil(AttachmentPayload.note([]))
+        XCTAssertNil(AttachmentPayload.appendix([], budget: 1000))
+        // To a model that reads text only: the text, and a line for what it cannot see.
+        let appendix = AttachmentPayload.appendix(parts, budget: 1000) ?? ""
+        XCTAssertTrue(appendix.contains("# Agenda"))
+        XCTAssertTrue(appendix.contains("chart.png: an image, which you cannot see"))
+        XCTAssertTrue(AttachmentPayload.appendix([.text(name: "long.txt", text: String(repeating: "x", count: 900))], budget: 300)?.contains("(its beginning)") ?? false)
+
+        // Limits: only so many images go with one request, and a long text is cut.
+        let many = AttachmentPayload.parts((0..<12).map { F(name: "p\($0).png", isPhoto: false, data: Data([1])) })
+        XCTAssertEqual(AttachmentPayload.blocks(many).count, AttachmentPayload.maxImages)
+        let long = AttachmentPayload.parts([F(name: "big.txt", isPhoto: false, data: Data(String(repeating: "a", count: AttachmentPayload.textLimit + 50).utf8))])
+        if case .text(_, let text) = long[0] { XCTAssertTrue(text.hasSuffix("[cut here: the file is longer]")) } else { XCTFail("text expected") }
+        XCTAssertTrue(AttachmentPayload.readable("scan.HEIC"))
+        XCTAssertTrue(AttachmentPayload.readable("report.pdf"))
+        XCTAssertFalse(AttachmentPayload.readable("deck.pptx"))
+    }
+
+    /// A request with attachments carries them before the prompt; without, the content is the prompt alone, as before.
+    func testRequestsCarryAttachmentsBeforeThePrompt() throws {
+        let plain = ClaudeRequest.promptBody(model: "m", system: "s", prompt: "p", serverTools: false)
+        XCTAssertEqual((plain["messages"] as? [[String: Any]])?.first?["content"] as? String, "p")
+        let blocks = AttachmentPayload.blocks([.text(name: "a.txt", text: "hello")])
+        for body in [ClaudeRequest.promptBody(model: "m", system: "s", prompt: "p", serverTools: true, attachments: blocks),
+                     ClaudeRequest.handoffBody(model: "m", system: "s", prompt: "p", serverTools: true, attachments: blocks)] {
+            let content = try XCTUnwrap((body["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])
+            XCTAssertEqual(content.count, 2)
+            XCTAssertTrue((content[0]["text"] as? String ?? "").contains("hello"))
+            XCTAssertEqual(content[1]["text"] as? String, "p")
+            XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: body))
+            // Still a request with the server tools, and still one without them when they are taken away.
+            XCTAssertTrue(ClaudeRequest.hasServerTools(body))
+            XCTAssertFalse(ClaudeRequest.hasServerTools(ClaudeRequest.withoutServerTools(body)))
+        }
+    }
+
+    /// An item takes any file, kept as it is under its name; the brief for a prompt on the item carries it.
+    func testFilesOnAnItemGoWithItsPrompt() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "Cafe")
+        let item = s.create(title: "Open house", parentID: p.id)
+        let file = s.addFile(name: "/tmp/folder/menu.csv", data: Data("item,price\nburger,12".utf8), to: item.id)
+        s.addFile(name: "deck.pptx", data: Data([1, 2, 3]), to: item.id)
+        s.addLink("example.com/venue", to: item.id)
+        s.save()
+        XCTAssertEqual(file.kind, .file)
+        XCTAssertEqual(file.urlString, "menu.csv")
+        XCTAssertEqual(s.attachments(for: item.id).count, 3)
+        XCTAssertEqual(Set(s.payloadFiles(of: item.id).map(\.name)), ["menu.csv", "deck.pptx"])
+        let brief = try XCTUnwrap(PromptBrief.make(nodeID: item.id, prompt: "Summarize this", spinOff: false, web: true, container: c))
+        XCTAssertEqual(brief.attachments.count, 2)
+        XCTAssertEqual(AttachmentPayload.blocks(brief.attachments).count, 1)
+        XCTAssertTrue(brief.prompt.contains("- menu.csv (text)"))
+        XCTAssertTrue(brief.prompt.contains("- deck.pptx:"))
+        XCTAssertTrue(brief.prompt.contains("https://example.com/venue"))
+        XCTAssertTrue(brief.prompt.hasSuffix("The owner's prompt (do this):\nSummarize this"))
+        // A model that reads text only: the prompt does not claim anything was sent with it.
+        let local = try XCTUnwrap(PromptBrief.make(nodeID: item.id, prompt: "Summarize this", spinOff: false, web: false, container: c))
+        XCTAssertFalse(local.prompt.contains("sent with this message"))
+        XCTAssertTrue((AttachmentPayload.appendix(local.attachments, budget: 2000) ?? "").contains("burger,12"))
+        // The list's rows: one shape for every kind.
+        XCTAssertEqual(AttachmentInfo.title(.file, name: "menu.csv", site: ""), "menu.csv")
+        XCTAssertEqual(AttachmentInfo.detail(.file, name: "menu.csv", bytes: 20), "CSV \u{00B7} 20 bytes")
+        XCTAssertTrue(AttachmentInfo.detail(.file, name: "deck.pptx", bytes: 2_500_000).hasSuffix("2.5 MB \u{00B7} not read by the AI"))
+        XCTAssertEqual(AttachmentInfo.symbol(.file, name: "report.PDF"), "doc.richtext")
+        XCTAssertEqual(AttachmentInfo.symbol(.link, name: ""), "link")
+        XCTAssertEqual(AttachmentInfo.safeName("../../etc/passwd"), "passwd")
+        XCTAssertEqual(MarkIndicator.present(hasDate: false, hasNotes: false, webLinks: 0, itemLinks: 0, photos: 0, files: 2, checkable: false), [.file])
+    }
+
     /// A queue saved before prompts existed still loads, and a prompt job keeps what was asked.
     func testJobsCarryThePrompt() throws {
         let old = #"{"id":"\#(UUID().uuidString)","kind":"weave","title":"Essay","status":"done","route":"background","priorState":"","summary":"","error":"","continuations":0,"createdAt":0}"#

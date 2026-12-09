@@ -5,7 +5,9 @@ import SwiftData
 /// because the whole job is a single request (there is no later turn in which it could ask the app for more).
 @MainActor
 enum HandoffBrief {
-    struct Text: Sendable { let system: String; let prompt: String }
+    /// `attachments`: the item's photos and files, as they go to the model (see `AttachmentPayload`). The prompt
+    /// already says what they are.
+    struct Text: Sendable { let system: String; let prompt: String; var attachments: [AttachmentPayload.Part] = [] }
 
     static func make(nodeID: UUID, container: ModelContainer) async -> Text? {
         // Calendar first: it is the only part that waits, and the item is read after it, as it is then.
@@ -15,7 +17,10 @@ enum HandoffBrief {
         // A task that asks for a design gets the design rules after the system prompt (see DesignBrief).
         let rules = DesignBrief.edited(system: system(project: s.project(of: task)), texts: [task.title, task.notes, task.acceptanceNote],
                                         enabled: AppSettings.shared.designGuidance)
-        return Text(system: rules, prompt: prompt(task: task, store: s, events: events))
+        let parts = AttachmentPayload.parts(s.payloadFiles(of: task.id))
+        var text = prompt(task: task, store: s, events: events)
+        if let note = AttachmentPayload.note(parts) { text += "\n\n" + note }
+        return Text(system: rules, prompt: text, attachments: parts)
     }
 
     static func system(project: Node) -> String {
