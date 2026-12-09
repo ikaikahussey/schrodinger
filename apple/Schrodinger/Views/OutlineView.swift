@@ -803,6 +803,7 @@ struct OutlineView: View {
         .accessibilityLabel("OK").accessibilityHint("Finishes editing the item")
     }
 
+    /// The header: logo (tap = all items), the path down to the zoomed item as flat color blocks (tap one to go
     /// there), and the filter menu at the right end. Always shown, at a fixed height.
     private func breadcrumbBar(_ z: Node?) -> some View {
         var path: [Node] = []
