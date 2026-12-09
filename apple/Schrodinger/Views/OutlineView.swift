@@ -49,6 +49,8 @@ struct OutlineView: View {
     @State private var drag = OutlineDrag()
     /// Item the outline is zoomed into (shown at the top with its children), or nil for the whole outline.
     @State private var zoomID: UUID? = nil
+    /// How far a back swipe has gone (points to the right), for the arrow at the left edge. 0 when not swiping.
+    @State private var backPull: CGFloat = 0
     /// Where the zoom animation grows from, and which way it runs. Read by the transition when it runs.
     @State private var balloon = ZoomBalloon()
     /// Every item's searchable text and tags, rebuilt whenever items change (see `body`). Search, filters and the
@@ -327,15 +329,22 @@ struct OutlineView: View {
         .task(id: Reminders.signature(all)) { await Reminders.syncAll(container: ctx.container) }
         // The system search index (Spotlight) is brought up to date whenever items change.
         .task(id: SpotlightIndex.signature(all)) { await SpotlightIndex.sync(container: ctx.container) }
-        // Zoomed in: a quick swipe right anywhere on the page goes back to the whole outline.
+        // Zoomed in: a quick swipe right anywhere on the page goes back one level (to the zoomed item's parent; from a
+        // top-level item, to the whole outline). A back arrow at the left edge follows the finger. In the grid, where
+        // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row indents it.
         #if os(iOS)
-        .gesture(HorizontalPanGesture(onChanged: { _ in }, onEnded: { t, vx in
-            if zoomID != nil && drag.id == nil && !harp && OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: vx) { zoom(to: nil) }
+        .gesture(HorizontalPanGesture(onChanged: { t in backSwipeChanged(t) }, onEnded: { t, vx in
+            backSwipeEnded(OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: vx, allowSlow: gridShown))
         }))
         #else
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { v in
-            if zoomID != nil && drag.id == nil && !harp && OutlineView.isBackSwipe(v) { zoom(to: nil) }
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 20)
+            .onChanged { v in backSwipeChanged(v.translation) }
+            .onEnded { v in backSwipeEnded(OutlineView.isBackSwipe(v) || OutlineView.isBackSwipe(dx: v.translation.width, dy: v.translation.height, vx: 0, allowSlow: gridShown)) })
+        #endif
+        .overlay(alignment: .leading) { backArrow }
+        #if os(macOS)
+        // ⌘[ : back one level, as in other Mac apps.
+        .background { Button("Back") { backOneLevel() }.keyboardShortcut("[", modifiers: .command).disabled(zoomID == nil).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
         #endif
         .background(Color.canvas)
         #if os(macOS)
@@ -711,8 +720,48 @@ struct OutlineView: View {
         return dx > 60 && abs(dy) < max(50, dx * 0.5) && v.predictedEndTranslation.width - dx > 80
     }
     /// Same test from a translation and horizontal velocity (points/s), for the UIKit pan on iPhone/iPad.
-    nonisolated static func isBackSwipe(dx: CGFloat, dy: CGFloat, vx: CGFloat) -> Bool {
-        dx > 60 && abs(dy) < max(50, dx * 0.5) && vx > 300
+    /// `allowSlow`: a long, level swipe counts at any speed (the grid, where a sideways drag means nothing else).
+    nonisolated static func isBackSwipe(dx: CGFloat, dy: CGFloat, vx: CGFloat, allowSlow: Bool = false) -> Bool {
+        let level = abs(dy) < max(50, dx * 0.5)
+        return (dx > 60 && level && vx > 300) || (allowSlow && dx > Self.slowBackDistance && level)
+    }
+    /// How far a slow swipe must go to count as back, where slow swipes count.
+    nonisolated static let slowBackDistance: CGFloat = 110
+    /// The item to go back to from the zoomed one: its parent (nil = the whole outline).
+    nonisolated static func backTarget(zoomedParent: UUID?) -> UUID? { zoomedParent }
+
+    /// The grid is on screen (Console theme, no search, filter, History or xylophone).
+    private var gridShown: Bool { Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) }
+    /// Back one level: to the zoomed item's parent, or the whole outline from a top-level item.
+    private func backOneLevel() {
+        guard let z = zoomID else { return }
+        zoom(to: Self.backTarget(zoomedParent: store.node(z)?.parentID))
+    }
+    private func backSwipeChanged(_ t: CGSize) {
+        // The arrow shows in the grid only: in the list a slow drag right on a row indents it (its own arrow shows).
+        guard gridShown, zoomID != nil, drag.id == nil, !harp, t.width > 0, abs(t.width) > abs(t.height) * 1.2 else { if backPull != 0 { backPull = 0 }; return }
+        backPull = t.width
+    }
+    private func backSwipeEnded(_ isBack: Bool) {
+        withAnimation(.snappy(duration: 0.2)) { backPull = 0 }
+        if isBack && zoomID != nil && drag.id == nil && !harp { backOneLevel() }
+    }
+    /// At the left edge while swiping back: an arrow that slides in with the finger and fills in once far enough.
+    @ViewBuilder private var backArrow: some View {
+        if backPull > 8 {
+            let progress = min(1, backPull / Self.slowBackDistance)
+            Image(systemName: "chevron.left")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(progress >= 1 ? Color.canvas : Color.ink)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(progress >= 1 ? Color.ink : Color.ink.opacity(0.12)))
+                .scaleEffect(0.6 + 0.4 * progress)
+                .opacity(Double(progress))
+                .offset(x: -40 + 52 * progress)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .animation(.snappy(duration: 0.15), value: progress >= 1)
+        }
     }
 
     /// Zoom into an item (nil = whole outline), animated.

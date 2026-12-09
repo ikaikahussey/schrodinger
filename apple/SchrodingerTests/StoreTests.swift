@@ -817,6 +817,21 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(ConsoleTile.countLabel(0), "\u{00B7}\u{00B7}")
     }
 
+    /// Back swipe: quick and level anywhere; slow but long only where slow swipes count (the grid). It goes back one
+    /// level, to the zoomed item's parent.
+    func testBackSwipeGoesBackOneLevel() {
+        XCTAssertTrue(OutlineView.isBackSwipe(dx: 80, dy: 5, vx: 600))
+        XCTAssertFalse(OutlineView.isBackSwipe(dx: 80, dy: 5, vx: 100), "slow, in the list: an indent pull, not back")
+        XCTAssertFalse(OutlineView.isBackSwipe(dx: 150, dy: 5, vx: 50))
+        XCTAssertTrue(OutlineView.isBackSwipe(dx: 150, dy: 5, vx: 50, allowSlow: true))
+        XCTAssertFalse(OutlineView.isBackSwipe(dx: 90, dy: 5, vx: 50, allowSlow: true), "slow and short")
+        XCTAssertFalse(OutlineView.isBackSwipe(dx: 150, dy: 120, vx: 900, allowSlow: true), "too steep")
+        XCTAssertFalse(OutlineView.isBackSwipe(dx: -150, dy: 0, vx: -900, allowSlow: true), "leftward")
+        let parent = UUID()
+        XCTAssertEqual(OutlineView.backTarget(zoomedParent: parent), parent)
+        XCTAssertNil(OutlineView.backTarget(zoomedParent: nil))
+    }
+
     /// Grid tiles are sized by the items under them (1 to 3 cells across, area growing with the count), and packed
     /// in order into the first free spot, so small tiles fill the gaps beside big ones.
     func testGridTilesAreSizedByChildCountAndPacked() {
