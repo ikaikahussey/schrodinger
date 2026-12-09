@@ -1132,7 +1132,7 @@ struct OutlineView: View {
         let open = !n.collapsed || n.id == zoomID || searching || history != nil
         return AnyView(VStack(alignment: .leading, spacing: 0) {
             if let old = mark?.oldTitle { OldTitleRow(text: old, depth: depth).background { RailLines(trail: trail) } }
-            NodeRow(node: n, depth: depth, trail: trail, color: own, hasChildren: !children.isEmpty, childCount: Self.descendantCount(of: n.id, kids: kids), leafCount: leafCount(n, kids: kids), sel: sel, focused: $focused, editRequest: $editRequest, drag: drag,
+            NodeRow(node: n, depth: depth, trail: trail, color: own, hasChildren: !children.isEmpty, childCount: Self.childCount(of: n.id, kids: kids), leafCount: leafCount(n, kids: kids), sel: sel, focused: $focused, editRequest: $editRequest, drag: drag,
                     onKey: { key in handleKey(key, n, kids: kids) },
                     onDragChanged: { dx, dy in updateDropTarget(n, dx: dx, dy: dy) },
                     onDrop: { performDrop(n) },
@@ -1178,11 +1178,8 @@ struct OutlineView: View {
         .padding(.top, depth == 0 ? 6 : 0))
     }
 
-    /// Every item below this one: its children, their children, and so on. This is the count in an item's mark.
-    static func descendantCount(of id: UUID, kids: [UUID?: [Node]], depth: Int = 0) -> Int {
-        guard depth < 64, let c = kids[id] else { return 0 }   // the depth limit stops a loop in bad data
-        return c.reduce(c.count) { $0 + descendantCount(of: $1.id, kids: kids, depth: depth + 1) }
-    }
+    /// The items directly under this one: its children only, nothing further down. This is the count in an item's mark.
+    static func childCount(of id: UUID, kids: [UUID?: [Node]]) -> Int { kids[id]?.count ?? 0 }
     private func leafCount(_ n: Node, kids: [UUID?: [Node]]) -> (done: Int, total: Int) {
         let c = kids[n.id] ?? []
         if c.isEmpty { return (n.state == .done ? 1 : 0, 1) }
