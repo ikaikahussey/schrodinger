@@ -339,7 +339,7 @@ struct OutlineView: View {
         #else
         .simultaneousGesture(DragGesture(minimumDistance: 20)
             .onChanged { v in backSwipeChanged(v.translation) }
-            .onEnded { v in backSwipeEnded(OutlineView.isBackSwipe(v) || OutlineView.isBackSwipe(dx: v.translation.width, dy: v.translation.height, vx: 0, allowSlow: gridShown)) })
+            .onEnded { v in backSwipeEnded(isMacBackSwipe(v)) })
         #endif
         .overlay(alignment: .leading) { backArrow }
         #if os(macOS)
@@ -736,6 +736,12 @@ struct OutlineView: View {
     private func backOneLevel() {
         guard let z = zoomID else { return }
         zoom(to: Self.backTarget(zoomedParent: store.node(z)?.parentID))
+    }
+    /// The Mac's drag: a quick swipe (by its predicted end), or in the grid a slow long one.
+    private func isMacBackSwipe(_ v: DragGesture.Value) -> Bool {
+        if Self.isBackSwipe(v) { return true }
+        let t: CGSize = v.translation
+        return Self.isBackSwipe(dx: t.width, dy: t.height, vx: 0, allowSlow: gridShown)
     }
     private func backSwipeChanged(_ t: CGSize) {
         // The arrow shows in the grid only: in the list a slow drag right on a row indents it (its own arrow shows).
