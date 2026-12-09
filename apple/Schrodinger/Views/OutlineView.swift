@@ -1440,6 +1440,28 @@ struct BalloonTransition: Transition {
     var target: Target? = nil
 }
 
+/// A button in an item's AI status line (Stop, Try again, Dismiss): a capsule with its label, and a glyph when it has
+/// one. `prominent` fills it with the ink color; otherwise it is a quiet tint. It dims and shrinks a little while
+/// pressed, and its touch area is taller than it looks.
+struct StatusButtonStyle: ButtonStyle {
+    var prominent = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.titleAndIcon)
+            .font(.caption.weight(.bold))
+            .imageScale(.small)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(prominent ? Color.canvas : Color.ink.opacity(0.8))
+            .padding(.horizontal, 11).padding(.vertical, 5)
+            .background(prominent ? Color.ink.opacity(0.85) : Color.ink.opacity(0.1), in: Capsule())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Capsule().inset(by: -8))
+    }
+}
+
 struct RowFrameKey: PreferenceKey {
     static let defaultValue: [UUID: CGRect] = [:]
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
@@ -1950,16 +1972,20 @@ struct NodeRow: View {
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
             Text(text).lineLimit(open ? nil : 2).fixedSize(horizontal: false, vertical: true)
+            // What can be done about it, as buttons that look like buttons: a filled capsule for the main one.
             if job.live {
-                Button("Stop") { jobs.cancel(job.id) }.fontWeight(.semibold)
+                Button { jobs.cancel(job.id) } label: { Label("Stop", systemImage: "stop.fill") }
+                    .buttonStyle(StatusButtonStyle(prominent: true))
+                    .help("Stop the AI's work on this item").accessibilityLabel("Stop the AI")
             } else if failed {
-                Button("Try again") { jobs.retry(node.id) }.fontWeight(.semibold)
-                Button("Dismiss") { jobs.dismissFailure(node.id) }.fontWeight(.semibold)
+                Button { jobs.retry(node.id) } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                    .buttonStyle(StatusButtonStyle(prominent: true))
+                Button("Dismiss") { jobs.dismissFailure(node.id) }
+                    .buttonStyle(StatusButtonStyle(prominent: false))
             }
         }
         .font(Appearance.shared.font.font(.caption))
         .foregroundStyle(failed ? Color.red : Color.ink.opacity(0.55))
-        .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private var showsAIControl: Bool { working || jobs.failure(for: node.id) != nil || jobs.unseen.contains(node.id) || !runnable.isEmpty }
