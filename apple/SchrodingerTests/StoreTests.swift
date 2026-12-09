@@ -742,6 +742,17 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(SavedView(json: "not json"))
     }
 
+    /// The top bar: hidden when dismissed (never while a search is on); dismissed by a clear upward swipe.
+    func testTopBarHidingAndTheSwipeThatDismissesIt() {
+        XCTAssertTrue(OutlineView.showsTopBar(hidden: false, searching: false))
+        XCTAssertFalse(OutlineView.showsTopBar(hidden: true, searching: false))
+        XCTAssertTrue(OutlineView.showsTopBar(hidden: true, searching: true))
+        XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
+        XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
+        XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: -80, dy: -30), "sideways")
+        XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: 40), "downward")
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
