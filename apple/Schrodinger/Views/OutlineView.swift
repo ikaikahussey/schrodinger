@@ -49,6 +49,8 @@ struct OutlineView: View {
     @State private var drag = OutlineDrag()
     /// Item the outline is zoomed into (shown at the top with its children), or nil for the whole outline.
     @State private var zoomID: UUID? = nil
+    /// Where the outline has been zoomed, for Back and Forward (ZoomHistory.swift).
+    @State private var zoomHistory = ZoomHistory()
     /// How far a back swipe has gone (points to the right), for the arrow at the left edge. 0 when not swiping.
     @State private var backPull: CGFloat = 0
     /// Where the zoom animation grows from, and which way it runs. Read by the transition when it runs.
@@ -336,6 +338,10 @@ struct OutlineView: View {
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
                             back: { backOneLevel() }, arrow: AnyView(backArrow)))
+        #if os(macOS)
+        .modifier(HistoryNavigation(canGoBack: zoomHistory.canGoBack, canGoForward: zoomHistory.canGoForward, typing: typingText,
+                                    back: { historyBack() }, forward: { historyForward() }))
+        #endif
         .background(Color.canvas)
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
@@ -722,6 +728,16 @@ struct OutlineView: View {
 
     /// The grid is on screen (Console theme, no search, filter, History or xylophone).
     private var gridShown: Bool { Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) }
+    /// Back and Forward through where the outline has been zoomed.
+    private func historyBack() {
+        if case .some(let place) = zoomHistory.goBack(from: zoomID, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
+    }
+    private func historyForward() {
+        if case .some(let place) = zoomHistory.goForward(from: zoomID, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
+    }
+    /// Text is being typed (an item's text or notes, or the search): ⌘← and ⌘→ move in the text then.
+    private var typingText: Bool { focused != nil || editRequest != nil || searchFocused || sel.infoID != nil }
+
     /// Back one level: to the zoomed item's parent, or the whole outline from a top-level item.
     private func backOneLevel() {
         guard let z = zoomID else { return }
@@ -755,9 +771,11 @@ struct OutlineView: View {
     }
 
     /// Zoom into an item (nil = whole outline), animated.
-    private func zoom(to id: UUID?) {
+    /// `recording`: remember where this came from, for Back (Back and Forward themselves don't).
+    private func zoom(to id: UUID?, recording: Bool = true) {
         // Quick notes are not in the outline yet: there is nothing to zoom into there, or out to.
         if let id, id == Node.quickNotesID || (store.node(id).map { store.isInQuickNotes($0) } ?? false) { return }
+        if recording { zoomHistory.visit(from: zoomID, to: id) }
         endEdit()
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward

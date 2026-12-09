@@ -860,6 +860,29 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.zoomBounces(inward: false, grid: true))
     }
 
+    /// Back and Forward through zooms, as in a browser: a new zoom after Back drops what was ahead, and deleted
+    /// items are skipped.
+    func testZoomHistoryBackAndForward() {
+        let a = UUID(), b = UUID(), c = UUID()
+        var h = ZoomHistory()
+        XCTAssertFalse(h.canGoBack)
+        h.visit(from: nil, to: a); h.visit(from: a, to: b); h.visit(from: b, to: b)   // the last is no move
+        XCTAssertEqual(h.back, [nil, a])
+        let all: (UUID) -> Bool = { _ in true }
+        XCTAssertEqual(h.goBack(from: b, exists: all), .some(a))
+        XCTAssertEqual(h.forward, [b])
+        XCTAssertEqual(h.goForward(from: a, exists: all), .some(b))
+        XCTAssertFalse(h.canGoForward)
+        XCTAssertEqual(h.goBack(from: b, exists: all), .some(a))
+        h.visit(from: a, to: c)
+        XCTAssertFalse(h.canGoForward, "a new zoom drops what was ahead")
+        XCTAssertEqual(h.goBack(from: c, exists: { $0 != a }), .some(nil), "a deleted item is skipped")
+        XCTAssertEqual(h.goBack(from: nil, exists: all), UUID??.none)
+        var long = ZoomHistory()
+        for _ in 0..<150 { long.visit(from: UUID(), to: UUID()) }
+        XCTAssertEqual(long.back.count, ZoomHistory.limit)
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()

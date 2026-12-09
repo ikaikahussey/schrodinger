@@ -170,7 +170,7 @@ struct MosaicLayout: Layout {
 
 /// The outline's back swipe, on the whole page: a swipe right (quick, or in the grid slow and long) goes back one
 /// level. Reports the drag as it goes (for the arrow, `arrow`, drawn at the left edge) and whether it counted when it
-/// ends. On the Mac, ⌘[ goes back too.
+/// ends. (On the Mac, Back and Forward through where the outline has been are HistoryNavigation's.)
 struct BackSwipe: ViewModifier {
     let allowSlow: Bool
     let canGoBack: Bool
@@ -189,7 +189,6 @@ struct BackSwipe: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 20)
                 .onChanged { v in changed(v.translation) }
                 .onEnded { v in ended(isBack(v)) })
-            .background { shortcut }
             #endif
             .overlay(alignment: .leading) { arrow }
     }
@@ -200,15 +199,6 @@ struct BackSwipe: ViewModifier {
         if OutlineView.isBackSwipe(v) { return true }
         let t: CGSize = v.translation
         return OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: 0, allowSlow: allowSlow)
-    }
-    /// ⌘[ : back one level, as in other Mac apps.
-    private var shortcut: some View {
-        Button("Back", action: back)
-            .keyboardShortcut("[", modifiers: .command)
-            .disabled(!canGoBack)
-            .opacity(0)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
     }
     #endif
 }
