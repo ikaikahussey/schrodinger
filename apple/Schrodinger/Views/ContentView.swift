@@ -31,6 +31,9 @@ final class Selection {
     var deleteAskID: UUID? = nil
     /// Item whose AI result is shown over the whole window (see ResultViewer).
     var resultID: UUID? = nil
+    /// Counts up each time the outline's OK is tapped: the open item's row then saves everything typed in it (its
+    /// text and its notes, in that order) and closes. See `OutlineView.finishItem`.
+    var saveRequest = 0
     /// Show an item from anywhere in the app: switch to the outline and open its info.
     func open(_ id: UUID) { panel = .outline; nodeID = id; infoID = id; revealID = id }
 }

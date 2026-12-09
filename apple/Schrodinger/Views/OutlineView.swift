@@ -273,7 +273,7 @@ struct OutlineView: View {
             if keyboardUp && searchFocused {
                 cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
             } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
-                okButton { finishTyping() }
+                okButton { finishItem() }
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
             if focused == nil && editRequest == nil && !searchFocused {
@@ -788,6 +788,30 @@ struct OutlineView: View {
             }
             .padding(.top, 18)
         }
+    }
+
+    /// The corner OK: saves all the text on screen, then closes the open item and puts the keyboard away.
+    /// The open item's row holds what is being typed (its text and its notes), so the row is asked to save: it
+    /// commits the text, then the notes (list lines become child items), then closes itself, in that order, exactly
+    /// as its own Done does. Then anything still open is closed here (a row that had scrolled out of view), and the
+    /// store is saved.
+    private func finishItem() {
+        let wasOpen = sel.infoID
+        sel.saveRequest += 1
+        Task { @MainActor in
+            // After the row has answered the request (it does so in the next view update).
+            try? await Task.sleep(for: .milliseconds(120))
+            // Not if another item has been opened in the meantime.
+            if sel.infoID == nil || sel.infoID == wasOpen { finishTyping() }
+            store.save()
+        }
+    }
+    /// Nothing at all has been typed into an item: no text and no notes, counting what is in its fields now and not
+    /// yet saved. Only such an item is removed when the keyboard leaves it.
+    nonisolated static func nothingTyped(title: String, note: String, storedNote: String) -> Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && storedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Ends whatever is being typed and puts the keyboard away.
@@ -2179,6 +2203,8 @@ struct NodeRow: View {
             if open { notesAtOpen = noteSource; jobs.markSeen(node.id) } else { commitNote(convertLists: true); adviceNote = nil; listTrail = [] }
         }
         .onChange(of: noteSource) { _, v in if v != note && !noteFocused { note = v; showNote = !v.isEmpty } }
+        // The outline's OK: save everything typed here (text, then notes) and close, as this row's own Done does.
+        .onChange(of: sel.saveRequest) { _, _ in if !gone && open { doneItem() } }
         // A result that comes in while the item is open has been seen.
         .onChange(of: jobs.unseen) { _, u in if infoOpen && u.contains(node.id) { jobs.markSeen(node.id) } }
         .onChange(of: handleActive) { _, active in if !active { finishDrag() } }
@@ -2208,7 +2234,8 @@ struct NodeRow: View {
                 commit()
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
-                if !gone && title.trimmingCharacters(in: .whitespaces).isEmpty && !hasChildren && noteSource.isEmpty && node.artifact == nil
+                // Notes typed but not saved yet count as text: an item with only notes is kept.
+                if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
                     && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
