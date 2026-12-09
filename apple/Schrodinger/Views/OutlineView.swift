@@ -228,7 +228,8 @@ struct OutlineView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         #endif
         // Bottom right, over the list: "+ NEW ITEM"; while searching it becomes "DONE", which puts the keyboard away.
-        // An open item has its own Done (the check in its field), so there is no second one here.
+        // While an item is open there is an "OK" here: it sits above the keyboard, so it is on screen however far the
+        // item's own Done (the check in its field) has scrolled away or been crowded out of its row.
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
             let reviewing = toReview
             VStack(alignment: .trailing, spacing: 0) {
@@ -251,7 +252,11 @@ struct OutlineView: View {
             Spacer(minLength: 0)
             if keyboardUp && searchFocused {
                 cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
-            } else if focused == nil && editRequest == nil && !searchFocused {
+            } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+                okButton { finishTyping() }
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            if focused == nil && editRequest == nil && !searchFocused {
                 // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
                 // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
                 newItemButton { addQuickNote() }
@@ -276,6 +281,7 @@ struct OutlineView: View {
             .animation(.snappy(duration: 0.22), value: reviewing.count)
             .animation(.snappy(duration: 0.22), value: reviewPushed)
             .animation(.snappy(duration: 0.22), value: floatingNote?.id)
+            .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
         }
         // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
         // user has gone on to type in another item.
@@ -776,7 +782,27 @@ struct OutlineView: View {
         .accessibilityLabel(title.capitalized)
     }
 
-    /// The header: logo (tap = all items), the path down to the zoomed item as flat color blocks (tap one to go
+    /// An item is open (its field is showing) or being typed in: the corner "OK" is there to finish with it.
+    nonisolated static func showsOK(focused: UUID?, editRequest: UUID?, open: UUID?) -> Bool {
+        focused != nil || editRequest != nil || open != nil
+    }
+    /// "OK", bottom right: saves what was typed and closes the open item. Same place and size as the + button.
+    private func okButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("OK")
+                .font(.system(size: 19, weight: .heavy, design: .rounded))
+                .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
+                .frame(width: 54, height: 54)
+                .background { Circle().fill(PanelPalette.peach) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+        .padding(.trailing, 16).padding(.bottom, 12)
+        .help("OK: finish editing the item")
+        .accessibilityLabel("OK").accessibilityHint("Finishes editing the item")
+    }
+
     /// there), and the filter menu at the right end. Always shown, at a fixed height.
     private func breadcrumbBar(_ z: Node?) -> some View {
         var path: [Node] = []
