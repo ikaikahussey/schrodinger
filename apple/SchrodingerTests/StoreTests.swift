@@ -760,6 +760,20 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "call back Tuesday", storedNote: ""))
         XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "", storedNote: "kept"))
         XCTAssertFalse(OutlineView.nothingTyped(title: "Call", note: "", storedNote: ""))
+    /// How the top bar moves under a finger: it lifts and fades with an upward drag (never down), and the grip
+    /// stretches with a downward pull, up to a limit.
+    func testTopBarFollowsTheFinger() {
+        XCTAssertEqual(TopBarMotion.offset(pull: 0), 0)
+        XCTAssertEqual(TopBarMotion.offset(pull: 30), 0, "a downward drag does not move the bar")
+        XCTAssertEqual(TopBarMotion.offset(pull: -20), -20)
+        XCTAssertEqual(TopBarMotion.offset(pull: -100), -70, "past 40 points it trails the finger")
+        XCTAssertEqual(TopBarMotion.opacity(pull: 0), 1)
+        XCTAssertEqual(TopBarMotion.opacity(pull: 50), 1)
+        XCTAssertEqual(TopBarMotion.opacity(pull: -100), 0.35, accuracy: 0.001)
+        XCTAssertEqual(TopBarMotion.opacity(pull: -500), 0.35, accuracy: 0.001)
+        XCTAssertEqual(TopBarMotion.stretch(pull: -10), 0)
+        XCTAssertEqual(TopBarMotion.stretch(pull: 24), 0.5)
+        XCTAssertEqual(TopBarMotion.stretch(pull: 200), 1)
     }
 
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
