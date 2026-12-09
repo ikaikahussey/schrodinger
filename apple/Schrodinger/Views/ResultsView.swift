@@ -33,10 +33,10 @@ struct ResultsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text((job.finishedAt ?? job.createdAt).formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
                 if job.status == .failed, let id = job.nodeID {
-                    Button("Try again") { queue.retry(id) }.buttonStyle(.bordered).controlSize(.small)
+                    Button { queue.retry(id) } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(StatusButtonStyle(prominent: true))
                 }
                 if job.live {
-                    Button("Stop") { queue.cancel(job.id) }.buttonStyle(.bordered).controlSize(.small)
+                    Button { queue.cancel(job.id) } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(StatusButtonStyle(prominent: true))
                 }
             }
             Spacer(minLength: 0)
