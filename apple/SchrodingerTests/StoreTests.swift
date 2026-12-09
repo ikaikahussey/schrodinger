@@ -760,6 +760,8 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "call back Tuesday", storedNote: ""))
         XCTAssertFalse(OutlineView.nothingTyped(title: "", note: "", storedNote: "kept"))
         XCTAssertFalse(OutlineView.nothingTyped(title: "Call", note: "", storedNote: ""))
+    }
+
     /// How the top bar moves under a finger: it lifts and fades with an upward drag (never down), and the grip
     /// stretches with a downward pull, up to a limit.
     func testTopBarFollowsTheFinger() {
