@@ -372,7 +372,8 @@ struct AppearanceSection: View {
             Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
             swatches
             if look.palette.forcesDark {
-                Text("A starship console: bright blocks on black and a condensed typeface. The app stays dark while this theme is on.").font(.caption).foregroundStyle(.secondary)
+                Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
+                Text("A starship console: bright blocks on black and a condensed typeface. The app stays dark while this theme is on. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
             }
             if look.palette == .custom {
                 Menu("Start from preset") {

@@ -1298,10 +1298,15 @@ struct OutlineView: View {
             // Sized by what is under each item: the item with the most under it here is the biggest tile.
             let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
             let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
-            MosaicLayout {
+            let shape = look.tileShape
+            let layout = shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
+            layout {
                 ForEach(tiles, id: \.element.id) { i, n in
-                    let span = TileMosaic.span(count: Self.childCount(of: n.id, kids: kids), maxCount: most, columns: TileMosaic.maxSpan)
-                    consoleTile(n, index: i, kids: kids, span: span).layoutValue(key: TileSpanKey.self, value: span)
+                    let count = Self.childCount(of: n.id, kids: kids)
+                    let span = TileMosaic.span(count: count, maxCount: most, columns: TileMosaic.maxSpan)
+                    consoleTile(n, index: i, kids: kids, span: span, shape: shape)
+                        .layoutValue(key: TileSpanKey.self, value: span)
+                        .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count))
                 }
             }
             .padding(.leading, 16)
@@ -1320,11 +1325,11 @@ struct OutlineView: View {
 
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
     /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1) -> some View {
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
         return Button { zoom(to: n.id) } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span)
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
         .contextMenu {

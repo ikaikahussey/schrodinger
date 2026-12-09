@@ -115,6 +115,8 @@ final class Appearance {
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
     /// Rows sit closer together, so more items fit on a screen.
     var compactRows: Bool { didSet { d.set(compactRows, forKey: "compactRows") } }
+    /// The Console theme's tiles: rounded, rectangles, or a tessellation (ConsoleGrid.swift).
+    var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
     var rowPadding: CGFloat { compactRows ? 2 : 6 }
     /// Text size on the Mac, as a multiple of the standard size (View ▸ Bigger / Smaller / Actual Size).
@@ -143,6 +145,7 @@ final class Appearance {
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         compactRows = d.bool(forKey: "compactRows")
+        tileShape = ConsoleTileShape(rawValue: d.string(forKey: "consoleTileShape") ?? "") ?? .rounded
         textScale = (d.object(forKey: "textScale") as? Double).map { CGFloat($0) } ?? 1
         let env = EnvironmentValues()
         customModes = Self.load("customModeColors", count: Palette.modeCount) ?? Palette.retro70s.modes.map { $0.resolve(in: env) }
