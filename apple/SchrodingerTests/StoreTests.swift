@@ -852,6 +852,14 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TileMosaic.columns(width: 100, minCell: 140, spacing: 8), 1)
     }
 
+    /// Zooming into an item bounces in the list, but not in the grid; zooming out never bounces.
+    func testGridZoomHasNoBounce() {
+        XCTAssertTrue(OutlineView.zoomBounces(inward: true, grid: false))
+        XCTAssertFalse(OutlineView.zoomBounces(inward: true, grid: true))
+        XCTAssertFalse(OutlineView.zoomBounces(inward: false, grid: false))
+        XCTAssertFalse(OutlineView.zoomBounces(inward: false, grid: true))
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()

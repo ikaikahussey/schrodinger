@@ -766,7 +766,8 @@ struct OutlineView: View {
             balloon.origin = CGPoint(x: f.minX + StatusBar.margin + StatusBar.w / 2, y: max(ZoomBalloon.top.y, f.midY - balloon.scrollY - 8))
         } else { balloon.origin = ZoomBalloon.top }
         // Inward overshoots and settles, as a balloon does when it fills; outward lets the air out quickly.
-        withAnimation(inward ? .bouncy(duration: 0.5, extraBounce: 0.18) : .snappy(duration: 0.32)) { zoomID = id; sel.nodeID = nil; sel.infoID = nil }
+        // In the grid, going down a level has no bounce: the tiles grow in smoothly.
+        withAnimation(Self.zoomAnimation(inward: inward, grid: gridShown)) { zoomID = id; sel.nodeID = nil; sel.infoID = nil }
     }
     /// The + button: a circle with a plus. It makes a quick note.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
@@ -1254,6 +1255,13 @@ struct OutlineView: View {
     }
     /// The item is being typed in, or is open: in the grid it shows as a full row so it can be edited.
     private func isBeingEdited(_ id: UUID) -> Bool { focused == id || editRequest == id || sel.infoID == id }
+
+    /// How a zoom moves. Into an item: a balloon's overshoot in the list, none in the grid. Out: quick, no bounce.
+    nonisolated static func zoomAnimation(inward: Bool, grid: Bool) -> Animation {
+        inward && !grid ? .bouncy(duration: 0.5, extraBounce: 0.18) : inward ? .smooth(duration: 0.35) : .snappy(duration: 0.32)
+    }
+    /// Whether that zoom bounces (for tests).
+    nonisolated static func zoomBounces(inward: Bool, grid: Bool) -> Bool { inward && !grid }
 
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
     /// as tiles. Tap a tile to zoom into it. Items being edited show as rows above the tiles.
