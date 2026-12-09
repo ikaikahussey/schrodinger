@@ -145,7 +145,7 @@ struct MosaicLayout: Layout {
         return (cell, TileMosaic.place(spans: spans, columns: cols), spans, cols)
     }
     private func rows(_ places: [(column: Int, row: Int)], _ spans: [Int]) -> Int {
-        zip(places, spans).map { $0.0.row + $1 }.max() ?? 0
+        zip(places, spans).map { place, span in place.row + span }.max() ?? 0
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
