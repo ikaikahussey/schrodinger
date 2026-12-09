@@ -742,7 +742,15 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(SavedView(json: "not json"))
     }
 
-    /// The count in an item's mark is its direct children only, nothing below that level.
+    /// The corner "OK" is there whenever an item is open or being typed in, and only then.
+    func testOKShowsWheneverAnItemIsOpen() {
+        let id = UUID()
+        XCTAssertFalse(OutlineView.showsOK(focused: nil, editRequest: nil, open: nil))
+        XCTAssertTrue(OutlineView.showsOK(focused: id, editRequest: nil, open: nil))    // typing in the title
+        XCTAssertTrue(OutlineView.showsOK(focused: nil, editRequest: id, open: nil))    // about to take the keyboard
+        XCTAssertTrue(OutlineView.showsOK(focused: nil, editRequest: nil, open: id))    // open: notes, or just its controls
+    }
+
     func testChildCountIsDirectChildrenOnly() throws {
         let c = try makeContainer(); let s = Store(c.mainContext)
         let p = s.create(title: "P")
