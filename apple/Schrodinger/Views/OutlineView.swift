@@ -1230,12 +1230,17 @@ struct OutlineView: View {
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { i, n in
-                    if !isBeingEdited(n.id) { consoleTile(n, index: i, kids: kids) }
+            // Sized by what is under each item: the item with the most under it here is the biggest tile.
+            let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
+            let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
+            MosaicLayout {
+                ForEach(tiles, id: \.element.id) { i, n in
+                    let span = TileMosaic.span(count: Self.childCount(of: n.id, kids: kids), maxCount: most, columns: TileMosaic.maxSpan)
+                    consoleTile(n, index: i, kids: kids, span: span).layoutValue(key: TileSpanKey.self, value: span)
                 }
             }
             .padding(.leading, 16)
+            .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1250,11 +1255,11 @@ struct OutlineView: View {
 
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
     /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]]) -> some View {
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
         return Button { zoom(to: n.id) } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill)
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span)
         }
         .buttonStyle(ConsoleTileButtonStyle())
         .contextMenu {
