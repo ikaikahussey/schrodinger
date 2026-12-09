@@ -883,6 +883,29 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(long.back.count, ZoomHistory.limit)
     }
 
+    /// The tessellation fills its rectangle with no gaps or overlaps, keeps the order, and gives each tile an area in
+    /// proportion to its weight.
+    func testTessellationFillsTheSpaceInProportion() {
+        let rect = CGRect(x: 0, y: 0, width: 360, height: 900)
+        let weights: [Double] = [5, 1, 3, 1, 1, 8, 1]
+        let rects = Treemap.layout(weights, in: rect)
+        XCTAssertEqual(rects.count, weights.count)
+        let total = weights.reduce(0, +)
+        for (r, w) in zip(rects, weights) {
+            XCTAssertTrue(rect.insetBy(dx: -0.5, dy: -0.5).contains(r), "inside: \(r)")
+            XCTAssertEqual(Double(r.width * r.height), w / total * Double(rect.width * rect.height), accuracy: 1)
+        }
+        for i in rects.indices { for j in rects.indices where j > i {
+            let overlap = rects[i].intersection(rects[j])
+            XCTAssertTrue(overlap.isNull || overlap.width * overlap.height < 0.5, "\(i) and \(j) overlap")
+        } }
+        XCTAssertEqual(Treemap.weight(count: 0), 1)
+        XCTAssertEqual(Treemap.weight(count: 4), 5)
+        XCTAssertEqual(Treemap.layout([], in: rect), [])
+        XCTAssertEqual(Treemap.height(weights: [1, 1, 1], width: 140), CGFloat(3 * Treemap.unitArea / 140))
+        XCTAssertEqual(ConsoleTileShape(rawValue: "tessellation"), .tessellation)
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
