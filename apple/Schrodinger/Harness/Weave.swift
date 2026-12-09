@@ -124,6 +124,12 @@ enum WeaveLinks {
         return String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The text is a woven piece: it ends with the list of its threads.
+    static func isWoven(_ text: String?) -> Bool {
+        guard let text, !text.isEmpty else { return false }
+        return text.range(of: "\n" + listHeading + "\n", options: .backwards) != nil
+    }
+
     /// The list of threads at a piece's end, from its heading on (nil when it has none).
     static func threadListPart(of text: String) -> String? {
         guard let r = text.range(of: "\n" + listHeading + "\n", options: .backwards) else { return nil }

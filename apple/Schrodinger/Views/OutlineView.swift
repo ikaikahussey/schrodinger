@@ -1822,7 +1822,7 @@ struct NodeRow: View {
                               hasNotes: !noteSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               webLinks: attachments.filter { $0.kind == .link }.count, itemLinks: links.count,
                               photos: attachments.filter { $0.kind == .photo }.count,
-                              files: attachments.filter { $0.kind == .file }.count, checkable: checkable)
+                              files: attachments.filter { $0.kind == .file }.count + (WeaveLinks.isWoven(node.artifact) ? 1 : 0), checkable: checkable)
     }
     /// The linked-items glyph is in the mark (false when the mark is too short for it).
     private var linkShownInMark: Bool {
@@ -2148,8 +2148,10 @@ struct NodeRow: View {
                     }
                     .onSubmit { noteReturn() }
             }
-            if open && !attachments.isEmpty {
-                AttachmentList(items: attachments, editing: open,
+            // The item's woven piece is listed with its attachments, as a file.
+            let wovenFile = open ? AttachmentInfo.wovenRow(title: node.title, artifact: node.artifact) : nil
+            if open && (!attachments.isEmpty || wovenFile != nil) {
+                AttachmentList(items: attachments, woven: wovenFile, onOpenWoven: { commit(); sel.resultID = node.id }, editing: open,
                                onOpen: { a in openAttachment(a) },
                                onDelete: { a in store.deleteAttachment(a); store.save() },
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true })

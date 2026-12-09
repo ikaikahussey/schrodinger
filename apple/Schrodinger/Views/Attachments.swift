@@ -102,6 +102,13 @@ enum AttachmentInfo {
         if bytes < 1_000_000 { return "\(Int((Double(bytes) / 1_000).rounded())) KB" }
         return String(format: "%.1f MB", Double(bytes) / 1_000_000)
     }
+    /// The row for an item's woven piece, which is listed with the item's attachments as a file: the name the piece
+    /// has as a file (the item's title, .md) and its length. nil when the item's result is not a woven piece.
+    static func wovenRow(title: String, artifact: String?) -> (name: String, detail: String)? {
+        guard WeaveLinks.isWoven(artifact), let text = artifact else { return nil }
+        let words = WeaveLinks.withoutThreadList(text).split { $0.isWhitespace }.count
+        return (ResultFile.filename(for: title), "Woven piece \u{00B7} \(words) \(words == 1 ? "word" : "words")")
+    }
     /// A name safe to give a temporary copy of a file (no folders in it).
     static func safeName(_ name: String) -> String {
         let last = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
@@ -113,9 +120,13 @@ enum AttachmentInfo {
 /// same shape (a thumbnail or a glyph, a name, a line of detail). Tap a row to open it: a photo full size, a file in
 /// Quick Look, a link in the browser. While the item is open (`editing`), each row has an x that removes it, and the
 /// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
-/// "Show all".
+/// "Show all". An item's woven piece is listed first, as a file (its Markdown, named for the item): tap it to read it
+/// full screen, where it is edited, shared and opened in other apps. It is the item's result, so it has no x here.
 struct AttachmentList: View {
     let items: [Attachment]
+    /// The item's woven piece, when it has one (see `AttachmentInfo.wovenRow`), and what a tap on its row does.
+    var woven: (name: String, detail: String)? = nil
+    var onOpenWoven: (() -> Void)? = nil
     var editing = false
     let onOpen: (Attachment) -> Void
     let onDelete: (Attachment) -> Void
@@ -130,8 +141,9 @@ struct AttachmentList: View {
         let shown = showAll ? live : Array(live.prefix(limit))
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("ATTACHMENTS \(live.count)").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.5))
-                    .accessibilityLabel("Attachments, \(live.count)").accessibilityAddTraits(.isHeader)
+                let count = live.count + (woven == nil ? 0 : 1)
+                Text("ATTACHMENTS \(count)").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.5))
+                    .accessibilityLabel("Attachments, \(count)").accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if editing, onAddPhotos != nil || onAddFiles != nil || onAddLink != nil {
                     Menu {
@@ -144,6 +156,7 @@ struct AttachmentList: View {
                     .help("Attach photos, files or a link").accessibilityLabel("Attach")
                 }
             }
+            if let woven { wovenRow(woven) }
             ForEach(shown) { a in row(a) }
             if live.count > limit {
                 Button { withAnimation(.snappy(duration: 0.2)) { showAll.toggle() } } label: {
@@ -191,6 +204,32 @@ struct AttachmentList: View {
                 .help("Remove").accessibilityLabel("Remove " + title)
             }
         }
+    }
+
+    /// The woven piece's row: the same shape as any attachment's, with Weave's glyph. No x: it is the item's result.
+    private func wovenRow(_ w: (name: String, detail: String)) -> some View {
+        Button { onOpenWoven?() } label: {
+            HStack(spacing: 9) {
+                Image(systemName: WeaveBrief.symbol)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink.opacity(0.7))
+                    .frame(width: 30, height: 30)
+                    .background(Color.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(w.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                    Text(w.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        // As wide as the other rows' buttons, which have an x beside them while the item is open.
+        .padding(.trailing, editing ? 32 : 0)
+        .accessibilityLabel(w.name + ", " + w.detail)
+        .accessibilityHint("Opens the woven piece")
     }
 
     /// A photo or an image file shows itself, small; anything else shows the glyph for its kind.

@@ -109,4 +109,19 @@ final class WeaveTests: XCTestCase {
         s.saveEditedResult(a, text: "New")
         XCTAssertEqual(a.artifact, "New")
     }
+
+    /// A woven piece is listed with its item's attachments as a file: named for the item, with its length. A result
+    /// that is not a woven piece is not.
+    func testWovenPieceIsListedAsAFile() {
+        let piece = "First part of the piece.\n\nSecond part.\n" + WeaveLinks.listHeading + "\n- [One](item:\(UUID().uuidString))"
+        XCTAssertTrue(WeaveLinks.isWoven(piece))
+        XCTAssertFalse(WeaveLinks.isWoven("A plain result."))
+        XCTAssertFalse(WeaveLinks.isWoven(nil))
+        let row = AttachmentInfo.wovenRow(title: "Annual report", artifact: piece)
+        XCTAssertEqual(row?.name, ResultFile.filename(for: "Annual report"))
+        XCTAssertTrue(row?.name.hasSuffix(".md") ?? false)
+        XCTAssertEqual(row?.detail, "Woven piece \u{00B7} 7 words")
+        XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: "A plain result."))
+        XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: nil))
+    }
 }
