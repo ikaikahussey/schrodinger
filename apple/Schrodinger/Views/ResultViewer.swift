@@ -22,6 +22,9 @@ struct ResultViewer: View {
     @State private var editing = false
     @State private var draft = ""
     @FocusState private var writing: Bool
+    /// Spin Off was tapped: the owner is asked before it is done. `spinCount`: how many items it would add.
+    @State private var askSpin = false
+    @State private var spinCount = 0
 
     var body: some View {
         let node = store.node(nodeID)
@@ -53,6 +56,27 @@ struct ResultViewer: View {
         .background(Color.canvas.ignoresSafeArea())
         .accessibilityAddTraits(.isModal)
         .onAppear { Self.endEditing(); if text.isEmpty { close() } }
+        .confirmationDialog(spinTitle, isPresented: $askSpin, titleVisibility: .visible) {
+            if let node, spinCount > 0 {
+                Button(spinCount == 1 ? "Add 1 Item" : "Add \(spinCount) Items") { spinOff(node) }
+            }
+            Button(spinCount == 0 ? "OK" : "Cancel", role: .cancel) {}
+        } message: {
+            Text(spinCount == 0
+                 ? "Every part of this result is already an item under it."
+                 : "Each part of the result becomes a new item under this one, with the part\u{2019}s text as its result. The result stays here too.")
+        }
+    }
+
+    private var spinTitle: String {
+        spinCount == 0 ? "Nothing to spin off" : spinCount == 1 ? "Spin off 1 item?" : "Spin off \(spinCount) items?"
+    }
+    /// Spin off: the result's parts become items under its item (see `PromptParts`), and the outline shows them.
+    private func spinOff(_ node: Node) {
+        guard let text = node.artifact, !text.isEmpty else { return }
+        let made = store.spinOff(text, under: node)
+        store.save()
+        if !made.isEmpty { go(to: node.id) }
     }
 
     /// The comment form, under the result: what needs to change, and a button that sends the item back to the AI
@@ -97,10 +121,15 @@ struct ResultViewer: View {
     private func sendEdits(_ node: Node) {
         let note = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !note.isEmpty else { return }
-        if JobQueue.shared.latest(for: node.id)?.kind == .weave {
+        let last = JobQueue.shared.latest(for: node.id)
+        if last?.kind == .weave {
             // A woven piece: woven again with the comment. The item's status and holder stay as they are.
             store.noteOnWeave(node, note: note); store.save()
             JobQueue.shared.weave(node.id)
+        } else if last?.kind == .prompt, let prompt = last?.prompt, !prompt.isEmpty {
+            // A prompt's result: the same prompt is applied again with the comment. Status and holder stay too.
+            store.noteOnWeave(node, note: note); store.save()
+            JobQueue.shared.applyPrompt(node.id, prompt: prompt, spinOff: false)
         } else {
             store.requestEdits(node, note: note); store.save()
             JobQueue.shared.handOff([node.id])
@@ -162,6 +191,12 @@ struct ResultViewer: View {
                             .frame(width: 34, height: 34).contentShape(Rectangle())
                     }
                     .help("Edit the text").accessibilityLabel("Edit the text")
+                    Button { if let node { spinCount = store.spinOffCount(text, under: node); askSpin = true } } label: {
+                        Image(systemName: PromptBrief.spinOffSymbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.ink.opacity(0.6))
+                            .frame(width: 34, height: 34).contentShape(Rectangle())
+                    }
+                    .help("Spin off as items under this one").accessibilityLabel("Spin off as items")
+                    .accessibilityHint("Makes each part of the result an item under this one")
                     ShareLink(item: ResultFile(title: node?.title ?? "", markdown: text), preview: SharePreview(ResultFile.filename(for: node?.title ?? ""))) {
                         Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.ink.opacity(0.6))
                             .frame(width: 34, height: 34).contentShape(Rectangle())
