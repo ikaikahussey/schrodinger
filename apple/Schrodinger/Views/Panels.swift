@@ -369,8 +369,11 @@ struct AppearanceSection: View {
     @State private var look = Appearance.shared
     var body: some View {
         Section("Appearance") {
-            Picker("Colors", selection: $look.palette) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
+            Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
             swatches
+            if look.palette.forcesDark {
+                Text("A starship console: bright blocks on black and a condensed typeface. The app stays dark while this theme is on.").font(.caption).foregroundStyle(.secondary)
+            }
             if look.palette == .custom {
                 Menu("Start from preset") {
                     ForEach(PaletteKind.allCases.filter { $0 != .custom }) { k in Button(k.label) { look.copyToCustom(k) } }

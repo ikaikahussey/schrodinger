@@ -778,6 +778,29 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TopBarMotion.stretch(pull: 200), 1)
     }
 
+    /// Console, the sci-fi theme: a full set of colors, always dark, its own typeface; no other scheme changes the
+    /// appearance or the typeface. Choosing it brings its typeface; choosing another keeps the typeface as it is.
+    func testConsoleThemeIsDarkWithItsOwnTypeface() {
+        XCTAssertEqual(Palette.console.contexts.count, Palette.contextCount)
+        XCTAssertEqual(Palette.console.modes.count, Palette.modeCount)
+        XCTAssertTrue(PaletteKind.console.forcesDark)
+        XCTAssertEqual(PaletteKind.console.typeface, .condensed)
+        for k in PaletteKind.allCases where k != .console { XCTAssertFalse(k.forcesDark, k.label); XCTAssertNil(k.typeface, k.label) }
+        let look = Appearance.shared
+        let (palette, font) = (look.palette, look.font)
+        defer { look.palette = palette; look.font = font }
+        look.font = .futura
+        look.choose(.console)
+        XCTAssertEqual(look.font, .condensed)
+        XCTAssertEqual(look.colorScheme, .dark)
+        look.font = .gillSans
+        look.choose(.reef)
+        XCTAssertEqual(look.font, .gillSans)
+        XCTAssertNil(look.colorScheme)
+        XCTAssertEqual(PaletteKind(rawValue: "console"), .console)
+        XCTAssertEqual(PaletteKind(rawValue: "lcars"), .pastel, "a saved Pastel choice still loads")
+    }
+
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
