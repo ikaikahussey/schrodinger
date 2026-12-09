@@ -70,6 +70,9 @@ struct OutlineView: View {
         #endif
     }
     @AppStorage("reviewPushed") private var reviewPushed = false
+    /// The top bar (logo, search, path, menu) is hidden: the outline has the whole screen, and a grip at the top
+    /// brings the bar back. Remembered between launches.
+    @AppStorage("topBarHidden") private var topBarHidden = false
     /// Xylophone mode (long press the hide/show-all button): the outline holds still, its text goes away and each
     /// item's oval becomes a key of a keyboard laid on its side; touching or running a finger across the keys plays them.
     @State private var harp = false
@@ -213,9 +216,21 @@ struct OutlineView: View {
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
         .sensoryFeedback(.selection, trigger: plucks)   // the list holds still while an item is lifted
-        // Always present, fixed height: the outline's top edge does not move when zooming in or out.
+        // Fixed height: the outline's top edge does not move when zooming in or out. The bar can be hidden (Hide Top
+        // Bar in its menu, or a swipe up on it); a grip stays in its place and brings it back. The filter's title and
+        // the History bar stay either way, so a hidden bar never hides what the outline is showing.
         .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) {
-            breadcrumbBar(zoomed); tagBar; filterTitle
+            if Self.showsTopBar(hidden: topBarHidden, searching: searchFocused || searching) {
+                breadcrumbBar(zoomed)
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
+                        if Self.isBarDismissSwipe(dx: v.translation.width, dy: v.translation.height) { setTopBar(hidden: true) }
+                    })
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                tagBar
+            } else {
+                topBarGrip.transition(.opacity)
+            }
+            filterTitle
             if let h = history {
                 HistoryBar(period: $historyPeriod, summary: h.summary) { withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
                     .transition(.opacity)
@@ -585,6 +600,31 @@ struct OutlineView: View {
         }
     }
 
+    /// The top bar is drawn: it is not hidden, or a search is on or being typed (what narrows the outline is never
+    /// out of sight).
+    nonisolated static func showsTopBar(hidden: Bool, searching: Bool) -> Bool { !hidden || searching }
+    /// A drag on the top bar that dismisses it: clearly upward, and more up than sideways.
+    nonisolated static func isBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { dy < -24 && abs(dy) > abs(dx) * 1.5 }
+    /// Hides the top bar or brings it back. Hiding ends a search (the field goes with the bar).
+    private func setTopBar(hidden: Bool) {
+        if hidden { searchFocused = false; search = "" }
+        withAnimation(.snappy(duration: 0.22)) { topBarHidden = hidden }
+    }
+    /// In the hidden top bar's place: a slim strip with the two-ridge grip. Tap it or pull it down to bring the bar back.
+    private var topBarGrip: some View {
+        Button { setTopBar(hidden: false) } label: {
+            RidgedGrip()
+                .frame(maxWidth: .infinity).frame(height: 18)
+                .background(Color.canvas)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { v in if v.translation.height > 12 { setTopBar(hidden: false) } })
+        .keyboardShortcut("t", modifiers: [.command, .option])
+        .help("Show the top bar (\u{2325}\u{2318}T)")
+        .accessibilityLabel("Show top bar")
+    }
+
     /// The header menu: saved views, import and export, and the rest of the app. The icon fills in while a filter
     /// is on (filters themselves are picked under the search field).
     private static let headerHeight: CGFloat = 28
@@ -650,6 +690,9 @@ struct OutlineView: View {
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
             }
+            // The whole bar out of the way; the grip left in its place brings it back.
+            Button { finishTyping(); setTopBar(hidden: true) } label: { Label("Hide Top Bar", systemImage: "rectangle.topthird.inset.filled") }
+                .keyboardShortcut("t", modifiers: [.command, .option])
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
             #else
