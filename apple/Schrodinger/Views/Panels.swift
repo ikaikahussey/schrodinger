@@ -199,6 +199,7 @@ struct SettingsView: View {
             }
             Section("Hand-offs") {
                 Text("The AI acts only when you ask: it works on an item when you hand that item off, and recommends tasks only when you choose Recommend tasks in the menu.").font(.caption).foregroundStyle(.secondary)
+                Text("An item\u{2019}s photos, files and links go to the model with a hand-off or a prompt on that item. Claude looks at photos and images, reads PDFs (up to \(AttachmentPayload.maxPDFPages) pages) and text files, and can open links to public pages. Apple Intelligence and a local model get the text of PDFs and text files only. Other kinds of file can be attached but are not read: the AI is told they are there.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Design") {
                 Toggle("Add design guidance to design prompts", isOn: $settings.designGuidance)

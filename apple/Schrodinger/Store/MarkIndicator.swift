@@ -1,10 +1,10 @@
 import Foundation
 
 /// What an item carries, shown as small glyphs inside its mark (the oval): a date, notes, web links, links to other
-/// items, photos. The order here is the order they are drawn in, and the order they are kept in when the mark is
+/// items, photos, files. The order here is the order they are drawn in, and the order they are kept in when the mark is
 /// too short for all of them (the last ones are dropped).
 enum MarkIndicator: String, CaseIterable, Identifiable {
-    case date, note, link, itemLink, photo
+    case date, note, link, itemLink, photo, file
     var id: String { rawValue }
 
     /// SF Symbol drawn in the mark.
@@ -15,12 +15,13 @@ enum MarkIndicator: String, CaseIterable, Identifiable {
         case .link: "link"
         case .itemLink: "arrow.left.arrow.right"   // same glyph as ItemLink.symbol
         case .photo: "photo.fill"
+        case .file: "paperclip"
         }
     }
     /// Spoken name, and the legend's label.
     var label: String {
         switch self {
-        case .date: "date"; case .note: "notes"; case .link: "web link"; case .itemLink: "linked item"; case .photo: "photo"
+        case .date: "date"; case .note: "notes"; case .link: "web link"; case .itemLink: "linked item"; case .photo: "photo"; case .file: "file"
         }
     }
 
@@ -33,13 +34,14 @@ enum MarkIndicator: String, CaseIterable, Identifiable {
 
     /// Everything the item carries, in drawing order. `checkable`: the mark has a check box, which already says the
     /// item has a date, so no date glyph is added.
-    static func present(hasDate: Bool, hasNotes: Bool, webLinks: Int, itemLinks: Int, photos: Int, checkable: Bool) -> [MarkIndicator] {
+    static func present(hasDate: Bool, hasNotes: Bool, webLinks: Int, itemLinks: Int, photos: Int, files: Int = 0, checkable: Bool) -> [MarkIndicator] {
         var out: [MarkIndicator] = []
         if hasDate && !checkable { out.append(.date) }
         if hasNotes { out.append(.note) }
         if webLinks > 0 { out.append(.link) }
         if itemLinks > 0 { out.append(.itemLink) }
         if photos > 0 { out.append(.photo) }
+        if files > 0 { out.append(.file) }
         return out
     }
 

@@ -225,7 +225,8 @@ final class JobQueue {
         switch job.kind {
         case .handoff:
             guard let nodeID = job.nodeID, let brief = await HandoffBrief.make(nodeID: nodeID, container: container) else { fail(id, "The item no longer exists."); return }
-            post(id, body: ClaudeRequest.handoffBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true))
+            post(id, body: ClaudeRequest.handoffBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true,
+                                                     attachments: AttachmentPayload.blocks(brief.attachments)))
         case .suggest:
             guard let brief = await SuggestBrief.make(container: container) else { finish(id, .done, summary: "Nothing in the outline yet."); return }
             post(id, body: ClaudeRequest.suggestBody(model: model, system: brief.system, prompt: brief.prompt))
@@ -236,7 +237,8 @@ final class JobQueue {
             guard let nodeID = job.nodeID,
                   let brief = PromptBrief.make(nodeID: nodeID, prompt: job.prompt ?? "", spinOff: job.spinOff ?? false, web: true, container: container)
             else { fail(id, "The item no longer exists."); return }
-            post(id, body: ClaudeRequest.promptBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true))
+            post(id, body: ClaudeRequest.promptBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true,
+                                                    attachments: AttachmentPayload.blocks(brief.attachments)))
         }
     }
 
@@ -314,7 +316,10 @@ final class JobQueue {
                 guard let nodeID = job.nodeID,
                       let brief = PromptBrief.make(nodeID: nodeID, prompt: job.prompt ?? "", spinOff: job.spinOff ?? false, web: false, container: container, budget: budget)
                 else { fail(id, "The item no longer exists."); return }
-                let text = try await provider.complete(system: brief.system, prompt: brief.prompt)
+                // A model that reads text only gets the text of the item's files, and is told what it cannot see.
+                var ask = brief.prompt
+                if let files = AttachmentPayload.appendix(brief.attachments, budget: budget / 2) { ask += "\n\n" + files }
+                let text = try await provider.complete(system: brief.system, prompt: ask)
                 prompted(id, text)
             }
         } catch {

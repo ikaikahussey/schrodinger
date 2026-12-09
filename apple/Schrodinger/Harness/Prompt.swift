@@ -33,7 +33,8 @@ enum PromptBrief {
         Starter(text: "Summarize this and everything under it in one paragraph.", spinOff: false),
     ]
 
-    /// `web`: the model can search the web and fetch pages in this request (Claude).
+    /// `web`: the model can search the web and fetch pages in this request (Claude). Claude is also sent the item's
+    /// photos and files; another model gets their text from the caller (`AttachmentPayload.appendix`).
     static func make(nodeID: UUID, prompt: String, spinOff: Bool, web: Bool, container: ModelContainer, budget: Int = 120_000) -> HandoffBrief.Text? {
         let s = Store(container.mainContext)
         let ask = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,13 +42,15 @@ enum PromptBrief {
         // A prompt that asks for a design gets the design rules after the system prompt (the owner's words stay as typed).
         let rules = DesignBrief.edited(system: system(project: s.project(of: item), spinOff: spinOff, web: web),
                                         texts: [ask], spinOff: spinOff, enabled: AppSettings.shared.designGuidance)
+        let parts = AttachmentPayload.parts(s.payloadFiles(of: item.id))
         return HandoffBrief.Text(system: rules,
-                                 prompt: self.prompt(item: item, ask: ask, store: s, budget: budget))
+                                 prompt: self.prompt(item: item, ask: ask, store: s, budget: budget, attached: web ? AttachmentPayload.note(parts) : nil),
+                                 attachments: parts)
     }
 
     static func system(project: Node, spinOff: Bool, web: Bool) -> String {
         var rules = [
-            "Do exactly what the prompt asks, with the item as its subject. The item's title, notes, result, links and the items under it are your material.",
+            "Do exactly what the prompt asks, with the item as its subject. The item's title, notes, result, links, photos and files and the items under it are your material.",
             "State nothing about the owner's own affairs that the material does not say." + (web ? " You can search the web and fetch pages for outside facts you are not sure of; give the sources as links." : ""),
             "You cannot send, post, buy, book, call or contact anyone, and nothing you write leaves the app. Where the prompt needs one of those, prepare everything for the owner to do it.",
             "Return only the result, in Markdown. No preamble, no closing remarks, no notes about what you did.",
@@ -63,7 +66,8 @@ enum PromptBrief {
         """
     }
 
-    static func prompt(item: Node, ask: String, store s: Store, budget: Int = 120_000, now: Date = Date()) -> String {
+    /// `attached`: what is said about the item's photos and files (see `AttachmentPayload.note`).
+    static func prompt(item: Node, ask: String, store s: Store, budget: Int = 120_000, now: Date = Date(), attached: String? = nil) -> String {
         var lines = ["Today is \(now.dayString)."]
         lines.append("The item: \"\(item.title)\"")
         var path: [String] = []
@@ -84,6 +88,7 @@ enum PromptBrief {
             lines.append("The items under it. Each begins with a line: number, [id], title. Deeper numbers are under shallower ones.\n\n\(under.text)")
         }
         if !item.acceptanceNote.isEmpty { lines.append("The owner's comments on the earlier result (address these):\n\(item.acceptanceNote)") }
+        if let attached, !attached.isEmpty { lines.append(attached) }
         lines.append("The owner's prompt (do this):\n\(ask)")
         return lines.joined(separator: "\n\n")
     }

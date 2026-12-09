@@ -2,9 +2,10 @@ import SwiftUI
 import SwiftData
 import ImageIO
 import UniformTypeIdentifiers
+import QuickLook
 
-// Photos and links attached to an item: the row of thumbnails and link chips shown under the item, the full-size
-// viewer, and the image helpers. Photos are stored downscaled as JPEG; links are stored as text.
+// Photos, files and links attached to an item: the list of them shown under the open item, the full-size photo
+// viewer, and the image helpers. Photos are stored downscaled as JPEG, files as they are, links as text.
 
 /// Decodes a stored photo to the size needed. Uses ImageIO so the same code runs on iOS and macOS.
 struct AttachmentImage: View {
@@ -51,82 +52,177 @@ struct AttachmentImage: View {
     }
 }
 
-/// The item's photos and links in one row under its text: photo thumbnails, then link chips. Tap a photo to view it,
-/// tap a link to open it. While the item's sheet is open (`editing`), one can be removed: on the Mac a remove button
-/// shows while the pointer is over it; everywhere, hold it (or right-click) for a menu with Remove.
-struct AttachmentStrip: View {
+/// What a row of the attachment list says about one attachment, whatever its kind. Pure: no views here.
+enum AttachmentInfo {
+    /// The glyph for a file, by its name.
+    static func symbol(forFile name: String) -> String {
+        let e = AttachmentPayload.ext(name)
+        if AttachmentPayload.isImage(name) || ["svg", "raw", "psd"].contains(e) { return "photo" }
+        if e == "pdf" { return "doc.richtext" }
+        if ["mp3", "m4a", "wav", "aac", "aiff", "flac", "ogg"].contains(e) { return "waveform" }
+        if ["mp4", "mov", "m4v", "avi", "mkv", "webm"].contains(e) { return "film" }
+        if ["zip", "gz", "tar", "tgz", "7z", "rar"].contains(e) { return "doc.zipper" }
+        if ["xls", "xlsx", "numbers", "csv", "tsv"].contains(e) { return "tablecells" }
+        if ["ppt", "pptx", "key"].contains(e) { return "rectangle.on.rectangle" }
+        if AttachmentPayload.textTypes.contains(e) || AttachmentPayload.richTypes.contains(e) || ["rtf", "pages"].contains(e) { return "doc.text" }
+        return "doc"
+    }
+    static func symbol(_ kind: Attachment.Kind, name: String) -> String {
+        switch kind {
+        case .photo: "photo"
+        case .link: "link"
+        case .file: symbol(forFile: name)
+        case .item: "arrow.left.arrow.right"
+        }
+    }
+    /// The row's main line: a file's name, a link's site, "Photo".
+    static func title(_ kind: Attachment.Kind, name: String, site: String) -> String {
+        switch kind {
+        case .photo: "Photo"
+        case .link: site
+        case .file: name.isEmpty ? "File" : name
+        case .item: name
+        }
+    }
+    /// The row's second line: a link's address; a file's kind and size, and a note when the AI cannot read it.
+    static func detail(_ kind: Attachment.Kind, name: String, bytes: Int) -> String {
+        switch kind {
+        case .link: return name
+        case .item: return ""
+        case .photo: return size(bytes)
+        case .file:
+            let e = AttachmentPayload.ext(name).uppercased()
+            var parts = [e.isEmpty ? "File" : e, size(bytes)]
+            if !AttachmentPayload.readable(name) { parts.append("not read by the AI") }
+            return parts.joined(separator: " \u{00B7} ")
+        }
+    }
+    static func size(_ bytes: Int) -> String {
+        if bytes < 1_000 { return "\(bytes) bytes" }
+        if bytes < 1_000_000 { return "\(Int((Double(bytes) / 1_000).rounded())) KB" }
+        return String(format: "%.1f MB", Double(bytes) / 1_000_000)
+    }
+    /// A name safe to give a temporary copy of a file (no folders in it).
+    static func safeName(_ name: String) -> String {
+        let last = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
+        return last.isEmpty || last == "." || last == ".." ? "File" : last
+    }
+}
+
+/// Everything attached to an item, in one list under its text: photos, files of any kind and links, each a row of the
+/// same shape (a thumbnail or a glyph, a name, a line of detail). Tap a row to open it: a photo full size, a file in
+/// Quick Look, a link in the browser. While the item is open (`editing`), each row has an x that removes it, and the
+/// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
+/// "Show all".
+struct AttachmentList: View {
     let items: [Attachment]
     var editing = false
     let onOpen: (Attachment) -> Void
     let onDelete: (Attachment) -> Void
-    /// The row does not scroll sideways (a sideways drag on a row indents it), so only the first few are shown.
-    private let limit = 5
-    /// The one the pointer is over (Mac).
-    @State private var hovered: UUID? = nil
+    var onAddPhotos: (() -> Void)? = nil
+    var onAddFiles: (() -> Void)? = nil
+    var onAddLink: (() -> Void)? = nil
+    private let limit = 4
+    @State private var showAll = false
 
     var body: some View {
-        let live = items.filter { !$0.isDeleted && $0.modelContext != nil }
-        HStack(spacing: 8) {
-            ForEach(live.prefix(limit)) { a in
-                Button { onOpen(a) } label: { cell(a) }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        if editing {
-                            Button(role: .destructive) { onDelete(a) } label: { Label(a.kind == .photo ? "Remove Photo" : "Remove Link", systemImage: "trash") }
-                        }
+        let live = items.filter { !$0.isDeleted && $0.modelContext != nil && $0.kind != .item }
+        let shown = showAll ? live : Array(live.prefix(limit))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text("ATTACHMENTS \(live.count)").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.5))
+                    .accessibilityLabel("Attachments, \(live.count)").accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if editing, onAddPhotos != nil || onAddFiles != nil || onAddLink != nil {
+                    Menu {
+                        AttachMenuItems(onAddPhotos: onAddPhotos, onAddFiles: onAddFiles, onAddLink: onAddLink)
+                    } label: {
+                        Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.ink.opacity(0.6))
+                            .frame(width: 30, height: 24).contentShape(Rectangle())
                     }
-                    #if os(macOS)
-                    .onHover { inside in if inside { hovered = a.id } else if hovered == a.id { hovered = nil } }
-                    #endif
-                    .overlay(alignment: .topTrailing) {
-                        if editing && hovered == a.id {
-                            Button { onDelete(a) } label: {
-                                Image(systemName: "xmark").font(.system(size: 8, weight: .heavy))
-                                    .foregroundStyle(Color.canvas)
-                                    .frame(width: 18, height: 18)
-                                    .background(Color.ink, in: Circle())
-                                    .frame(width: 30, height: 30).contentShape(Rectangle())   // touch target
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: 12, y: -12)
-                            .accessibilityLabel(a.kind == .photo ? "Remove photo" : "Remove link")
-                        }
-                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Attach photos, files or a link").accessibilityLabel("Attach")
+                }
             }
+            ForEach(shown) { a in row(a) }
             if live.count > limit {
-                Text("+\(live.count - limit)").font(.caption.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.6))
+                Button { withAnimation(.snappy(duration: 0.2)) { showAll.toggle() } } label: {
+                    Text(showAll ? "Show fewer" : "Show all \(live.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.6))
+                        .padding(.vertical, 4).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.top, 4)
     }
 
-    @ViewBuilder private func cell(_ a: Attachment) -> some View {
-        switch a.kind {
-        case .photo:
-            AttachmentImage(attachment: a, maxPixel: 160)
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-                .accessibilityLabel("Photo")
-        case .link:
-            HStack(spacing: 4) {
-                Image(systemName: "link").font(.system(size: 11, weight: .semibold))
-                Text(a.displayTitle).font(.caption.weight(.medium)).lineLimit(1)
+    private func row(_ a: Attachment) -> some View {
+        let title = AttachmentInfo.title(a.kind, name: a.urlString, site: a.displayTitle)
+        let detail = AttachmentInfo.detail(a.kind, name: a.urlString, bytes: a.data?.count ?? 0)
+        return HStack(spacing: 2) {
+            Button { onOpen(a) } label: {
+                HStack(spacing: 9) {
+                    icon(a)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                        if !detail.isEmpty {
+                            Text(detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
             }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-            .frame(maxWidth: 150)
-            .fixedSize(horizontal: true, vertical: false)
-            .background(Color.ink.opacity(0.07), in: Capsule())
-            .foregroundStyle(Color.ink.opacity(0.85))
-            .contentShape(Capsule())
-            .accessibilityLabel("Link: " + a.displayTitle)
-        case .item:
-            EmptyView()   // links between items are listed by ItemLinkList, not here
+            .buttonStyle(.plain)
+            .accessibilityLabel(title + (detail.isEmpty ? "" : ", " + detail))
+            .accessibilityHint("Opens it")
+            .contextMenu {
+                Button { onOpen(a) } label: { Label("Open", systemImage: "arrow.up.forward.square") }
+                if editing { Button(role: .destructive) { onDelete(a) } label: { Label("Remove", systemImage: "trash") } }
+            }
+            if editing {
+                Button { onDelete(a) } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.ink.opacity(0.5))
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove").accessibilityLabel("Remove " + title)
+            }
+        }
+    }
+
+    /// A photo or an image file shows itself, small; anything else shows the glyph for its kind.
+    @ViewBuilder private func icon(_ a: Attachment) -> some View {
+        if a.kind == .photo || (a.kind == .file && AttachmentPayload.isImage(a.urlString)) {
+            AttachmentImage(attachment: a, maxPixel: 120)
+                .frame(width: 30, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: AttachmentInfo.symbol(a.kind, name: a.urlString))
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink.opacity(0.7))
+                .frame(width: 30, height: 30)
+                .background(Color.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                .accessibilityHidden(true)
         }
     }
 }
 
-/// One photo, full size, with Remove and Done.
+/// The three ways to attach something to an item, as menu items: photos, files of any kind, a link.
+struct AttachMenuItems: View {
+    var onAddPhotos: (() -> Void)? = nil
+    var onAddFiles: (() -> Void)? = nil
+    var onAddLink: (() -> Void)? = nil
+    var body: some View {
+        if let onAddPhotos { Button(action: onAddPhotos) { Label("Attach Photos\u{2026}", systemImage: "photo") } }
+        if let onAddFiles { Button(action: onAddFiles) { Label("Attach Files\u{2026}", systemImage: "paperclip") } }
+        if let onAddLink { Button(action: onAddLink) { Label("Attach Link\u{2026}", systemImage: "link") } }
+    }
+}
+
+/// One photo (or image file), full size, with Remove and Done.
 struct AttachmentViewer: View {
     let attachment: Attachment
     let onDelete: () -> Void
@@ -147,5 +243,94 @@ struct AttachmentViewer: View {
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 420)
         #endif
+    }
+}
+
+/// Copies of attached files in the temporary folder, for Quick Look and for other apps to open.
+enum AttachmentFiles {
+    /// Writes the file under its own name (in a folder named for the attachment) and returns where it is.
+    static func temporaryCopy(id: UUID, name: String, data: Data) -> URL? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Attachments", isDirectory: true)
+            .appendingPathComponent(id.uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(AttachmentInfo.safeName(name))
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch { return nil }
+    }
+
+    /// Reads a picked file. Throws with words for the owner when it is a folder, cannot be read or is too large.
+    static func read(_ url: URL) throws -> (name: String, data: Data) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+        if values?.isDirectory == true { throw Failure.message("\(name) is a folder. Attach the files in it, or a zip of it.") }
+        if let size = values?.fileSize, size > AttachmentPayload.maxStoredBytes { throw Failure.message(tooLarge(name)) }
+        guard let data = try? Data(contentsOf: url) else { throw Failure.message("\(name) could not be read.") }
+        if data.count > AttachmentPayload.maxStoredBytes { throw Failure.message(tooLarge(name)) }
+        return (name, data)
+    }
+    static func tooLarge(_ name: String) -> String { "\(name) is larger than \(AttachmentPayload.maxStoredBytes / 1_000_000) MB, the most one attachment can be." }
+
+    enum Failure: LocalizedError {
+        case message(String)
+        var errorDescription: String? { if case .message(let m) = self { return m }; return nil }
+    }
+}
+
+/// What attaching to an item needs beyond the photo picker: the file picker (any kind of file, several at once), the
+/// field for a link's address, the alert when something could not be attached, and Quick Look for opening a file.
+struct AttachmentActions: ViewModifier {
+    let nodeID: UUID
+    @Binding var showFiles: Bool
+    @Binding var showLink: Bool
+    @Binding var preview: URL?
+    @Environment(\.modelContext) private var ctx
+    @State private var linkText = ""
+    @State private var failure: String? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                switch result {
+                case .failure(let e): failure = e.localizedDescription
+                case .success(let urls): attach(urls)
+                }
+            }
+            .alert("Attach Link", isPresented: $showLink) {
+                TextField("example.com/page", text: $linkText)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.URL)
+                    #endif
+                    .autocorrectionDisabled()
+                Button("Attach") { attachLink() }
+                Button("Cancel", role: .cancel) { linkText = "" }
+            } message: { Text("The web address to attach to the item.") }
+            .alert("Could not attach", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(failure ?? "") }
+            .quickLookPreview($preview)
+    }
+
+    private func attach(_ urls: [URL]) {
+        let store = Store(ctx)
+        var problems: [String] = []
+        for url in urls {
+            do {
+                let file = try AttachmentFiles.read(url)
+                store.addFile(name: file.name, data: file.data, to: nodeID)
+            } catch { problems.append(error.localizedDescription) }
+        }
+        store.save()
+        if !problems.isEmpty { failure = problems.joined(separator: "\n") }
+    }
+
+    private func attachLink() {
+        let text = linkText
+        linkText = ""
+        let store = Store(ctx)
+        if store.addLink(text, to: nodeID) != nil { store.save() } else { failure = "\u{201C}\(text)\u{201D} is not a web address." }
     }
 }

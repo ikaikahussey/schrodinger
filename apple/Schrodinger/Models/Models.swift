@@ -177,17 +177,18 @@ final class Proposal {
     var isInformational: Bool { [.stale, .blocked_chain, .no_path, .feedback].contains(type) }
 }
 
-/// A photo or a link attached to an item. Photos are kept outside the database file (external storage); with iCloud
-/// sync on they sync with the rest of the item's data.
+/// A photo, a file of any kind, or a link attached to an item. Photos and files are kept outside the database file
+/// (external storage); with iCloud sync on they sync with the rest of the item's data. A file's name is in
+/// `urlString` and its bytes in `data`.
 /// Kind `item` is a link between two items: `nodeID` is one, `urlString` holds the other's id. One record per pair;
 /// it shows on both items (see `Store.itemLinks`). Stored here so the iCloud schema needs no new record type or field.
 @Model
 final class Attachment {
-    enum Kind: String { case photo, link, item }
+    enum Kind: String { case photo, link, item, file }
     var id: UUID = UUID()
     var nodeID: UUID = UUID()
     var kindRaw: String = Kind.link.rawValue
-    /// Links: the address. Photos: empty.
+    /// Links: the address. Files: the file's name. Photos: empty.
     var urlString: String = ""
     @Attribute(.externalStorage) var data: Data? = nil
     var createdAt: Date = Date()

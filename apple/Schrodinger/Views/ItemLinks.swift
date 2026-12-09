@@ -163,7 +163,8 @@ struct LinkPicker: View {
         let indicators = MarkIndicator.present(hasDate: n.due != nil,
                                                hasNotes: !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                                webLinks: files.filter { $0.kind == .link }.count, itemLinks: itemLinks,
-                                               photos: files.filter { $0.kind == .photo }.count, checkable: checkable)
+                                               photos: files.filter { $0.kind == .photo }.count,
+                                               files: files.filter { $0.kind == .file }.count, checkable: checkable)
         let boxTint: Color = n.state == .todo || n.state == .in_progress || n.state == .done ? .canvas : r.color
         // The item being linked cannot be picked, and neither can an item with no text (it would have no name).
         let pickable = !isSelf && !untitled
