@@ -66,6 +66,7 @@ struct ProjectAgent {
         if !task.notes.isEmpty { lines.append("Notes:\n\(task.notes)") }
         if !task.acceptanceNote.isEmpty { lines.append("Prior review notes from the owner (address these):\n\(task.acceptanceNote)") }
         if task.assignee == .shared { lines.append("This task is SHARED: you do the preparatory part (research, drafting, checklists, materials) and the owner finishes it in person. Produce everything the owner needs to complete their part, and state clearly what remains for them.") }
+        if AppSettings.shared.designGuidance, DesignBrief.isDesign([task.title, task.notes, task.acceptanceNote]) { lines.append(DesignBrief.short) }
         lines.append("Use project_context first. Use web_fetch for anything factual you are not sure of. Save working notes with write_file. When the deliverable is ready, call finish with the full draft (or, if you have no finish tool, reply with the full draft). If the task needs information only the owner has, draft what you can and list the questions under \"Needs from you\".")
         return try await provider.draft(DraftRequest(system: systemPrompt(project), prompt: lines.joined(separator: "\n\n"), tools: tools, maxTurns: AppSettings.agentMaxTurns))
     }

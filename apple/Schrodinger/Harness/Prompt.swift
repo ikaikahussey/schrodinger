@@ -38,7 +38,10 @@ enum PromptBrief {
         let s = Store(container.mainContext)
         let ask = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let item = s.node(nodeID), !item.isDeleted, !ask.isEmpty else { return nil }
-        return HandoffBrief.Text(system: system(project: s.project(of: item), spinOff: spinOff, web: web),
+        // A prompt that asks for a design gets the design rules after the system prompt (the owner's words stay as typed).
+        let rules = DesignBrief.edited(system: system(project: s.project(of: item), spinOff: spinOff, web: web),
+                                        texts: [ask], spinOff: spinOff, enabled: AppSettings.shared.designGuidance)
+        return HandoffBrief.Text(system: rules,
                                  prompt: self.prompt(item: item, ask: ask, store: s, budget: budget))
     }
 

@@ -16,6 +16,8 @@ Without `ANTHROPIC_API_KEY` the harness uses a deterministic mock LLM. Copy `.en
 
 `apple/` holds the SwiftUI iOS/macOS app: all data on device (SwiftData, optional iCloud sync), AI calls from the device (Apple Intelligence on-device or Claude with a Keychain-stored key), EventKit calendar hooks. See `apple/README.md`.
 
+The AI in the native app cannot use Claude Design or make images; design prompts get design guidance added instead. See [apple/README.md](apple/README.md), **Design prompts**.
+
 ## Deploy
 
 Storage is Postgres. With `DATABASE_URL` unset the app runs an embedded Postgres (PGlite) — in memory by default, on disk with `PGLITE_DIR`. Set `APP_PASSWORD` before exposing it; a login page then gates the UI and API (the iCal feed stays token-gated).

@@ -200,6 +200,10 @@ struct SettingsView: View {
             Section("Hand-offs") {
                 Text("The AI acts only when you ask: it works on an item when you hand that item off, and recommends tasks only when you choose Recommend tasks in the menu.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Design") {
+                Toggle("Add design guidance to design prompts", isOn: $settings.designGuidance)
+                Text(DesignBrief.limitation + " " + DesignBrief.remedy).font(.caption).foregroundStyle(.secondary)
+            }
             CalendarSyncSection()
             RemindersSection()
             AppearanceSection()

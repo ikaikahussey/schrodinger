@@ -70,6 +70,8 @@ final class AppSettings {
     /// Turns the model gets on one handed-off item when it runs in the app's own process (Apple Intelligence).
     static let agentMaxTurns = 12
     var iCloudSync: Bool { didSet { d.set(iCloudSync, forKey: "iCloudSync") } }   // takes effect on next launch
+    /// Design guidance is added to prompts and hand-offs that ask for a design (see DesignBrief). On unless turned off.
+    var designGuidance: Bool { didSet { d.set(designGuidance, forKey: "designGuidance") } }
     /// The calendar that calendared items are added to as events; empty = none chosen (no calendar is touched).
     var syncCalendarID: String { didSet { d.set(syncCalendarID, forKey: "syncCalendarID") } }
     /// Notifications for dated items (see Reminders). Off until turned on in Settings, which asks for permission.
@@ -93,6 +95,7 @@ final class AppSettings {
         localModel = d.string(forKey: "localModel") ?? ""
         maxTasksPerRun = d.object(forKey: "maxTasksPerRun") as? Int ?? 3
         iCloudSync = d.bool(forKey: "iCloudSync")
+        designGuidance = d.object(forKey: "designGuidance") as? Bool ?? true
         syncCalendarID = d.string(forKey: "syncCalendarID") ?? ""
         remindersOn = d.bool(forKey: "remindersOn")
         reminderLeadMinutes = d.object(forKey: "reminderLead") as? Int ?? 0
