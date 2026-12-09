@@ -148,6 +148,51 @@ final class PromptTests: XCTestCase {
         XCTAssertNil(ClaudeRequest.finalText(["content": [["type": "server_tool_use", "id": "s1", "name": "web_search", "input": ["query": "q"]]]]))
     }
 
+    /// Design prompts are caught: by a designed thing named, by UI or UX in capitals, or by "design" in the visual sense.
+    func testDesignPromptsAreDetected() {
+        for text in ["Design a flyer for the open house", "Make a logo for the cafe", "mockup of the settings screen", "Redesign the menu",
+                     "Wireframes for onboarding", "Landing page for the campaign", "Rework the UI of the calendar", "Use Claude Design for this poster",
+                     "Pick a color palette", "Designing the storefront sign"] {
+            XCTAssertTrue(DesignBrief.isDesign([text]), text)
+        }
+        for text in ["Break this into the steps it takes, in order.", "Write a first draft of this.", "Call Keoni about the venue",
+                     "Research design for the voter study", "Design a survey of members", "Review the database design", "ui ana ka haumana",
+                     "Designate a treasurer", "Safe by design", ""] {
+            XCTAssertFalse(DesignBrief.isDesign([text]), text)
+        }
+        // Any one of the texts is enough (a hand-off looks at the title and the notes).
+        XCTAssertTrue(DesignBrief.isDesign(["Open house", "Need a flyer by Friday"]))
+    }
+
+    /// A design prompt has the design rules put after its system prompt; any other prompt, or one with the guidance
+    /// off, goes as it is. The owner's own words are never changed.
+    func testDesignRulesAreAddedOnlyToDesignPrompts() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "Cafe")
+        let item = s.create(title: "Open house", parentID: p.id); s.save()
+        let base = PromptBrief.system(project: p, spinOff: false, web: true)
+        let edited = DesignBrief.edited(system: base, texts: ["Design a flyer for this"], enabled: true)
+        XCTAssertTrue(edited.hasPrefix(base))
+        XCTAssertTrue(edited.contains("Design rules:"))
+        XCTAssertTrue(edited.contains("Prompt for Claude Design"))
+        XCTAssertTrue(edited.contains("SVG"))
+        XCTAssertFalse(edited.contains("Each part is one design"))
+        XCTAssertTrue(DesignBrief.edited(system: base, texts: ["Design a flyer for this"], spinOff: true, enabled: true).contains("Each part is one design"))
+        XCTAssertEqual(DesignBrief.edited(system: base, texts: ["Design a flyer for this"], enabled: false), base)
+        XCTAssertEqual(DesignBrief.edited(system: base, texts: ["Summarize this"], enabled: true), base)
+        // Through the brief: the rules are in the system prompt, and the prompt carries the owner's words as typed.
+        AppSettings.shared.designGuidance = true
+        let brief = try XCTUnwrap(PromptBrief.make(nodeID: item.id, prompt: "Design a flyer for this", spinOff: false, web: false, container: c))
+        XCTAssertTrue(brief.system.contains("Design rules:"))
+        XCTAssertTrue(brief.prompt.hasSuffix("The owner's prompt (do this):\nDesign a flyer for this"))
+        let plain = try XCTUnwrap(PromptBrief.make(nodeID: item.id, prompt: "Summarize this", spinOff: false, web: false, container: c))
+        XCTAssertFalse(plain.system.contains("Design rules:"))
+        AppSettings.shared.designGuidance = false
+        let off = try XCTUnwrap(PromptBrief.make(nodeID: item.id, prompt: "Design a flyer for this", spinOff: false, web: false, container: c))
+        XCTAssertFalse(off.system.contains("Design rules:"))
+        AppSettings.shared.designGuidance = true
+    }
+
     /// A queue saved before prompts existed still loads, and a prompt job keeps what was asked.
     func testJobsCarryThePrompt() throws {
         let old = #"{"id":"\#(UUID().uuidString)","kind":"weave","title":"Essay","status":"done","route":"background","priorState":"","summary":"","error":"","continuations":0,"createdAt":0}"#

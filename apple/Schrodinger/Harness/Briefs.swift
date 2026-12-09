@@ -12,7 +12,10 @@ enum HandoffBrief {
         let events = CalendarService.authorized ? await CalendarService.shared.events(days: 14) : []
         let s = Store(container.mainContext)
         guard let task = s.node(nodeID), !task.isDeleted else { return nil }
-        return Text(system: system(project: s.project(of: task)), prompt: prompt(task: task, store: s, events: events))
+        // A task that asks for a design gets the design rules after the system prompt (see DesignBrief).
+        let rules = DesignBrief.edited(system: system(project: s.project(of: task)), texts: [task.title, task.notes, task.acceptanceNote],
+                                        enabled: AppSettings.shared.designGuidance)
+        return Text(system: rules, prompt: prompt(task: task, store: s, events: events))
     }
 
     static func system(project: Node) -> String {

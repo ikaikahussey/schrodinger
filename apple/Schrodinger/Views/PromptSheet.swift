@@ -36,6 +36,12 @@ struct PromptSheet: View {
                         .font(face.font(.caption)).foregroundStyle(Color.ink.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                     field
+                    // A design prompt: say what will be added to it, and what the AI here cannot do.
+                    if AppSettings.shared.designGuidance, DesignBrief.isDesign([ask]) {
+                        Label("Design prompt: design guidance will be added. The AI here cannot use Claude Design or make images; the result is the design written out, an SVG or HTML file, and a prompt to paste into Claude Design.", systemImage: "paintbrush.pointed")
+                            .font(face.font(.caption)).foregroundStyle(Color.ink.opacity(0.55))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     destination
                     if working {
                         Label("The AI is already working on this item.", systemImage: "sparkles")
