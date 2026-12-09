@@ -44,6 +44,7 @@ struct SchrodingerApp: App {
         WindowGroup("Schrodinger") {
             ContentView()
                 .frame(minWidth: 480, minHeight: 420)
+                .modifier(ThemeAppearance())
         }
             .modelContainer(container)
             .windowStyle(.titleBar)
@@ -52,13 +53,13 @@ struct SchrodingerApp: App {
             .defaultSize(width: 900, height: 820)
             .commands { UndoCommands(); TextSizeCommands() }
         // The calendar in a window of its own: resizable, with the zoom button and full screen like any window.
-        Window("Calendar", id: AgendaWindow.id) { AgendaWindow() }
+        Window("Calendar", id: AgendaWindow.id) { AgendaWindow().modifier(ThemeAppearance()) }
             .modelContainer(container)
             .windowResizability(.contentMinSize)
             .defaultSize(width: 440, height: 620)
-        Settings { SettingsView().modelContainer(container) }
+        Settings { SettingsView().modifier(ThemeAppearance()).modelContainer(container) }
         #else
-        WindowGroup { ContentView().task { ReminderRefresh.schedule() } }
+        WindowGroup { ContentView().modifier(ThemeAppearance()).task { ReminderRefresh.schedule() } }
             .modelContainer(container)
         #endif
     }
@@ -127,3 +128,10 @@ struct TextSizeCommands: Commands {
     }
 }
 #endif
+
+/// Draws a window in the theme's light or dark appearance (Console is always dark). Updates as soon as the theme is
+/// changed in Settings.
+struct ThemeAppearance: ViewModifier {
+    @State private var look = Appearance.shared
+    func body(content: Content) -> some View { content.preferredColorScheme(look.colorScheme) }
+}

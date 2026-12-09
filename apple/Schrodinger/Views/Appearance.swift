@@ -4,13 +4,18 @@ import SwiftUI
 /// (top level first). "Retro 70s" is the default; "Mono" keeps the original black-on-white look.
 enum PaletteKind: String, CaseIterable, Identifiable {
     // "pastel" keeps its original stored value so a saved choice of this scheme still loads.
-    case retro70s, swiss, mono, pastel = "lcars", okabeIto, reef, custom
+    case retro70s, swiss, mono, pastel = "lcars", okabeIto, reef, console, custom
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .retro70s: "Retro 70s"; case .swiss: "Swiss"; case .mono: "Mono"; case .pastel: "Pastel"; case .okabeIto: "Color-blind safe"; case .reef: "Reef"; case .custom: "Custom"
+        case .retro70s: "Retro 70s"; case .swiss: "Swiss"; case .mono: "Mono"; case .pastel: "Pastel"; case .okabeIto: "Color-blind safe"; case .reef: "Reef"
+        case .console: "Console (sci-fi)"; case .custom: "Custom"
         }
     }
+    /// A whole theme, not only colors: the app is drawn dark whatever the system setting, and choosing it in Settings
+    /// also picks its typeface (which can be changed after).
+    var forcesDark: Bool { self == .console }
+    var typeface: AppFontFamily? { self == .console ? .condensed : nil }
 }
 
 struct Palette {
@@ -43,24 +48,30 @@ struct Palette {
         modes: ["F78154", "B4436C", "0B6E99", "8E7DBE", "1BA39C", "F2C14E", "4D9078", "9AA5AB"].map(Color.init(hex:)),
         contexts: ["0B6E99", "1BA39C", "4D9078", "F2C14E", "F78154", "8E7DBE"].map(Color.init(hex:)))
 
+    /// Console: a starship control panel. Bright amber, violet, cyan, gold, coral and blue blocks on black, the
+    /// app always dark, a condensed typeface. An original scheme, not a copy of any show's screens.
+    static let console = Palette(
+        modes: ["FF8C1A", "B48EF0", "5EC8E5", "E8B04A", "E06C75", "7FA6F5", "F2D7A0", "8A8FA3"].map(Color.init(hex:)),
+        contexts: ["FF8C1A", "B48EF0", "5EC8E5", "E8B04A", "E06C75", "7FA6F5"].map(Color.init(hex:)))
+
     static func preset(_ k: PaletteKind) -> Palette {
-        switch k { case .retro70s: .retro70s; case .swiss: .swiss; case .mono: .mono; case .pastel: .pastel; case .okabeIto: .okabeIto; case .reef: .reef; case .custom: .retro70s }
+        switch k { case .retro70s: .retro70s; case .swiss: .swiss; case .mono: .mono; case .pastel: .pastel; case .okabeIto: .okabeIto; case .reef: .reef; case .console: .console; case .custom: .retro70s }
     }
 }
 
 /// Sans-serif typefaces available on every iOS and macOS device without bundling.
 enum AppFontFamily: String, CaseIterable, Identifiable {
-    case system, rounded, helveticaNeue, avenirNext, futura, gillSans
+    case system, rounded, condensed, helveticaNeue, avenirNext, futura, gillSans
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: "San Francisco"; case .rounded: "SF Rounded"; case .helveticaNeue: "Helvetica Neue"
+        case .system: "San Francisco"; case .rounded: "SF Rounded"; case .condensed: "SF Condensed"; case .helveticaNeue: "Helvetica Neue"
         case .avenirNext: "Avenir Next"; case .futura: "Futura"; case .gillSans: "Gill Sans"
         }
     }
     var familyName: String? {
         switch self {
-        case .system, .rounded: nil; case .helveticaNeue: "Helvetica Neue"; case .avenirNext: "Avenir Next"; case .futura: "Futura"; case .gillSans: "Gill Sans"
+        case .system, .rounded, .condensed: nil; case .helveticaNeue: "Helvetica Neue"; case .avenirNext: "Avenir Next"; case .futura: "Futura"; case .gillSans: "Gill Sans"
         }
     }
     @MainActor func font(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
@@ -70,12 +81,14 @@ enum AppFontFamily: String, CaseIterable, Identifiable {
         switch self {
         case .system: return .system(size: size, weight: weight, design: .default)
         case .rounded: return .system(size: size, weight: weight, design: .rounded)
+        case .condensed: return .system(size: size, weight: weight, design: .default).width(.condensed)
         default: return .custom(familyName ?? "", fixedSize: size).weight(weight)
         }
         #else
         switch self {
         case .system: return .system(style, design: .default, weight: weight)
         case .rounded: return .system(style, design: .rounded, weight: weight)
+        case .condensed: return .system(style, design: .default, weight: weight).width(.condensed)
         default: return .custom(familyName ?? "", size: Self.size(style), relativeTo: style).weight(weight)
         }
         #endif
@@ -135,6 +148,14 @@ final class Appearance {
         customModes = Self.load("customModeColors", count: Palette.modeCount) ?? Palette.retro70s.modes.map { $0.resolve(in: env) }
         customContexts = Self.load("customContextColors", count: Palette.contextCount) ?? Palette.retro70s.contexts.map { $0.resolve(in: env) }
         customSelected = d.data(forKey: Self.selectedKey).flatMap { try? JSONDecoder().decode(Color.Resolved.self, from: $0) }
+    }
+
+    /// The light or dark appearance the theme asks for: dark for Console, otherwise the system's (nil).
+    var colorScheme: ColorScheme? { palette.forcesDark ? .dark : nil }
+    /// Picks a scheme from Settings: a whole theme (Console) also brings its typeface.
+    func choose(_ k: PaletteKind) {
+        palette = k
+        if let f = k.typeface { font = f }
     }
 
     var current: Palette {
