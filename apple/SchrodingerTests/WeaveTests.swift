@@ -124,4 +124,20 @@ final class WeaveTests: XCTestCase {
         XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: "A plain result."))
         XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: nil))
     }
+
+    /// An item's attachment list folds and opens again; each item's list is remembered on its own.
+    func testAttachmentListCollapse() {
+        let a = UUID(), b = UUID()
+        var stored = ""
+        XCTAssertFalse(AttachmentInfo.isCollapsed(stored, a))
+        stored = AttachmentInfo.toggledCollapse(stored, a)
+        XCTAssertTrue(AttachmentInfo.isCollapsed(stored, a))
+        XCTAssertFalse(AttachmentInfo.isCollapsed(stored, b))
+        stored = AttachmentInfo.toggledCollapse(stored, b)
+        XCTAssertTrue(AttachmentInfo.isCollapsed(stored, b))
+        stored = AttachmentInfo.toggledCollapse(stored, a)
+        XCTAssertFalse(AttachmentInfo.isCollapsed(stored, a))
+        XCTAssertTrue(AttachmentInfo.isCollapsed(stored, b))
+        XCTAssertEqual(stored, b.uuidString)
+    }
 }

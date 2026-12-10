@@ -905,11 +905,11 @@ struct OutlineView: View {
     nonisolated static func showsOK(focused: UUID?, editRequest: UUID?, open: UUID?) -> Bool {
         focused != nil || editRequest != nil || open != nil
     }
-    /// "OK", bottom right: saves what was typed and closes the open item. Same place and size as the + button.
+    /// A checkmark ("OK"), bottom right: saves what was typed and closes the open item. Same place and size as the + button.
     private func okButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text("OK")
-                .font(.system(size: 19, weight: .heavy, design: .rounded))
+            Image(systemName: "checkmark")
+                .font(.system(size: 22, weight: .heavy))
                 .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
                 .frame(width: 54, height: 54)
                 .background { Circle().fill(PanelPalette.peach) }
@@ -918,8 +918,8 @@ struct OutlineView: View {
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
         .padding(.trailing, 16).padding(.bottom, 12)
-        .help("OK: finish editing the item")
-        .accessibilityLabel("OK").accessibilityHint("Finishes editing the item")
+        .help("Done: finish editing the item")
+        .accessibilityLabel("Done").accessibilityHint("Finishes editing the item")
     }
 
     /// The header: logo (tap = all items), the path down to the zoomed item as flat color blocks (tap one to go
@@ -2334,7 +2334,7 @@ struct NodeRow: View {
             // The item's woven piece is listed with its attachments, as a file.
             let wovenFile = open ? AttachmentInfo.wovenRow(title: node.title, artifact: node.artifact) : nil
             if open && (!attachments.isEmpty || wovenFile != nil) {
-                AttachmentList(items: attachments, woven: wovenFile, onOpenWoven: { commit(); sel.resultID = node.id }, editing: open,
+                AttachmentList(nodeID: node.id, items: attachments, woven: wovenFile, onOpenWoven: { commit(); sel.resultID = node.id }, editing: open,
                                onOpen: { a in openAttachment(a) },
                                onDelete: { a in store.deleteAttachment(a); store.save() },
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true })

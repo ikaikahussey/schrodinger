@@ -109,6 +109,16 @@ enum AttachmentInfo {
         let words = WeaveLinks.withoutThreadList(text).split { $0.isWhitespace }.count
         return (ResultFile.filename(for: title), "Woven piece \u{00B7} \(words) \(words == 1 ? "word" : "words")")
     }
+    /// Which items' attachment lists are folded, kept as their ids joined by commas (one stored string for all items).
+    static func isCollapsed(_ stored: String, _ id: UUID) -> Bool {
+        stored.split(separator: ",").contains { $0 == id.uuidString }
+    }
+    /// `stored` with `id` folded if it was open, open if it was folded.
+    static func toggledCollapse(_ stored: String, _ id: UUID) -> String {
+        var ids = stored.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+        if let i = ids.firstIndex(of: id.uuidString) { ids.remove(at: i) } else { ids.append(id.uuidString) }
+        return ids.joined(separator: ",")
+    }
     /// A name safe to give a temporary copy of a file (no folders in it).
     static func safeName(_ name: String) -> String {
         let last = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
@@ -122,7 +132,10 @@ enum AttachmentInfo {
 /// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
 /// "Show all". An item's woven piece is listed first, as a file (its Markdown, named for the item): tap it to read it
 /// full screen, where it is edited, shared and opened in other apps. It is the item's result, so it has no x here.
+/// Tapping the header folds the list to its header and opens it again; each item's list remembers which it is.
 struct AttachmentList: View {
+    /// The item the attachments are on, for remembering whether its list is folded.
+    var nodeID: UUID? = nil
     let items: [Attachment]
     /// The item's woven piece, when it has one (see `AttachmentInfo.wovenRow`), and what a tap on its row does.
     var woven: (name: String, detail: String)? = nil
@@ -135,6 +148,9 @@ struct AttachmentList: View {
     var onAddLink: (() -> Void)? = nil
     private let limit = 4
     @State private var showAll = false
+    @AppStorage("collapsedAttachmentLists") private var collapsedLists = ""
+
+    private var collapsed: Bool { nodeID.map { AttachmentInfo.isCollapsed(collapsedLists, $0) } ?? false }
 
     var body: some View {
         let live = items.filter { !$0.isDeleted && $0.modelContext != nil && $0.kind != .item }
@@ -142,8 +158,24 @@ struct AttachmentList: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 let count = live.count + (woven == nil ? 0 : 1)
-                Text("ATTACHMENTS \(count)").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.5))
-                    .accessibilityLabel("Attachments, \(count)").accessibilityAddTraits(.isHeader)
+                Button {
+                    guard let nodeID else { return }
+                    withAnimation(.snappy(duration: 0.2)) { collapsedLists = AttachmentInfo.toggledCollapse(collapsedLists, nodeID) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        Text("ATTACHMENTS \(count)").font(PanelPalette.label(.caption2))
+                    }
+                    .foregroundStyle(Color.ink.opacity(0.5))
+                    .padding(.vertical, 4).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(collapsed ? "Show attachments" : "Hide attachments")
+                .accessibilityLabel("Attachments, \(count)").accessibilityAddTraits(.isHeader)
+                .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+                .accessibilityHint(collapsed ? "Shows the attachments" : "Hides the attachments")
                 Spacer(minLength: 0)
                 if editing, onAddPhotos != nil || onAddFiles != nil || onAddLink != nil {
                     Menu {
@@ -156,14 +188,16 @@ struct AttachmentList: View {
                     .help("Attach photos, files or a link").accessibilityLabel("Attach")
                 }
             }
-            if let woven { wovenRow(woven) }
-            ForEach(shown) { a in row(a) }
-            if live.count > limit {
-                Button { withAnimation(.snappy(duration: 0.2)) { showAll.toggle() } } label: {
-                    Text(showAll ? "Show fewer" : "Show all \(live.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.6))
-                        .padding(.vertical, 4).contentShape(Rectangle())
+            if !collapsed {
+                if let woven { wovenRow(woven) }
+                ForEach(shown) { a in row(a) }
+                if live.count > limit {
+                    Button { withAnimation(.snappy(duration: 0.2)) { showAll.toggle() } } label: {
+                        Text(showAll ? "Show fewer" : "Show all \(live.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.ink.opacity(0.6))
+                            .padding(.vertical, 4).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.top, 4)
