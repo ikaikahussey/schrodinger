@@ -140,4 +140,16 @@ final class WeaveTests: XCTestCase {
         XCTAssertTrue(AttachmentInfo.isCollapsed(stored, b))
         XCTAssertEqual(stored, b.uuidString)
     }
+
+    /// Any result is listed with its item's attachments as a file; a woven piece says so.
+    func testResultIsListedAsAFile() {
+        let plain = AttachmentInfo.resultRow(title: "Land justice", artifact: "No. I can't edit it.")
+        XCTAssertEqual(plain?.name, ResultFile.filename(for: "Land justice"))
+        XCTAssertEqual(plain?.detail, "AI result \u{00B7} 5 words")
+        XCTAssertEqual(plain?.woven, false)
+        let piece = "One two.\n" + WeaveLinks.listHeading + "\n- [One](item:\(UUID().uuidString))"
+        XCTAssertEqual(AttachmentInfo.resultRow(title: "T", artifact: piece)?.woven, true)
+        XCTAssertNil(AttachmentInfo.resultRow(title: "T", artifact: nil))
+        XCTAssertNil(AttachmentInfo.resultRow(title: "T", artifact: "  \n"))
+    }
 }

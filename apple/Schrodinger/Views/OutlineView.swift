@@ -2000,7 +2000,7 @@ struct NodeRow: View {
                               hasNotes: !noteSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               webLinks: attachments.filter { $0.kind == .link }.count, itemLinks: links.count,
                               photos: attachments.filter { $0.kind == .photo }.count,
-                              files: attachments.filter { $0.kind == .file }.count + (WeaveLinks.isWoven(node.artifact) ? 1 : 0), checkable: checkable)
+                              files: attachments.filter { $0.kind == .file }.count + ((node.artifact ?? "").isEmpty ? 0 : 1), checkable: checkable)
     }
     /// The linked-items glyph is in the mark (false when the mark is too short for it).
     private var linkShownInMark: Bool {
@@ -2289,13 +2289,15 @@ struct NodeRow: View {
                     }
                     .onSubmit { noteReturn() }
             }
-            // The item's woven piece is listed with its attachments, as a file.
-            let wovenFile = open ? AttachmentInfo.wovenRow(title: node.title, artifact: node.artifact) : nil
-            if open && (!attachments.isEmpty || wovenFile != nil) {
-                AttachmentList(nodeID: node.id, items: attachments, woven: wovenFile, onOpenWoven: { commit(); sel.resultID = node.id }, editing: open,
+            // The item's result (what the AI brought back, a woven piece included) is listed with its attachments,
+            // as a file; its text is shown under its row when asked for.
+            let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact) : nil
+            if open && (!attachments.isEmpty || resultFile != nil) {
+                AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id }, editing: open,
                                onOpen: { a in openAttachment(a) },
                                onDelete: { a in store.deleteAttachment(a); store.save() },
-                               onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true })
+                               onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true },
+                               resultText: { ItemSheetBody(node: node) })
             }
             if open && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
@@ -2304,7 +2306,6 @@ struct NodeRow: View {
                              onRemove: { l in store.deleteAttachment(l.link); store.save() })
             }
             if open {
-                ItemSheetBody(node: node)   // the AI's draft, when there is one
                 suggestionList
             }
             }
