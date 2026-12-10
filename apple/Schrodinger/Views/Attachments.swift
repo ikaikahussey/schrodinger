@@ -109,6 +109,14 @@ enum AttachmentInfo {
         let words = WeaveLinks.withoutThreadList(text).split { $0.isWhitespace }.count
         return (ResultFile.filename(for: title), "Woven piece \u{00B7} \(words) \(words == 1 ? "word" : "words")")
     }
+    /// The row for an item's result (what the AI brought back), which is listed with the item's attachments as a
+    /// file: its name as a file, what it is and its length. A woven piece is one kind of result. nil with no result.
+    static func resultRow(title: String, artifact: String?) -> (name: String, detail: String, woven: Bool)? {
+        if let w = wovenRow(title: title, artifact: artifact) { return (w.name, w.detail, true) }
+        guard let text = artifact?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        let words = text.split { $0.isWhitespace }.count
+        return (ResultFile.filename(for: title), "AI result \u{00B7} \(words) \(words == 1 ? "word" : "words")", false)
+    }
     /// Which items' attachment lists are folded, kept as their ids joined by commas (one stored string for all items).
     static func isCollapsed(_ stored: String, _ id: UUID) -> Bool {
         stored.split(separator: ",").contains { $0 == id.uuidString }
@@ -130,25 +138,32 @@ enum AttachmentInfo {
 /// same shape (a thumbnail or a glyph, a name, a line of detail). Tap a row to open it: a photo full size, a file in
 /// Quick Look, a link in the browser. While the item is open (`editing`), each row has an x that removes it, and the
 /// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
-/// "Show all". An item's woven piece is listed first, as a file (its Markdown, named for the item): tap it to read it
-/// full screen, where it is edited, shared and opened in other apps. It is the item's result, so it has no x here.
+/// "Show all". An item's result (what the AI brought back; a woven piece is one) is listed first, as a file (its
+/// Markdown, named for the item): tap it to read it full screen, where it is edited, shared and opened in other
+/// apps. It has no x; in that place is a chevron that shows the result's text here, under its row, and hides it
+/// again (hidden to begin with; each item remembers).
 /// Tapping the header folds the list to its header and opens it again; each item's list remembers which it is.
-struct AttachmentList: View {
+struct AttachmentList<ResultText: View>: View {
     /// The item the attachments are on, for remembering whether its list is folded.
     var nodeID: UUID? = nil
     let items: [Attachment]
-    /// The item's woven piece, when it has one (see `AttachmentInfo.wovenRow`), and what a tap on its row does.
-    var woven: (name: String, detail: String)? = nil
-    var onOpenWoven: (() -> Void)? = nil
+    /// The item's result, when it has one (see `AttachmentInfo.resultRow`), and what a tap on its row does.
+    var result: (name: String, detail: String, woven: Bool)? = nil
+    var onOpenResult: (() -> Void)? = nil
     var editing = false
     let onOpen: (Attachment) -> Void
     let onDelete: (Attachment) -> Void
     var onAddPhotos: (() -> Void)? = nil
     var onAddFiles: (() -> Void)? = nil
     var onAddLink: (() -> Void)? = nil
+    /// The result's text, shown under its row while the owner has it showing.
+    @ViewBuilder var resultText: () -> ResultText
     private let limit = 4
     @State private var showAll = false
     @AppStorage("collapsedAttachmentLists") private var collapsedLists = ""
+    @AppStorage("shownResults") private var shownResults = ""
+
+    private var resultShown: Bool { nodeID.map { AttachmentInfo.isCollapsed(shownResults, $0) } ?? false }
 
     private var collapsed: Bool { nodeID.map { AttachmentInfo.isCollapsed(collapsedLists, $0) } ?? false }
 
@@ -157,7 +172,7 @@ struct AttachmentList: View {
         let shown = showAll ? live : Array(live.prefix(limit))
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                let count = live.count + (woven == nil ? 0 : 1)
+                let count = live.count + (result == nil ? 0 : 1)
                 Button {
                     guard let nodeID else { return }
                     withAnimation(.snappy(duration: 0.2)) { collapsedLists = AttachmentInfo.toggledCollapse(collapsedLists, nodeID) }
@@ -189,7 +204,10 @@ struct AttachmentList: View {
                 }
             }
             if !collapsed {
-                if let woven { wovenRow(woven) }
+                if let result {
+                    resultRow(result)
+                    if resultShown { resultText().padding(.top, 2).padding(.bottom, 4) }
+                }
                 ForEach(shown) { a in row(a) }
                 if live.count > limit {
                     Button { withAnimation(.snappy(duration: 0.2)) { showAll.toggle() } } label: {
@@ -240,30 +258,42 @@ struct AttachmentList: View {
         }
     }
 
-    /// The woven piece's row: the same shape as any attachment's, with Weave's glyph. No x: it is the item's result.
-    private func wovenRow(_ w: (name: String, detail: String)) -> some View {
-        Button { onOpenWoven?() } label: {
-            HStack(spacing: 9) {
-                Image(systemName: WeaveBrief.symbol)
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink.opacity(0.7))
-                    .frame(width: 30, height: 30)
-                    .background(Color.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(w.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-                    Text(w.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
+    /// The result's row: the same shape as any attachment's. Tap it to read the result full screen. Where the
+    /// others have an x it has a chevron: show the text here, or hide it.
+    private func resultRow(_ r: (name: String, detail: String, woven: Bool)) -> some View {
+        HStack(spacing: 2) {
+            Button { onOpenResult?() } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: r.woven ? WeaveBrief.symbol : "sparkles")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink.opacity(0.7))
+                        .frame(width: 30, height: 30)
+                        .background(Color.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(r.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                        Text(r.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .buttonStyle(.plain)
+            .accessibilityLabel(r.name + ", " + r.detail)
+            .accessibilityHint("Opens the result full screen")
+            Button {
+                guard let nodeID else { return }
+                withAnimation(.snappy(duration: 0.2)) { shownResults = AttachmentInfo.toggledCollapse(shownResults, nodeID) }
+            } label: {
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.ink.opacity(0.5))
+                    .rotationEffect(.degrees(resultShown ? 180 : 0))
+                    .frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(resultShown ? "Hide the result" : "Show the result here")
+            .accessibilityLabel(resultShown ? "Hide the result" : "Show the result here")
         }
-        .buttonStyle(.plain)
-        // As wide as the other rows' buttons, which have an x beside them while the item is open.
-        .padding(.trailing, editing ? 32 : 0)
-        .accessibilityLabel(w.name + ", " + w.detail)
-        .accessibilityHint("Opens the woven piece")
     }
 
     /// A photo or an image file shows itself, small; anything else shows the glyph for its kind.
@@ -290,7 +320,7 @@ struct AttachMenuItems: View {
     var onAddLink: (() -> Void)? = nil
     var body: some View {
         if let onAddPhotos { Button(action: onAddPhotos) { Label("Attach Photos\u{2026}", systemImage: "photo") } }
-        if let onAddFiles { Button(action: onAddFiles) { Label("Attach Files\u{2026}", systemImage: "paperclip") } }
+        if let onAddFiles { Button(action: onAddFiles) { Label("Attach from Files or iCloud Drive\u{2026}", systemImage: "folder") } }
         if let onAddLink { Button(action: onAddLink) { Label("Attach Link\u{2026}", systemImage: "link") } }
     }
 }
@@ -333,17 +363,44 @@ enum AttachmentFiles {
         } catch { return nil }
     }
 
-    /// Reads a picked file. Throws with words for the owner when it is a folder, cannot be read or is too large.
+    /// Reads a picked file, from wherever the Files picker reached it: this device, iCloud Drive, or another app's
+    /// storage (a file provider). The read is coordinated, so a file that is in the cloud and not on the device is
+    /// downloaded first. Throws with words for the owner when it is a folder, cannot be read or is too large.
     static func read(_ url: URL) throws -> (name: String, data: Data) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        if values?.isDirectory == true { throw Failure.message("\(name) is a folder. Attach the files in it, or a zip of it.") }
-        if let size = values?.fileSize, size > AttachmentPayload.maxStoredBytes { throw Failure.message(tooLarge(name)) }
-        guard let data = try? Data(contentsOf: url) else { throw Failure.message("\(name) could not be read.") }
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            throw Failure.message("\(name) is a folder. Attach the files in it, or a zip of it.")
+        }
+        var data: Data? = nil
+        var tooBig = false
+        var coordinationError: NSError? = nil
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { u in
+            if let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > AttachmentPayload.maxStoredBytes { tooBig = true; return }
+            data = try? Data(contentsOf: u)
+        }
+        if tooBig { throw Failure.message(tooLarge(name)) }
+        guard let data else { throw Failure.message("\(name) could not be read.") }
         if data.count > AttachmentPayload.maxStoredBytes { throw Failure.message(tooLarge(name)) }
         return (name, data)
+    }
+    /// One picked file, read: its name and bytes, or why it could not be attached.
+    struct Picked: Sendable {
+        var name: String
+        var data: Data?
+        var problem: String?
+    }
+    /// Reads the picked files off the main thread (a file in the cloud can take a while to arrive).
+    nonisolated static func readAll(_ urls: [URL]) async -> [Picked] {
+        urls.map { (url: URL) -> Picked in
+            do {
+                let file = try read(url)
+                return Picked(name: file.name, data: file.data, problem: nil)
+            } catch {
+                return Picked(name: url.lastPathComponent, data: nil, problem: error.localizedDescription)
+            }
+        }
     }
     static func tooLarge(_ name: String) -> String { "\(name) is larger than \(AttachmentPayload.maxStoredBytes / 1_000_000) MB, the most one attachment can be." }
 
@@ -353,7 +410,8 @@ enum AttachmentFiles {
     }
 }
 
-/// What attaching to an item needs beyond the photo picker: the file picker (any kind of file, several at once), the
+/// What attaching to an item needs beyond the photo picker: the system's Files picker (any kind of file, several at
+/// once, from this device, iCloud Drive or any other storage the Files app shows), the
 /// field for a link's address, the alert when something could not be attached, and Quick Look for opening a file.
 struct AttachmentActions: ViewModifier {
     let nodeID: UUID
@@ -388,16 +446,18 @@ struct AttachmentActions: ViewModifier {
     }
 
     private func attach(_ urls: [URL]) {
-        let store = Store(ctx)
-        var problems: [String] = []
-        for url in urls {
-            do {
-                let file = try AttachmentFiles.read(url)
-                store.addFile(name: file.name, data: file.data, to: nodeID)
-            } catch { problems.append(error.localizedDescription) }
+        let id = nodeID
+        Task { @MainActor in
+            let picked = await AttachmentFiles.readAll(urls)
+            let store = Store(ctx)
+            var problems: [String] = []
+            for file in picked {
+                if let data = file.data { store.addFile(name: file.name, data: data, to: id) }
+                else if let problem = file.problem { problems.append(problem) }
+            }
+            store.save()
+            if !problems.isEmpty { failure = problems.joined(separator: "\n") }
         }
-        store.save()
-        if !problems.isEmpty { failure = problems.joined(separator: "\n") }
     }
 
     private func attachLink() {

@@ -208,7 +208,8 @@ struct SuggestionRow: View {
     }
 }
 
-/// In the item field, above its controls: the AI's result, when it has handed one in (other than a woven piece). The item's notes are not repeated
+/// The text of the item's result, shown under the result's row in the item's attachment list when the owner asks
+/// for it there (the chevron on the row). The item's notes are not repeated
 /// here; they are read and edited inline in the row.
 struct ItemSheetBody: View {
     @Bindable var node: Node
@@ -222,8 +223,7 @@ struct ItemSheetBody: View {
     @Environment(Selection.self) private var sel: Selection?
 
     @ViewBuilder private var content: some View {
-        // A woven piece is not shown here: it is listed with the item's attachments, as a file, and read full screen.
-        if let a = node.artifact, !a.isEmpty, !WeaveLinks.isWoven(a) {
+        if let a = node.artifact, !a.isEmpty {
             let file = ResultFile(title: node.title, markdown: a)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 2) {
