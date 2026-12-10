@@ -94,3 +94,58 @@ struct TopBarGrip: View {
         .accessibilityLabel("Show top bar")
     }
 }
+
+/// On the row along the bottom of the screen (the calendar and review tabs, the corner buttons): it follows a finger
+/// dragging it down, and a clear downward swipe puts it away. The top bar's movement, turned over.
+struct BottomBarPull: ViewModifier {
+    var enabled = true
+    let onDismiss: () -> Void
+    @GestureState(resetTransaction: TopBarMotion.release) private var pull: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: reduceMotion ? 0 : -TopBarMotion.offset(pull: -pull))
+            .opacity(TopBarMotion.opacity(pull: -pull))
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .updating($pull) { v, state, _ in
+                        // Only a drag that is more down than sideways moves the row.
+                        state = abs(v.translation.height) > abs(v.translation.width) ? max(0, v.translation.height) : 0
+                    }
+                    .onEnded { v in
+                        if OutlineView.isBottomBarDismissSwipe(dx: v.translation.width, dy: v.translation.height) { onDismiss() }
+                    },
+                isEnabled: enabled
+            )
+    }
+}
+
+/// In the put-away bottom row's place: a slim strip with the two-ridge grip. Tap it or pull it up to bring the
+/// row back (or press Option-Command-B). The ridges stretch under the finger as they are pulled.
+struct BottomBarGrip: View {
+    let onShow: () -> Void
+    @GestureState(resetTransaction: TopBarMotion.release) private var pull: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let s = reduceMotion ? 0 : TopBarMotion.stretch(pull: pull)
+        Button(action: onShow) {
+            RidgedGrip()
+                .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: .bottom)
+                .offset(y: -s * 5)
+                .frame(maxWidth: .infinity).frame(height: 18)
+                .background(Color.canvas)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6)
+                .updating($pull) { v, state, _ in state = max(0, -v.translation.height) }
+                .onEnded { v in if v.translation.height < -12 { onShow() } }
+        )
+        .keyboardShortcut("b", modifiers: [.command, .option])
+        .help("Show the bottom bar (\u{2325}\u{2318}B)")
+        .accessibilityLabel("Show bottom bar")
+    }
+}
