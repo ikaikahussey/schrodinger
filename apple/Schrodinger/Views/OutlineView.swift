@@ -1970,7 +1970,6 @@ struct NodeRow: View {
     private var jobs: JobQueue { JobQueue.shared }
     @State private var runFailure: String? = nil
     /// The note on what the AI brought back is up (the info glyph in the item's controls was tapped).
-    @State private var showAINote = false
     @State private var title: String = ""
     @State private var pull: CGFloat = 0
     /// A long press lifted this item during the current touch; the tap that its release completes must not zoom.
@@ -2062,7 +2061,7 @@ struct NodeRow: View {
         }
     }
     /// The hand-off whose status the row shows as a line of text: one under way, one that failed, one with a question
-    /// for the owner. A finished one has no line: its note is behind a glyph in the item's controls (`finishedJob`).
+    /// for the owner. A finished one has no line: its note is the first line of the item's "more" menu (`finishedJob`).
     private var rowJob: AgentJob? {
         guard let job = jobs.latest(for: node.id), job.kind != .suggest, job.status != .done else { return nil }
         return job.live || job.status == .failed || jobs.unseen.contains(node.id) || open ? job : nil
@@ -2071,33 +2070,6 @@ struct NodeRow: View {
     private var finishedJob: AgentJob? {
         guard let job = jobs.latest(for: node.id), job.kind != .suggest, job.status == .done else { return nil }
         return job
-    }
-    /// The item carries a result (the AI's work, or a woven piece) that can be read.
-    private var hasResult: Bool { !(node.artifact ?? "").isEmpty }
-    /// A glyph in the item's controls for a finished hand-off or an item with a result. Tapping it shows what the AI
-    /// brought back, in a line, and a button that opens the result (the woven piece) to read.
-    private func aiNoteButton(_ job: AgentJob?) -> some View {
-        let line = job?.statusLine ?? "Result ready."
-        return FieldIcon(systemImage: hasResult ? "doc.text" : "info.circle", on: true, width: ItemField.compact) { showAINote.toggle() }
-            .help(line).accessibilityLabel("AI result").accessibilityHint("Shows what the AI brought back")
-            .popover(isPresented: $showAINote) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(line)
-                        .font(Appearance.shared.font.font(.callout))
-                        .foregroundStyle(Color.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if hasResult {
-                        Button { showAINote = false; commit(); sel.resultID = node.id } label: {
-                            Label("Read", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(Appearance.shared.font.font(.callout, weight: .semibold))
-                        }
-                        .accessibilityHint("Opens the result full screen")
-                    }
-                }
-                .frame(maxWidth: 280, alignment: .leading)
-                .padding(14)
-                .presentationCompactAdaptation(.popover)
-            }
     }
     /// The AI's status on this item as a line of text in the row, with what can be done about it: Stop while it
     /// works; Try again or Dismiss when it failed.
@@ -2162,20 +2134,6 @@ struct NodeRow: View {
     private func weave() {
         commit(); commitNote(convertLists: false)
         jobs.weave(node.id)
-    }
-    /// The Weave button in the item's field, on an item that has items under it: the glyph alone, like the other
-    /// controls. What it does is in its tooltip (hover on the Mac and with an iPad pointer) and its VoiceOver hint.
-    private var weaveButton: some View {
-        FieldIcon(systemImage: WeaveBrief.symbol, on: true, width: ItemField.compact) { weave() }
-            .help(working ? "The AI is working on this" : "Weave this and the items under it into one piece")
-            .accessibilityLabel("Weave").accessibilityHint("Makes one piece of writing from this item and the items under it")
-    }
-    /// The prompt button in the item's field: opens the sheet where a prompt is written (or a saved one picked) and
-    /// applied to this item. What comes back goes on the item as its result, or is spun off as items under it.
-    private var promptButton: some View {
-        FieldIcon(systemImage: PromptBrief.symbol, on: true, width: ItemField.compact) { openPrompt() }
-            .help(working ? "The AI is working on this" : "Apply a prompt to this item")
-            .accessibilityLabel("Apply a prompt").accessibilityHint("Write what the AI should do with this item")
     }
     private func openPrompt() {
         commit(); commitNote(convertLists: false)
@@ -2556,73 +2514,81 @@ struct NodeRow: View {
         }
     }
 
-    /// The item field's controls, as bare glyphs on their own line under the title, most used first: the AI control
-    /// (who holds the item, joined to "have the AI do this now"), calendar (give the item a date), new child, new
-    /// item below, apply a prompt, then a "more" menu with the rest (apply a prompt, attach photos, files or a link, link to another item, delete). Approve / Redo join them while an AI
-    /// draft awaits review. Done is alone at the right; Delete is in the menu, away from it. Links have no button:
-    /// a web address typed in the text is shown apart from it as a chip.
+    /// The item field's controls, as bare glyphs on their own line under the title. Five, always in the same places:
+    /// who holds the item; the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a
+    /// prompt, weave); the calendar; + (tap: new item below; hold: new child, attach, link to an item); and "more"
+    /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
+    /// to Redo and Approve, and its prompt and weave are in "more". Closing the item is the corner checkmark (or Esc).
     @ViewBuilder private var controlRow: some View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
+        let reviewing = node.state == .review
+        let aiLabel: String = node.isProject ? "Apply a prompt" : "Have the AI do this now"
+        let aiHelp: String = working ? "The AI is working on this" : aiLabel + Self.moreHint("prompt, weave")
+        let canUndo: Bool = node.state == .done && !node.isProject
+        let moreHasMiddle: Bool = node.isQuickNote || reviewing || canUndo
         HStack(spacing: 0) {
-            if !node.isProject {
-                // One control, two halves, in a shared capsule. Left: who holds the item (tap to change: me, the AI,
-                // both). Right: have the AI do it now (it works with the app closed too, on Claude, and the result
-                // comes back onto the item). Sending an item of mine to the AI also makes the AI its holder, so the
-                // left half always says where the item is.
-                HStack(spacing: 0) {
+            // Holder and AI in a shared capsule. Sending an item of mine to the AI also makes the AI its holder, so
+            // the left half always says where the item is. A top-level item has no holder: its AI glyph opens the
+            // prompt sheet.
+            HStack(spacing: 0) {
+                if !node.isProject {
                     FieldIcon(systemImage: node.assignee.icon, width: ItemField.compact) { cycleAssignee() }
                         .help("Responsible: " + node.assignee.label + " (tap to change)")
                         .accessibilityLabel("Responsible: " + node.assignee.label).accessibilityHint("Changes who is responsible")
                     Rectangle().fill(Color.ink.opacity(0.18)).frame(width: 1, height: 14).accessibilityHidden(true)
-                    FieldIcon(systemImage: Self.sendToAISymbol, on: true, width: ItemField.compact) { handOff() }
-                        .disabled(empty || working)
-                        .help(working ? "The AI is working on this" : "Have the AI do this now").accessibilityLabel("Have the AI do this now")
                 }
-                .padding(.horizontal, 3)
-                .background { Capsule().fill(PanelPalette.field).padding(.vertical, -5) }
-                .padding(.trailing, 8)
+                if reviewing {
+                    // The AI's result is waiting: have it redone (answers and corrections typed in the notes go
+                    // along), or approve it (the item is done).
+                    FieldIcon(systemImage: "arrow.counterclockwise", width: ItemField.compact) { commitNote(convertLists: false); try? store.reject(node, note: ""); store.save(); jobs.handOff([node.id]) }.help("Have the AI redo it").accessibilityLabel("Redo")
+                    FieldIcon(systemImage: "checkmark.seal.fill", on: true, width: ItemField.compact) { try? store.approve(node); store.save() }.help("Approve the result").accessibilityLabel("Approve result")
+                } else {
+                    FieldMenuIcon(systemImage: Self.sendToAISymbol, on: !(empty || working)) {
+                        guard !empty, !working else { return }
+                        if node.isProject { openPrompt() } else { handOff() }
+                    } items: { aiMenuItems(empty: empty) }
+                        .help(aiHelp)
+                        .accessibilityLabel(aiLabel)
+                        .accessibilityHint("Touch and hold for prompt and weave")
+                }
             }
+            .padding(.horizontal, 3)
+            .background { Capsule().fill(PanelPalette.field).padding(.vertical, -5) }
+            .padding(.trailing, 8)
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
-            // New child (down-right arrow) and new sibling (+), bare glyphs like the others. An item with no text is
-            // removed when the keyboard leaves it, so it can't take a child or a sibling yet.
-            FieldIcon(systemImage: "arrow.turn.down.right", on: true, width: ItemField.compact) { commit(); onKey(.child) }
-                .disabled(empty)
-                .help("New child item").accessibilityLabel("New child item")
-            FieldIcon(systemImage: "plus", on: true, width: ItemField.compact) { commit(); onKey(.enter) }
-                .disabled(empty)
-                .help("New item below").accessibilityLabel("New item below")
-            // Apply a prompt: on any item, top-level ones included. While a result awaits review its place goes to
-            // Redo and Approve (the row has no room for all three on a phone); it is in the "more" menu then.
-            if node.state != .review { promptButton.disabled(empty || working) }
-            if hasChildren { weaveButton.disabled(empty || working).opacity(empty || working ? 0.35 : 1) }
-            // A finished hand-off: its note (what came back) is behind this glyph, not a line of text in the row.
-            if finishedJob != nil || hasResult { aiNoteButton(finishedJob) }
-            if node.state == .done && !node.isProject {
-                FieldIcon(systemImage: "arrow.uturn.backward", width: ItemField.compact) { markNotDone() }.help("Mark as not done").accessibilityLabel("Mark as not done")
+            // +: a new item below. Behind it: a new child, attachments, a link to another item. An item with no text
+            // is removed when the keyboard leaves it, so it can't take a child, a sibling or an item link yet.
+            FieldMenuIcon(systemImage: "plus", on: !empty) {
+                guard !empty else { return }
+                commit(); onKey(.enter)
+            } items: {
+                Button { commit(); onKey(.enter) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
+                Button { commit(); onKey(.child) } label: { Label("New Child Item", systemImage: "arrow.turn.down.right") }.disabled(empty)
+                Divider()
+                AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
+                Button { commit(); showLinkPicker = true } label: { Label("Link to Item\u{2026}", systemImage: ItemLink.symbol) }.disabled(empty)
             }
-            if node.state == .review {
-                // The AI's result is waiting: approve it (the item is done), or have it redone (answers and
-                // corrections typed in the notes go along).
-                FieldIcon(systemImage: "arrow.counterclockwise", width: ItemField.compact) { commitNote(convertLists: false); try? store.reject(node, note: ""); store.save(); jobs.handOff([node.id]) }.help("Have the AI redo it").accessibilityLabel("Redo")
-                FieldIcon(systemImage: "checkmark.seal.fill", on: true, width: ItemField.compact) { try? store.approve(node); store.save() }.help("Approve the result").accessibilityLabel("Approve result")
-            }
-            // The rest, used less often. Delete is here, apart from Done; an item with children asks whether they go too.
+                .help("New item below" + Self.moreHint("new child, attach, link"))
+                .accessibilityLabel("New item below").accessibilityHint("Touch and hold for new child, attach and link")
+            // The rest, used less often. Delete is here; an item with children asks whether they go too.
             Menu {
+                // What the AI last brought back, in a line.
+                if let job = finishedJob {
+                    Text(job.statusLine)
+                    Divider()
+                }
                 // A quick note: put it in the outline (at the end; drag it for an exact place).
                 if node.isQuickNote {
                     Button { commit(); onKey(.shiftTab) } label: { Label("Move into Outline", systemImage: "arrow.up.to.line") }
                         .disabled(empty)
-                    Divider()
                 }
-                Button { openPrompt() } label: { Label("Apply a Prompt…", systemImage: PromptBrief.symbol) }
-                    .disabled(empty || working)
-                AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
-                // Not while the item has no text: it would have no name in the other item's list.
-                Button { commit(); showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
-                    .disabled(empty)
-                Divider()
+                if reviewing { aiMenuItems(empty: empty) }
+                if canUndo {
+                    Button { markNotDone() } label: { Label("Mark as Not Done", systemImage: "arrow.uturn.backward") }
+                }
+                if moreHasMiddle { Divider() }
                 Button(role: .destructive) { askDelete() } label: { Label("Delete Item", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis")
@@ -2632,16 +2598,33 @@ struct NodeRow: View {
                     .contentShape(Rectangle().inset(by: -6))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("More: prompt, attach, link, delete").accessibilityLabel("More")
-            Spacer(minLength: 12)
-            // Done: close the item's field.
-            FieldIcon(systemImage: "checkmark", on: true, width: ItemField.compact) { doneItem() }
+            .help("More").accessibilityLabel("More")
+            Spacer(minLength: 0)
+            // Esc closes the item's field, as the corner checkmark does. No glyph of its own.
+            Button("") { doneItem() }
                 .keyboardShortcut(.escape, modifiers: [])
-                .help("Done (Esc)").accessibilityLabel("Done")
+                .buttonStyle(.plain).frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
-        // The first glyph lines up with the text's left edge; the last sits near the field's right edge.
+        // The first glyph lines up with the text's left edge.
         .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    /// What is behind the AI glyph: apply a prompt, and on an item with items under it, weave.
+    @ViewBuilder private func aiMenuItems(empty: Bool) -> some View {
+        Button { openPrompt() } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
+            .disabled(empty || working)
+        if hasChildren {
+            Button { weave() } label: { Label("Weave into One Piece", systemImage: WeaveBrief.symbol) }
+                .disabled(empty || working)
+        }
+    }
+    /// The end of a tooltip for a control with more behind it.
+    nonisolated static func moreHint(_ what: String) -> String {
+        #if os(macOS)
+        " (right-click: \(what))"
+        #else
+        " (hold: \(what))"
+        #endif
     }
     /// Who holds the item: me, then the AI, then both, then me again.
     private func cycleAssignee() {
