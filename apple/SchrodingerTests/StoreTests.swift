@@ -753,6 +753,14 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: 40), "downward")
     }
 
+    /// The row along the bottom is put away by a clear downward swipe, the top bar's swipe turned over.
+    func testBottomBarSwipeThatDismissesIt() {
+        XCTAssertTrue(OutlineView.isBottomBarDismissSwipe(dx: 4, dy: 40))
+        XCTAssertFalse(OutlineView.isBottomBarDismissSwipe(dx: 0, dy: 10), "too short")
+        XCTAssertFalse(OutlineView.isBottomBarDismissSwipe(dx: 80, dy: 30), "sideways")
+        XCTAssertFalse(OutlineView.isBottomBarDismissSwipe(dx: 0, dy: -40), "upward")
+    }
+
     /// An item is removed when the keyboard leaves it only if nothing was typed in it: notes typed but not yet
     /// saved keep it.
     func testAnItemWithOnlyUnsavedNotesIsNotEmpty() {

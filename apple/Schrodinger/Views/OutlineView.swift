@@ -77,6 +77,9 @@ struct OutlineView: View {
     /// The top bar (logo, search, path, menu) is hidden: the outline has the whole screen, and a grip at the top
     /// brings the bar back. Remembered between launches.
     @AppStorage("topBarHidden") private var topBarHidden = false
+    /// What sits along the bottom of the screen (the calendar and review tabs and boxes, the + button) is put away;
+    /// a grip stays at the bottom edge. The checkmark still comes while an item is open or being typed in.
+    @AppStorage("bottomBarHidden") private var bottomBarHidden = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Xylophone mode (long press the hide/show-all button): the outline holds still, its text goes away and each
     /// item's oval becomes a key of a keyboard laid on its side; touching or running a finger across the keys plays them.
@@ -259,6 +262,7 @@ struct OutlineView: View {
         // item's own Done (the check in its field) has scrolled away or been crowded out of its row.
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
             let reviewing = toReview
+            let barShown = !bottomBarHidden
             VStack(alignment: .trailing, spacing: 0) {
             // The new quick note, floating over the outline (and above the keyboard) while it is being written.
             if let n = floatingNote {
@@ -267,12 +271,12 @@ struct OutlineView: View {
             }
             HStack(alignment: .bottom, spacing: 0) {
             // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
-            if !keyboardUp && agendaPushed && !calendared.isEmpty {
+            if barShown && !keyboardUp && agendaPushed && !calendared.isEmpty {
                 AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // The same for the box of AI results to review.
-            if !keyboardUp && reviewPushed && !reviewing.isEmpty {
+            if barShown && !keyboardUp && reviewPushed && !reviewing.isEmpty {
                 ReviewTab(count: reviewing.count) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -283,26 +287,35 @@ struct OutlineView: View {
                 okButton { finishItem() }
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
-            if focused == nil && editRequest == nil && !searchFocused {
+            if barShown && focused == nil && editRequest == nil && !searchFocused {
                 // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
                 // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
                 newItemButton { addQuickNote() }
             }
             }
+            // The row follows a finger dragging it down, and a clear downward swipe on it (on a tab or a button)
+            // puts away everything along the bottom, as a swipe up does the top bar.
+            .modifier(BottomBarPull(enabled: barShown && !keyboardUp) { setBottomBar(hidden: true) })
             // Calendared items, soonest first, in a box that can be pushed off the bottom of the screen. Not while
             // typing (the keyboard needs the room).
             // AI results waiting on the owner, above the calendar box. Tap one to open its item, where the result is.
-            if !keyboardUp && !reviewPushed && !reviewing.isEmpty {
+            if barShown && !keyboardUp && !reviewPushed && !reviewing.isEmpty {
                 ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen,
                           onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { reviewPushed = true } })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !keyboardUp && agendaShown {
+            if barShown && !keyboardUp && agendaShown {
                 AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
                           onExpand: { finishTyping(); openAgenda() })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            // Put away: a grip at the bottom edge brings it all back (tap it or pull it up).
+            if bottomBarHidden && !keyboardUp {
+                BottomBarGrip { setBottomBar(hidden: false) }
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity))
             }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
             .animation(.snappy(duration: 0.22), value: agendaShown)
             .animation(.snappy(duration: 0.22), value: calendared.count)
             .animation(.snappy(duration: 0.22), value: reviewing.count)
@@ -618,6 +631,12 @@ struct OutlineView: View {
     nonisolated static func showsTopBar(hidden: Bool, searching: Bool) -> Bool { !hidden || searching }
     /// A drag on the top bar that dismisses it: clearly upward, and more up than sideways.
     nonisolated static func isBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { dy < -24 && abs(dy) > abs(dx) * 1.5 }
+    /// A drag on the bottom row that puts it away: clearly downward, and more down than sideways.
+    nonisolated static func isBottomBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { isBarDismissSwipe(dx: dx, dy: -dy) }
+    /// Puts away what is along the bottom of the screen, or brings it back.
+    private func setBottomBar(hidden: Bool) {
+        withAnimation(TopBarMotion.animation(hiding: hidden, reduceMotion: reduceMotion)) { bottomBarHidden = hidden }
+    }
     /// Hides the top bar or brings it back. Hiding ends a search (the field goes with the bar).
     private func setTopBar(hidden: Bool) {
         if hidden { searchFocused = false; search = "" }
@@ -691,6 +710,7 @@ struct OutlineView: View {
             }
             // The whole bar out of the way; the grip left in its place brings it back.
             Button { finishTyping(); setTopBar(hidden: true) } label: { Label("Hide Top Bar", systemImage: "rectangle.topthird.inset.filled") }
+            Button { setBottomBar(hidden: !bottomBarHidden) } label: { Label(bottomBarHidden ? "Show Bottom Bar" : "Hide Bottom Bar", systemImage: "rectangle.bottomthird.inset.filled") }
                 .keyboardShortcut("t", modifiers: [.command, .option])
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
