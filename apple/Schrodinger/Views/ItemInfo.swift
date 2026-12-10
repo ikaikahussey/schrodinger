@@ -106,6 +106,35 @@ struct FieldIcon: View {
     }
 }
 
+/// A control in the item field with one thing on a tap and more behind it: touch and hold for the menu (on the Mac,
+/// right-click). The same bare glyph as `FieldIcon`, at the title line's size.
+struct FieldMenuIcon<Items: View>: View {
+    let systemImage: String
+    var on = true
+    let action: () -> Void
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        #if os(macOS)
+        FieldIcon(systemImage: systemImage, on: on, width: ItemField.compact, action: action)
+            .contextMenu { items() }
+        #else
+        Menu {
+            items()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.ink.opacity(on ? 0.9 : 0.5))
+                .frame(width: ItemField.compact, height: 22)
+                .contentShape(Rectangle().inset(by: -6))
+        } primaryAction: {
+            action()
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        #endif
+    }
+}
+
 /// A filled circle with one glyph, on the item field's bottom edge: the + button's look at the field's size.
 struct FieldCircle: View {
     let systemImage: String
