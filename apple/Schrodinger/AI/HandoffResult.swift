@@ -24,9 +24,12 @@ struct HandoffResult: Equatable, Sendable {
     var links: [String] = []
     /// What the model needs from the owner before it can finish.
     var questions: [String] = []
+    /// Items to move in the outline. Only offered to the model, and only kept, when the owner asked for items to be
+    /// moved (see `MoveBrief`).
+    var moves: [OutlineMove] = []
 
-    /// JSON Schema of the `submit_result` tool's input.
-    static var schema: [String: Any] {
+    /// JSON Schema of the `submit_result` tool's input. `moves`: the model may also hand in moves.
+    static func schema(moves: Bool = false) -> [String: Any] {
         func str(_ d: String) -> [String: Any] { ["type": "string", "description": d] }
         let child: [String: Any] = [
             "type": "object",
@@ -38,19 +41,17 @@ struct HandoffResult: Equatable, Sendable {
             ],
             "required": ["title", "assignee"],
         ]
-        return [
-            "type": "object",
-            "properties": [
-                "summary": str("One plain sentence saying what you did. Shown in a notification."),
-                "result_markdown": str("The complete deliverable, as markdown"),
-                "done": ["type": "boolean", "description": "True only when nothing is left to do on this item, by you or by the owner"],
-                "child_items": ["type": "array", "items": child, "description": "Follow-up steps to add under the item. Only steps that are needed."],
-                "notes_append": str("Optional short text to add to the item's notes: a fact worth keeping with the item"),
-                "links": ["type": "array", "items": ["type": "string"], "description": "Web addresses worth keeping on the item"],
-                "questions": ["type": "array", "items": ["type": "string"], "description": "What you need from the owner and could not find out yourself"],
-            ],
-            "required": ["summary", "result_markdown", "done"],
+        var properties: [String: Any] = [
+            "summary": str("One plain sentence saying what you did. Shown in a notification."),
+            "result_markdown": str("The complete deliverable, as markdown"),
+            "done": ["type": "boolean", "description": "True only when nothing is left to do on this item, by you or by the owner"],
+            "child_items": ["type": "array", "items": child, "description": "Follow-up steps to add under the item. Only steps that are needed."],
+            "notes_append": str("Optional short text to add to the item's notes: a fact worth keeping with the item"),
+            "links": ["type": "array", "items": ["type": "string"], "description": "Web addresses worth keeping on the item"],
+            "questions": ["type": "array", "items": ["type": "string"], "description": "What you need from the owner and could not find out yourself"],
         ]
+        if moves { properties["moves"] = MoveBrief.schema }
+        return ["type": "object", "properties": properties, "required": ["summary", "result_markdown", "done"]]
     }
 
     /// Reads a `submit_result` input. Unknown or malformed parts are dropped, never trusted.
@@ -69,6 +70,7 @@ struct HandoffResult: Equatable, Sendable {
             let who = Assignee(rawValue: clean(c["assignee"])) ?? .human
             return Child(title: title, assignee: who == .unassigned ? .human : who, due: day(clean(c["due"])), notes: clean(c["notes"]))
         }
+        r.moves = MoveBrief.parse(input["moves"] as? [[String: Any]] ?? [])
         return r
     }
 
@@ -97,8 +99,9 @@ extension Store {
     }
 
     /// Applies a hand-off's result to its item: the deliverable goes on the item, follow-up steps become its children,
-    /// notes and links are added, and its status moves on. Every change is made as the AI and recorded in the item's
-    /// activity, so History shows it and it can be undone. Nothing outside the app is touched.
+    /// notes and links are added, the moves it asks for are made, and its status moves on. Every change is made as the
+    /// AI and recorded in the item's activity, so History shows it and it can be undone. Nothing outside the app is
+    /// touched.
     @discardableResult
     func applyHandoff(_ r: HandoffResult, to n: Node) -> HandoffOutcome {
         var made = 0
@@ -127,6 +130,8 @@ extension Store {
         case .yourTurn: "AI part done, your turn"
         }
         if made > 0 { detail += " (\(made) follow-up \(made == 1 ? "item" : "items") added)" }
+        let moved = applyMoves(r.moves, actor: .ai)
+        if moved > 0 { detail += " (\(moved) \(moved == 1 ? "item" : "items") moved)" }
         let add = r.notesAppend
         update(n, actor: .ai, detail: detail) { x in
             x.artifact = artifact.isEmpty ? x.artifact : artifact

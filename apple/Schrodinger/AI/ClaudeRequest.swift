@@ -28,7 +28,8 @@ enum ClaudeRequest {
         return attachments + [["type": "text", "text": prompt] as [String: Any]]
     }
 
-    static func handoffBody(model: String, system: String, prompt: String, serverTools: Bool, attachments: [[String: Any]] = []) -> [String: Any] {
+    /// `moves`: the owner asked for items to be moved, so `submit_result` also takes moves.
+    static func handoffBody(model: String, system: String, prompt: String, serverTools: Bool, attachments: [[String: Any]] = [], moves: Bool = false) -> [String: Any] {
         var tools: [[String: Any]] = []
         if serverTools {
             tools.append(["type": "web_search_20250305", "name": "web_search", "max_uses": 6])
@@ -36,7 +37,7 @@ enum ClaudeRequest {
         }
         tools.append(["name": submitResult,
                       "description": "Hand in the finished work and the changes to make to the owner's outline. Call exactly once, as your last step.",
-                      "input_schema": HandoffResult.schema])
+                      "input_schema": HandoffResult.schema(moves: moves)])
         return ["model": model, "max_tokens": 8000, "system": system, "tools": tools,
                 "messages": [["role": "user", "content": content(prompt: prompt, attachments: attachments)]]]
     }
