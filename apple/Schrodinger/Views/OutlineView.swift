@@ -400,6 +400,9 @@ struct OutlineView: View {
         #endif
         // Another screen (Inbox, Calendar) asked to show an item: make it visible and scroll to it.
         .onChange(of: sel.revealID) { _, id in reveal(id, proxy) }
+        .sheet(isPresented: Binding(get: { sel.promptID != nil }, set: { if !$0 { sel.promptID = nil } })) {
+            if let id = sel.promptID { PromptSheet(nodeID: id) }
+        }
         .confirmationDialog(deleteAskTitle, isPresented: Binding(get: { sel.deleteAskID != nil }, set: { if !$0 { sel.deleteAskID = nil } }), titleVisibility: .visible) {
             Button("Delete All of These", role: .destructive) { confirmDelete(keepChildren: false) }
             Button("Delete Only This One") { confirmDelete(keepChildren: true) }
@@ -1355,6 +1358,8 @@ struct OutlineView: View {
         .contextMenu {
             Button { zoom(to: n.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
             Button { beginEdit(n.id) } label: { Label("Edit", systemImage: "pencil") }
+            Button { sel.promptID = n.id } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
+                .disabled(n.title.trimmingCharacters(in: .whitespaces).isEmpty || JobQueue.shared.isLive(n.id))
             if !n.isProject {
                 Button {
                     store.update(n) { $0.state = done ? .todo : .done }; store.save()
@@ -2576,12 +2581,10 @@ struct NodeRow: View {
             .padding(.horizontal, 3)
             .background { Capsule().fill(PanelPalette.field).padding(.vertical, -5) }
             .padding(.trailing, 8)
-            // Apply a prompt: its own glyph, one tap. (On a top-level item the AI glyph already does this.)
-            if !node.isProject {
-                FieldIcon(systemImage: PromptBrief.symbol, width: ItemField.compact) { openPrompt() }
-                    .disabled(empty || working)
-                    .help("Apply a prompt").accessibilityLabel("Apply a prompt")
-            }
+            // Apply a prompt: its own glyph, one tap, on every item (a top-level item too).
+            FieldIcon(systemImage: PromptBrief.symbol, width: ItemField.compact) { openPrompt() }
+                .disabled(empty || working)
+                .help("Apply a prompt").accessibilityLabel("Apply a prompt")
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
