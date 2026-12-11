@@ -31,6 +31,9 @@ final class Selection {
     var deleteAskID: UUID? = nil
     /// Item whose AI result is shown over the whole window (see ResultViewer).
     var resultID: UUID? = nil
+    /// Item a prompt is being applied to from outside its own row (a Console tile's menu): the outline shows the
+    /// prompt sheet for it.
+    var promptID: UUID? = nil
     /// Counts up each time the outline's OK is tapped: the open item's row then saves everything typed in it (its
     /// text and its notes, in that order) and closes. See `OutlineView.finishItem`.
     var saveRequest = 0
