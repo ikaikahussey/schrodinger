@@ -7,7 +7,8 @@ import SwiftData
 enum HandoffBrief {
     /// `attachments`: the item's photos and files, as they go to the model (see `AttachmentPayload`). The prompt
     /// already says what they are.
-    struct Text: Sendable { let system: String; let prompt: String; var attachments: [AttachmentPayload.Part] = [] }
+    /// `moves`: the owner's words ask for items to be moved, and the model was told how to (see `MoveBrief`).
+    struct Text: Sendable { let system: String; let prompt: String; var attachments: [AttachmentPayload.Part] = []; var moves = false }
 
     static func make(nodeID: UUID, container: ModelContainer) async -> Text? {
         // Calendar first: it is the only part that waits, and the item is read after it, as it is then.
@@ -15,13 +16,22 @@ enum HandoffBrief {
         let s = Store(container.mainContext)
         guard let task = s.node(nodeID), !task.isDeleted else { return nil }
         // A task that asks for a design gets the design rules after the system prompt (see DesignBrief).
-        let rules = DesignBrief.edited(system: system(project: s.project(of: task)), texts: [task.title, task.notes, task.acceptanceNote],
+        var rules = DesignBrief.edited(system: system(project: s.project(of: task)), texts: [task.title, task.notes, task.acceptanceNote],
                                         enabled: AppSettings.shared.designGuidance)
         let parts = AttachmentPayload.parts(s.payloadFiles(of: task.id))
         var text = prompt(task: task, store: s, events: events)
+        // A task that asks for items to be moved gets the rules for moving and the outline with ids (see MoveBrief).
+        let moving = MoveBrief.asked(movingTexts(task))
+        if moving {
+            rules += "\n\n" + MoveBrief.block(tool: true)
+            text += "\n\n" + MoveBrief.section(store: s, focus: task.id)
+        }
         if let note = AttachmentPayload.note(parts) { text += "\n\n" + note }
-        return Text(system: rules, prompt: text, attachments: parts)
+        return Text(system: rules, prompt: text, attachments: parts, moves: moving)
     }
+
+    /// The owner's own words on a task: where a request to move items would be.
+    static func movingTexts(_ task: Node) -> [String] { [task.title, task.notes, task.acceptanceNote] }
 
     static func system(project: Node) -> String {
         """
@@ -31,7 +41,7 @@ enum HandoffBrief {
         Success criteria: \(project.successCriteria.isEmpty ? "(none stated)" : project.successCriteria)
         Constraints: \(project.constraints.isEmpty ? "(none)" : project.constraints)
 
-        You can search the web and fetch pages for anything factual you are not sure of, write the deliverable, and change the outline through submit_result: add follow-up items under the task, add a note, add links, set dates.
+        You can search the web and fetch pages for anything factual you are not sure of, write the deliverable, and change the outline through submit_result: add follow-up items under the task, add a note, add links, set dates. Items are moved only when the task asks for it.
         You cannot send email, post, buy, book, call or contact anyone, and nothing you write leaves the app. When the task needs one of those, prepare everything (the exact wording, numbers, links) and add a follow-up item assigned to "human" for the last step.
 
         Finish by calling submit_result exactly once:

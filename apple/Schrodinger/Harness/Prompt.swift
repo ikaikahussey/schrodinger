@@ -8,7 +8,8 @@ import SwiftData
 /// - onto the item as its result, read, edited, shared and commented on like any result; or
 /// - spun off: cut into parts (`PromptParts`), each a new item under the item, with the part's text as its result.
 /// A result already on an item can be spun off later too, from the result viewer. The item's status and holder are
-/// not changed either way.
+/// not changed either way. A prompt that asks for items to be moved has them moved (see `MoveBrief`); when that is
+/// all it asks, nothing is put on the item.
 @MainActor
 enum PromptBrief {
     /// The glyph for applying a prompt.
@@ -40,12 +41,16 @@ enum PromptBrief {
         let ask = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let item = s.node(nodeID), !item.isDeleted, !ask.isEmpty else { return nil }
         // A prompt that asks for a design gets the design rules after the system prompt (the owner's words stay as typed).
-        let rules = DesignBrief.edited(system: system(project: s.project(of: item), spinOff: spinOff, web: web),
+        var rules = DesignBrief.edited(system: system(project: s.project(of: item), spinOff: spinOff, web: web),
                                         texts: [ask], spinOff: spinOff, enabled: AppSettings.shared.designGuidance)
+        // A prompt that asks for items to be moved gets the rules for moving and the outline with ids (see MoveBrief).
+        let moving = MoveBrief.asked([ask])
+        if moving { rules += "\n\n" + MoveBrief.block(tool: false) }
+        let outline = moving ? MoveBrief.section(store: s, focus: item.id, budget: min(16_000, max(1_500, budget / 3))) : nil
         let parts = AttachmentPayload.parts(s.payloadFiles(of: item.id))
         return HandoffBrief.Text(system: rules,
-                                 prompt: self.prompt(item: item, ask: ask, store: s, budget: budget, attached: web ? AttachmentPayload.note(parts) : nil),
-                                 attachments: parts)
+                                 prompt: self.prompt(item: item, ask: ask, store: s, budget: budget, attached: web ? AttachmentPayload.note(parts) : nil, outline: outline),
+                                 attachments: parts, moves: moving)
     }
 
     static func system(project: Node, spinOff: Bool, web: Bool) -> String {
@@ -67,7 +72,8 @@ enum PromptBrief {
     }
 
     /// `attached`: what is said about the item's photos and files (see `AttachmentPayload.note`).
-    static func prompt(item: Node, ask: String, store s: Store, budget: Int = 120_000, now: Date = Date(), attached: String? = nil) -> String {
+    /// `outline`: the whole outline with ids, when the prompt asks for items to be moved (see `MoveBrief.section`).
+    static func prompt(item: Node, ask: String, store s: Store, budget: Int = 120_000, now: Date = Date(), attached: String? = nil, outline: String? = nil) -> String {
         var lines = ["Today is \(now.dayString)."]
         lines.append("The item: \"\(item.title)\"")
         var path: [String] = []
@@ -89,6 +95,7 @@ enum PromptBrief {
         }
         if !item.acceptanceNote.isEmpty { lines.append("The owner's comments on the earlier result (address these):\n\(item.acceptanceNote)") }
         if let attached, !attached.isEmpty { lines.append(attached) }
+        if let outline, !outline.isEmpty { lines.append(outline) }
         lines.append("The owner's prompt (do this):\n\(ask)")
         return lines.joined(separator: "\n\n")
     }

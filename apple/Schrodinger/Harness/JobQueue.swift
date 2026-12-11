@@ -226,7 +226,7 @@ final class JobQueue {
         case .handoff:
             guard let nodeID = job.nodeID, let brief = await HandoffBrief.make(nodeID: nodeID, container: container) else { fail(id, "The item no longer exists."); return }
             post(id, body: ClaudeRequest.handoffBody(model: model, system: brief.system, prompt: brief.prompt, serverTools: true,
-                                                     attachments: AttachmentPayload.blocks(brief.attachments)))
+                                                     attachments: AttachmentPayload.blocks(brief.attachments), moves: brief.moves))
         case .suggest:
             guard let brief = await SuggestBrief.make(container: container) else { finish(id, .done, summary: "Nothing in the outline yet."); return }
             post(id, body: ClaudeRequest.suggestBody(model: model, system: brief.system, prompt: brief.prompt))
@@ -334,7 +334,10 @@ final class JobQueue {
         guard let job = job(id), job.live, let nodeID = job.nodeID else { return }
         let s = Store(container.mainContext)
         guard let n = s.node(nodeID), !n.isDeleted else { finish(id, .done, summary: "The item was deleted before the work came back."); return }
-        let outcome = s.applyHandoff(result, to: n)
+        // Items are moved only when the owner's words on the item ask for it.
+        var handed = result
+        if !MoveBrief.asked(HandoffBrief.movingTexts(n)) { handed.moves = [] }
+        let outcome = s.applyHandoff(handed, to: n)
         s.save()
         unseen.insert(nodeID)
         let line = result.summary.isEmpty ? (outcome == .done ? "Done." : "Result ready.") : result.summary
@@ -371,10 +374,17 @@ final class JobQueue {
         guard let job = job(id), job.live, let nodeID = job.nodeID else { return }
         let s = Store(container.mainContext)
         guard let n = s.node(nodeID), !n.isDeleted else { finish(id, .done, summary: "The item was deleted before the result came back."); return }
-        let body = PromptParts.unfenced(text)
-        guard !body.isEmpty else { fail(id, "The model returned nothing."); return }
+        // Items are moved only when the owner's prompt asks for it: the moves block is read, and taken out of the
+        // result, for such a prompt alone.
+        let read: (text: String, moves: [OutlineMove]) = MoveBrief.asked([job.prompt ?? ""]) ? MoveBrief.extract(text) : (text: text, moves: [])
+        let body = PromptParts.unfenced(read.text)
+        guard !body.isEmpty || !read.moves.isEmpty else { fail(id, "The model returned nothing."); return }
+        let moved = s.applyMoves(read.moves, actor: .ai)
         var line: String
-        if job.spinOff ?? false {
+        if body.isEmpty {
+            // Moving was all that was asked: nothing goes on the item.
+            line = ""
+        } else if job.spinOff ?? false {
             let made = s.spinOff(body, under: n, actor: .ai)
             // Every part was already an item under it: the text is kept on the item, so the work is not lost.
             if made.isEmpty {
@@ -391,6 +401,10 @@ final class JobQueue {
             unseen.insert(nodeID)
             let words = body.split(whereSeparator: { $0.isWhitespace }).count
             line = "Prompt applied: \(words) \(words == 1 ? "word" : "words")."
+        }
+        if !read.moves.isEmpty {
+            let note = moved == 0 ? "Nothing was moved." : moved == 1 ? "1 item moved." : "\(moved) items moved."
+            line = line.isEmpty ? note : line + " " + note
         }
         if cut { line += " It was cut off at the model's length limit." }
         s.save()
