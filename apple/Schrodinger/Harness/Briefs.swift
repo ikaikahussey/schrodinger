@@ -22,9 +22,14 @@ enum HandoffBrief {
         var text = prompt(task: task, store: s, events: events)
         // A task that asks for items to be moved gets the rules for moving and the outline with ids (see MoveBrief).
         let moving = MoveBrief.asked(movingTexts(task))
-        if moving {
-            rules += "\n\n" + MoveBrief.block(tool: true)
+        if moving { rules += "\n\n" + MoveBrief.block(tool: true) }
+        // Every task can have files put on it and items flagged for deletion (see FileBrief, FlagBrief). Items are
+        // named by id: the task and what is under it, or the whole outline when the task asks for moves or a clean-up.
+        rules += "\n\n" + FlagBrief.block(tool: true)
+        if moving || FlagBrief.asked(movingTexts(task)) {
             text += "\n\n" + MoveBrief.section(store: s, focus: task.id)
+        } else {
+            text += "\n\n" + MoveBrief.subtree(store: s, root: task)
         }
         if let note = AttachmentPayload.note(parts) { text += "\n\n" + note }
         return Text(system: rules, prompt: text, attachments: parts, moves: moving)
@@ -41,7 +46,7 @@ enum HandoffBrief {
         Success criteria: \(project.successCriteria.isEmpty ? "(none stated)" : project.successCriteria)
         Constraints: \(project.constraints.isEmpty ? "(none)" : project.constraints)
 
-        You can search the web and fetch pages for anything factual you are not sure of, write the deliverable, and change the outline through submit_result: add follow-up items under the task, add a note, add links, set dates. Items are moved only when the task asks for it.
+        You can search the web and fetch pages for anything factual you are not sure of, write the deliverable, and change the outline through submit_result: add follow-up items under the task, add a note, add links, set dates, put text files on the task, flag items for deletion (the owner decides; you never delete). Items are moved only when the task asks for it.
         You cannot send email, post, buy, book, call or contact anyone, and nothing you write leaves the app. When the task needs one of those, prepare everything (the exact wording, numbers, links) and add a follow-up item assigned to "human" for the last step.
 
         Finish by calling submit_result exactly once:

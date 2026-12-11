@@ -150,7 +150,9 @@ extension Node {
 }
 
 /// `retitle`, `note` and `feedback` are made on request for one item (see ItemAdvisor) and shown in its field.
-enum ProposalType: String, Codable { case new_task, decompose, reassign, stale, blocked_chain, no_path, retitle, note, feedback }
+/// `delete`: the AI flagged the item for deletion; the owner deletes it or keeps it (see FlagBrief, FlagBox). It is
+/// not listed with the others (the item's field, the Inbox): it has its own box at the bottom of the outline.
+enum ProposalType: String, Codable { case new_task, decompose, reassign, stale, blocked_chain, no_path, retitle, note, feedback, delete }
 enum ProposalStatus: String, Codable { case open, accepted, dismissed }
 
 @Model

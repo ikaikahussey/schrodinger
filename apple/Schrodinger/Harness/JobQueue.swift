@@ -376,13 +376,18 @@ final class JobQueue {
         guard let n = s.node(nodeID), !n.isDeleted else { finish(id, .done, summary: "The item was deleted before the result came back."); return }
         // Items are moved only when the owner's prompt asks for it: the moves block is read, and taken out of the
         // result, for such a prompt alone.
-        let read: (text: String, moves: [OutlineMove]) = MoveBrief.asked([job.prompt ?? ""]) ? MoveBrief.extract(text) : (text: text, moves: [])
+        // Files and flags can come with any prompt's reply; they are taken out of the result too.
+        let filed = FileBrief.extract(text)
+        let flagged = FlagBrief.extract(filed.text)
+        let read: (text: String, moves: [OutlineMove]) = MoveBrief.asked([job.prompt ?? ""]) ? MoveBrief.extract(flagged.text) : (text: flagged.text, moves: [])
         let body = PromptParts.unfenced(read.text)
-        guard !body.isEmpty || !read.moves.isEmpty else { fail(id, "The model returned nothing."); return }
+        guard !body.isEmpty || !read.moves.isEmpty || !filed.files.isEmpty || !flagged.flags.isEmpty else { fail(id, "The model returned nothing."); return }
         let moved = s.applyMoves(read.moves, actor: .ai)
+        let files = s.addAIFiles(filed.files, to: n)
+        let flags = s.applyFlags(flagged.flags)
         var line: String
         if body.isEmpty {
-            // Moving was all that was asked: nothing goes on the item.
+            // Moves, files or flags were the whole reply: no text goes on the item.
             line = ""
         } else if job.spinOff ?? false {
             let made = s.spinOff(body, under: n, actor: .ai)
@@ -406,6 +411,15 @@ final class JobQueue {
             let note = moved == 0 ? "Nothing was moved." : moved == 1 ? "1 item moved." : "\(moved) items moved."
             line = line.isEmpty ? note : line + " " + note
         }
+        if files > 0 {
+            let note = files == 1 ? "1 file added." : "\(files) files added."
+            line = line.isEmpty ? note : line + " " + note
+        }
+        if flags > 0 {
+            let note = flags == 1 ? "1 item flagged for deletion." : "\(flags) items flagged for deletion."
+            line = line.isEmpty ? note : line + " " + note
+        }
+        if line.isEmpty { line = "Nothing new came back." }
         if cut { line += " It was cut off at the model's length limit." }
         s.save()
         finish(id, .done, summary: line)

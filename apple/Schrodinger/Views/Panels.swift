@@ -86,7 +86,8 @@ struct InboxView: View {
     var body: some View {
         let s = Store(ctx)
         // Recommended tasks are answered in the outline itself, where they would go; the Inbox holds the notices.
-        let open = self.open.filter { $0.type != .new_task }
+        // Items flagged for deletion have their own box at the bottom of the outline.
+        let open = self.open.filter { $0.type != .new_task && $0.type != .delete }
         List {
             if open.isEmpty { Text("Nothing pending. Suggestions you ask for on an item appear here.").foregroundStyle(.secondary) }
             ForEach(open) { p in

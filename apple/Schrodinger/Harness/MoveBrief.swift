@@ -120,7 +120,27 @@ enum MoveBrief {
 
     /// The map with its heading, as a section of what the model is told.
     static func section(store s: Store, focus: UUID? = nil, budget: Int = 16_000) -> String {
-        "The whole outline, for moving items. Each line: [id] title. Indentation shows what is under what.\n" + map(store: s, focus: focus, budget: budget)
+        "The whole outline, with an id on each item. Each line: [id] title. Indentation shows what is under what.\n" + map(store: s, focus: focus, budget: budget)
+    }
+
+    /// One item and everything under it, as the map shows them, with a heading: what the model is given to name
+    /// items by when it is not shown the whole outline.
+    static func subtree(store s: Store, root: Node, budget: Int = 6_000) -> String {
+        var out: [String] = []
+        var used = 0
+        var cut = false
+        func walk(_ n: Node, _ depth: Int) {
+            if cut { return }
+            var line = String(repeating: "  ", count: depth) + "[\(WeaveLinks.ref(n.id))] " + (n.title.isEmpty ? "(untitled)" : String(n.title.prefix(120)))
+            if n.id == root.id { line += "   <- this item" }
+            if used + line.count > budget && !out.isEmpty { cut = true; return }
+            used += line.count + 1
+            out.append(line)
+            for c in s.children(of: n.id) { walk(c, depth + 1) }
+        }
+        walk(root, 0)
+        if cut { out.append("(The rest was left out for length.)") }
+        return "The item and what is under it, with an id on each. Each line: [id] title.\n" + out.joined(separator: "\n")
     }
 
     // MARK: Reading what the model handed in

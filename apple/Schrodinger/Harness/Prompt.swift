@@ -46,7 +46,11 @@ enum PromptBrief {
         // A prompt that asks for items to be moved gets the rules for moving and the outline with ids (see MoveBrief).
         let moving = MoveBrief.asked([ask])
         if moving { rules += "\n\n" + MoveBrief.block(tool: false) }
-        let outline = moving ? MoveBrief.section(store: s, focus: item.id, budget: min(16_000, max(1_500, budget / 3))) : nil
+        // Any prompt can have files put on the item and items flagged for deletion (see FileBrief, FlagBrief). A
+        // model that reads little (on device) is not told: the rules would crowd out the material.
+        if budget >= 20_000 { rules += "\n\n" + FlagBrief.block(tool: false) }
+        let whole = moving || FlagBrief.asked([ask])
+        let outline = whole ? MoveBrief.section(store: s, focus: item.id, budget: min(16_000, max(1_500, budget / 3))) : nil
         let parts = AttachmentPayload.parts(s.payloadFiles(of: item.id))
         return HandoffBrief.Text(system: rules,
                                  prompt: self.prompt(item: item, ask: ask, store: s, budget: budget, attached: web ? AttachmentPayload.note(parts) : nil, outline: outline),
@@ -76,6 +80,7 @@ enum PromptBrief {
     static func prompt(item: Node, ask: String, store s: Store, budget: Int = 120_000, now: Date = Date(), attached: String? = nil, outline: String? = nil) -> String {
         var lines = ["Today is \(now.dayString)."]
         lines.append("The item: \"\(item.title)\"")
+        lines.append("The item's id: \(WeaveLinks.ref(item.id))")
         var path: [String] = []
         var cur = item
         while let pid = cur.parentID, let up = s.node(pid), path.count < 12 { path.insert(up.title, at: 0); cur = up }
