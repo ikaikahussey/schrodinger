@@ -2537,7 +2537,7 @@ struct NodeRow: View {
 
     /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
     /// who holds the item; the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a
-    /// prompt, weave); the calendar; + (tap: new item below; hold: new child, attach, link to an item); and "more"
+    /// prompt, weave); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
     /// to Redo and Approve, and its prompt and weave are in "more". Closing the item is the corner checkmark (or Esc).
     @ViewBuilder private var controlRow: some View {
@@ -2585,20 +2585,18 @@ struct NodeRow: View {
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
-            // +: a new item below. Behind it: a new child, attachments, a link to another item. An item with no text
-            // is removed when the keyboard leaves it, so it can't take a child, a sibling or an item link yet.
-            FieldMenuIcon(systemImage: "plus", on: !empty) {
-                guard !empty else { return }
-                commit(); onKey(.enter)
-            } items: {
+            // +: a menu, opened by a tap. A new item below, a new child, attachments, a link to another item. An item
+            // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
+            // link yet; it can take attachments.
+            FieldMenu(systemImage: "plus") {
                 Button { commit(); onKey(.enter) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
                 Button { commit(); onKey(.child) } label: { Label("New Child Item", systemImage: "arrow.turn.down.right") }.disabled(empty)
                 Divider()
                 AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
                 Button { commit(); showLinkPicker = true } label: { Label("Link to Item\u{2026}", systemImage: ItemLink.symbol) }.disabled(empty)
             }
-                .help("New item below" + Self.moreHint("new child, attach, link"))
-                .accessibilityLabel("New item below").accessibilityHint("Touch and hold for new child, attach and link")
+                .help("Add: new item, new child, attach, link")
+                .accessibilityLabel("Add").accessibilityHint("Opens a menu: new item, new child, attach, link")
             // The rest, used less often. Delete is here; an item with children asks whether they go too.
             Menu {
                 // What the AI last brought back, in a line.
