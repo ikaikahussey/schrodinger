@@ -224,7 +224,7 @@ struct SuggestionRow: View {
         case .retitle: return (pl["title"] as? String).map { "\u{201C}" + $0 + "\u{201D}" }
         case .note: return pl["text"] as? String
         case .reassign: return (pl["assignee"] as? String).flatMap(Assignee.init(rawValue:)).map { "\u{2192} " + $0.label }
-        case .stale, .blocked_chain, .no_path, .feedback: return nil
+        case .stale, .blocked_chain, .no_path, .feedback, .delete: return nil
         }
     }
 }

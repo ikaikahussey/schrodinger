@@ -74,6 +74,8 @@ struct OutlineView: View {
         #endif
     }
     @AppStorage("reviewPushed") private var reviewPushed = false
+    /// The box of items the AI flagged for deletion has been pushed off the bottom of the screen.
+    @AppStorage("flagPushed") private var flagPushed = false
     /// The top bar (logo, search, path, menu) is hidden: the outline has the whole screen, and a grip at the top
     /// brings the bar back. Remembered between launches.
     @AppStorage("topBarHidden") private var topBarHidden = false
@@ -173,7 +175,7 @@ struct OutlineView: View {
         let files = Dictionary(grouping: attachments.filter { $0.kind != .item }, by: \.nodeID)
         let links = linkMap
         // The AI's open suggestions, by the item they are about (shown in that item's field).
-        let advice = Dictionary(grouping: openProposals.filter { $0.nodeID != nil }.sorted { $0.createdAt < $1.createdAt }, by: { $0.nodeID! })
+        let advice = Dictionary(grouping: openProposals.filter { $0.nodeID != nil && $0.type != .delete }.sorted { $0.createdAt < $1.createdAt }, by: { $0.nodeID! })
         // Tasks the AI recommends, by the item they would go under (shown there as dimmed rows). Not while filtering
         // or searching: those views show what is in the outline.
         let ghosts: [UUID: [Proposal]] = filtering || searching || historyOn ? [:] : Dictionary(grouping: openProposals.filter { $0.type == .new_task }.sorted { $0.createdAt < $1.createdAt }, by: { store.suggestionParent(of: $0) })
@@ -262,6 +264,7 @@ struct OutlineView: View {
         // item's own Done (the check in its field) has scrolled away or been crowded out of its row.
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
             let reviewing = toReview
+            let flagged = FlaggedItem.items(from: openProposals, store: store)
             let barShown = !bottomBarHidden
             VStack(alignment: .trailing, spacing: 0) {
             // The new quick note, floating over the outline (and above the keyboard) while it is being written.
@@ -273,6 +276,11 @@ struct OutlineView: View {
             // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
             if barShown && !keyboardUp && agendaPushed && !calendared.isEmpty {
                 AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            // The same for the box of items the AI flagged for deletion.
+            if barShown && !keyboardUp && flagPushed && !flagged.isEmpty {
+                FlagTab(count: flagged.count) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // The same for the box of AI results to review.
@@ -298,6 +306,12 @@ struct OutlineView: View {
             .modifier(BottomBarPull(enabled: barShown && !keyboardUp) { setBottomBar(hidden: true) })
             // Calendared items, soonest first, in a box that can be pushed off the bottom of the screen. Not while
             // typing (the keyboard needs the room).
+            // Items the AI flagged for deletion, above the other boxes: the owner deletes each or keeps it.
+            if barShown && !keyboardUp && !flagPushed && !flagged.isEmpty {
+                FlagBox(items: flagged, onOpen: { sel.open($0) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
+                        onPush: { withAnimation(.snappy(duration: 0.22)) { flagPushed = true } })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             // AI results waiting on the owner, above the calendar box. Tap one to open its item, where the result is.
             if barShown && !keyboardUp && !reviewPushed && !reviewing.isEmpty {
                 ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen,
@@ -320,6 +334,8 @@ struct OutlineView: View {
             .animation(.snappy(duration: 0.22), value: calendared.count)
             .animation(.snappy(duration: 0.22), value: reviewing.count)
             .animation(.snappy(duration: 0.22), value: reviewPushed)
+            .animation(.snappy(duration: 0.22), value: flagged.count)
+            .animation(.snappy(duration: 0.22), value: flagPushed)
             .animation(.snappy(duration: 0.22), value: floatingNote?.id)
             .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
         }
@@ -453,6 +469,28 @@ struct OutlineView: View {
         if focused == id { focused = nil }
         if editRequest == id { editRequest = nil }
         store.delete(n, keepChildren: keepChildren); store.save()
+    }
+
+    /// The owner deletes items the AI flagged (see FlagBox), one or several at once: each item and what is under it
+    /// go, and their flags close.
+    private func deleteFlagged(_ flagIDs: [UUID]) {
+        let flags = openProposals.filter { flagIDs.contains($0.id) }
+        for p in flags {
+            // Closed already: its item went with one deleted just before it.
+            guard p.status == .open, let id = p.nodeID, store.node(id) != nil else { continue }
+            let gone = Set([id] + store.descendants(of: id).map(\.id))
+            if let x = sel.nodeID, gone.contains(x) { sel.nodeID = nil }
+            if let x = sel.infoID, gone.contains(x) { sel.infoID = nil }
+            if let x = focused, gone.contains(x) { focused = nil }
+            if let x = editRequest, gone.contains(x) { editRequest = nil }
+            store.deleteFlagged(p)
+        }
+        store.save()
+    }
+    /// The owner keeps flagged items: the flags close and the items stay as they are.
+    private func keepFlagged(_ flagIDs: [UUID]) {
+        for p in openProposals where flagIDs.contains(p.id) { store.keepFlagged(p) }
+        store.save()
     }
 
     /// Name for an export: the zoomed item's title, or the app's name for everything.
@@ -704,7 +742,7 @@ struct OutlineView: View {
             }
             .disabled(JobQueue.shared.suggesting)
             Button { finishTyping(); sel.panel = .inbox } label: {
-                let notices = openProposals.filter { $0.type != .new_task }.count
+                let notices = openProposals.filter { $0.type != .new_task && $0.type != .delete }.count
                 Label(notices == 0 ? "Inbox" : "Inbox (\(notices))", systemImage: "tray")
             }
             // What was added and deleted lately, shown on the outline itself; deleted items can be brought back.

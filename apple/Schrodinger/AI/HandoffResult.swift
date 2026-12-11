@@ -27,6 +27,10 @@ struct HandoffResult: Equatable, Sendable {
     /// Items to move in the outline. Only offered to the model, and only kept, when the owner asked for items to be
     /// moved (see `MoveBrief`).
     var moves: [OutlineMove] = []
+    /// Text files to put on the item (see `FileBrief`).
+    var files: [AIFile] = []
+    /// Items the AI flags for deletion; the owner decides (see `FlagBrief`).
+    var flags: [DeleteFlag] = []
 
     /// JSON Schema of the `submit_result` tool's input. `moves`: the model may also hand in moves.
     static func schema(moves: Bool = false) -> [String: Any] {
@@ -49,6 +53,8 @@ struct HandoffResult: Equatable, Sendable {
             "notes_append": str("Optional short text to add to the item's notes: a fact worth keeping with the item"),
             "links": ["type": "array", "items": ["type": "string"], "description": "Web addresses worth keeping on the item"],
             "questions": ["type": "array", "items": ["type": "string"], "description": "What you need from the owner and could not find out yourself"],
+            "files": FileBrief.schema,
+            "delete_flags": FlagBrief.schema,
         ]
         if moves { properties["moves"] = MoveBrief.schema }
         return ["type": "object", "properties": properties, "required": ["summary", "result_markdown", "done"]]
@@ -71,6 +77,8 @@ struct HandoffResult: Equatable, Sendable {
             return Child(title: title, assignee: who == .unassigned ? .human : who, due: day(clean(c["due"])), notes: clean(c["notes"]))
         }
         r.moves = MoveBrief.parse(input["moves"] as? [[String: Any]] ?? [])
+        r.files = FileBrief.parse(input["files"] as? [[String: Any]] ?? [])
+        r.flags = FlagBrief.parse(input["delete_flags"] as? [[String: Any]] ?? [])
         return r
     }
 
@@ -99,7 +107,7 @@ extension Store {
     }
 
     /// Applies a hand-off's result to its item: the deliverable goes on the item, follow-up steps become its children,
-    /// notes and links are added, the moves it asks for are made, and its status moves on. Every change is made as the
+    /// notes, links and files are added, the moves it asks for are made, its flags are filed, and its status moves on. Every change is made as the
     /// AI and recorded in the item's activity, so History shows it and it can be undone. Nothing outside the app is
     /// touched.
     @discardableResult
@@ -132,6 +140,10 @@ extension Store {
         if made > 0 { detail += " (\(made) follow-up \(made == 1 ? "item" : "items") added)" }
         let moved = applyMoves(r.moves, actor: .ai)
         if moved > 0 { detail += " (\(moved) \(moved == 1 ? "item" : "items") moved)" }
+        let filed = addAIFiles(r.files, to: n)
+        if filed > 0 { detail += " (\(filed) \(filed == 1 ? "file" : "files") added)" }
+        let flagged = applyFlags(r.flags)
+        if flagged > 0 { detail += " (\(flagged) \(flagged == 1 ? "item" : "items") flagged for deletion)" }
         let add = r.notesAppend
         update(n, actor: .ai, detail: detail) { x in
             x.artifact = artifact.isEmpty ? x.artifact : artifact

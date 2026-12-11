@@ -465,6 +465,9 @@ struct Store {
                     if n.isProject { n.goal = n.goal.isEmpty ? t : n.goal + "\n" + t } else { n.notes = n.notes.isEmpty ? t : n.notes + "\n" + t }
                 }
             }
+        case .delete:
+            // The owner's answer to a flag from the AI: the item goes, with what is under it (see `deleteFlagged`).
+            if let id = p.nodeID, let n = node(id), !n.isDeleted { delete(n, actor: .human) }
         case .stale, .blocked_chain, .no_path, .feedback: break
         }
         p.status = .accepted

@@ -85,7 +85,7 @@ enum ItemAdvisor {
             return (type, summary, ["assignee": who.rawValue])
         case .feedback:
             return (type, summary, [:])
-        case .new_task, .stale, .blocked_chain, .no_path:
+        case .new_task, .stale, .blocked_chain, .no_path, .delete:
             return nil
         }
     }

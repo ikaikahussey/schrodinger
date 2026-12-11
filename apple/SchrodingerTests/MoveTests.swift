@@ -109,7 +109,7 @@ final class MoveTests: XCTestCase {
         XCTAssertTrue(map.contains("  [\(WeaveLinks.ref(item.id))] Pack   <- this item"))
         XCTAssertTrue(map.contains("Sunscreen"))
         let text = PromptBrief.prompt(item: item, ask: "Move this to the top", store: s, outline: MoveBrief.section(store: s, focus: item.id))
-        XCTAssertTrue(text.contains("The whole outline, for moving items."))
+        XCTAssertTrue(text.contains("The whole outline, with an id on each item."))
         XCTAssertTrue(text.contains("Move this to the top"))
         XCTAssertTrue(MoveBrief.block(tool: false).contains("labelled moves"))
         XCTAssertTrue(MoveBrief.block(tool: true).contains("submit_result"))
