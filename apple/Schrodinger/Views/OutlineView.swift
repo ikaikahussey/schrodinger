@@ -2535,7 +2535,7 @@ struct NodeRow: View {
         }
     }
 
-    /// The item field's controls, as bare glyphs on their own line under the title. Five, always in the same places:
+    /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
     /// who holds the item; the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a
     /// prompt, weave); the calendar; + (tap: new item below; hold: new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
@@ -2576,6 +2576,12 @@ struct NodeRow: View {
             .padding(.horizontal, 3)
             .background { Capsule().fill(PanelPalette.field).padding(.vertical, -5) }
             .padding(.trailing, 8)
+            // Apply a prompt: its own glyph, one tap. (On a top-level item the AI glyph already does this.)
+            if !node.isProject {
+                FieldIcon(systemImage: PromptBrief.symbol, width: ItemField.compact) { openPrompt() }
+                    .disabled(empty || working)
+                    .help("Apply a prompt").accessibilityLabel("Apply a prompt")
+            }
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
