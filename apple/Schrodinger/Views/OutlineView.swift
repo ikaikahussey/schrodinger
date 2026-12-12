@@ -2294,6 +2294,9 @@ struct NodeRow: View {
             } else {
             // Open: the title at the field's full width, with the item's controls on their own line below it.
             VStack(alignment: .leading, spacing: 6) {
+            // The title, and in the field's upper right corner the button that focuses on this item (zooms in to it;
+            // on the item already zoomed into, it zooms back out). The same as holding the item's oval.
+            HStack(alignment: .top, spacing: 4) {
             TextField("", text: $title, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(titleFont)
@@ -2328,6 +2331,11 @@ struct NodeRow: View {
                 .onKeyPress(.downArrow, phases: .down) { p in if p.modifiers.contains(.option) { commit(); onKey(.altDown); return .handled }; return .ignored }
                 .onKeyPress(.return, phases: .down) { p in if p.modifiers.contains(.shift) { commit(); openNote(); return .handled }; return .ignored }
                 #endif
+            FieldIcon(systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", width: ItemField.compact) { commit(); onZoom() }
+                .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                .help(zoomed ? "Zoom back out" : "Focus on this item")
+                .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
+            }
                 controlRow
             }
             }
