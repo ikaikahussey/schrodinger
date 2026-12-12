@@ -71,6 +71,23 @@ final class FilesAndFlagsTests: XCTestCase {
         XCTAssertEqual(s.addAIFiles(files, to: a), 0)
     }
 
+    /// The result listed with an item's attachments can be deleted, and the deletion undone.
+    func testAnItemsResultCanBeDeleted() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "P")
+        let a = s.create(title: "A", parentID: p.id)
+        s.update(a) { $0.artifact = "# A\n\nText." }
+        s.save()
+        XCTAssertNotNil(AttachmentInfo.resultRow(title: a.title, artifact: a.artifact))
+        s.removeResult(of: a); s.save()
+        XCTAssertNil(a.artifact)
+        XCTAssertNil(AttachmentInfo.resultRow(title: a.title, artifact: a.artifact))
+        XCTAssertEqual(s.children(of: p.id).map(\.title), ["A"], "the item stays")
+        let entry = try XCTUnwrap(s.activity(for: a.id).first { $0.detail == "result deleted" })
+        try s.applyUndo(entry)
+        XCTAssertEqual(a.artifact, "# A\n\nText.")
+    }
+
     /// A flag deletes nothing. The owner keeps the item or deletes it, with what is under it.
     func testFlaggedItemsAreKeptOrDeletedByTheOwner() throws {
         let c = try makeContainer(); let s = Store(c.mainContext)
