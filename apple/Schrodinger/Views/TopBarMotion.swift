@@ -106,8 +106,8 @@ struct TopBarGrip: View {
     }
 }
 
-/// On the row along the bottom of the screen (the calendar and review tabs, the corner buttons): it follows a finger
-/// dragging it down, and a clear downward swipe puts it away. The top bar's movement, turned over.
+/// On the bottom bar's row (the calendar and review tabs, the corner buttons, the space between them): it follows a
+/// finger dragging it down, and a clear downward swipe puts the bar away. The top bar's movement, turned over.
 struct BottomBarPull: ViewModifier {
     var enabled = true
     let onDismiss: () -> Void
@@ -132,10 +132,11 @@ struct BottomBarPull: ViewModifier {
     }
 }
 
-/// The two-ridge grip of the bottom row, always there: on top of the row while it shows, and in its place, as a slim
-/// strip at the bottom edge, once it is put away. Tap it to put the row away or bring it back (or press
-/// Option-Command-B); it can also be pulled down to put the row away and up to bring it back. The ridges stretch
-/// under the finger as they are pulled.
+/// The two-ridge grip of the bottom bar, always there and always its top edge: a strip the whole width of the screen,
+/// over the bar's row while the bar shows, and in the bar's place, at the bottom edge, once it is put away. Tap it to
+/// put the bar away or bring it back (or press Option-Command-B); it can also be pulled down to put the bar away and
+/// up to bring it back. The ridges stretch under the finger as they are pulled. The strip is solid and takes every
+/// touch on it, so a finger reaching for it never lands on the outline behind (where a held drag moves an item).
 struct BottomBarGrip: View {
     /// The row is put away.
     var hidden = true
@@ -143,18 +144,20 @@ struct BottomBarGrip: View {
     @GestureState(resetTransaction: TopBarMotion.release) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// How tall the strip is: slim once the bar is put away, a comfortable target while it shows.
+    nonisolated static func height(hidden: Bool) -> CGFloat { hidden ? 18 : 28 }
+
     var body: some View {
         let s = reduceMotion ? 0 : TopBarMotion.stretch(pull: pull)
         Button(action: onToggle) {
             RidgedGrip()
                 .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: hidden ? .bottom : .top)
                 .offset(y: hidden ? -s * 5 : s * 5)
-                // Put away: the whole width of the bottom edge. Showing: a small pill over the outline, so the
-                // rows beside it can still be tapped.
-                .frame(maxWidth: hidden ? .infinity : 120).frame(height: hidden ? 18 : 22)
-                .background {
-                    if hidden { Color.canvas } else { Capsule().fill(Color.canvas.opacity(0.92)).padding(.horizontal, 26).padding(.vertical, 2) }
-                }
+                // The whole width, put away or showing: slim at the bottom edge, taller (an easy target) as the
+                // top of the bar, with a hairline where the bar begins.
+                .frame(maxWidth: .infinity).frame(height: BottomBarGrip.height(hidden: hidden))
+                .background(Color.canvas)
+                .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(hidden ? 0 : 0.12)).frame(height: 1) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
