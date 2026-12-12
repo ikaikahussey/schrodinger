@@ -761,6 +761,13 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.isBottomBarDismissSwipe(dx: 0, dy: -40), "upward")
     }
 
+    /// The bottom bar's two ridges are always there: slim once the bar is put away, a taller target on top of it.
+    func testBottomBarGripIsAnEasyTargetWhileTheBarShows() {
+        XCTAssertGreaterThan(BottomBarGrip.height(hidden: true), 0)
+        XCTAssertGreaterThanOrEqual(BottomBarGrip.height(hidden: false), 28)
+        XCTAssertGreaterThan(BottomBarGrip.height(hidden: false), BottomBarGrip.height(hidden: true))
+    }
+
     /// An item is removed when the keyboard leaves it only if nothing was typed in it: notes typed but not yet
     /// saved keep it.
     func testAnItemWithOnlyUnsavedNotesIsNotEmpty() {

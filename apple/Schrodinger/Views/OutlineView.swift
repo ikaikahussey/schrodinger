@@ -185,26 +185,7 @@ struct OutlineView: View {
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
-                        // Console theme: the current level as a grid of tiles (ConsoleGrid.swift).
-                        consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
-                    } else if let z = zoomed {
-                        // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
-                        // everything under it is one level in from there. The header's path shows where it really sits.
-                        nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active)
-                    } else {
-                        ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
-                        // Deleted top-level items, after the current ones.
-                        if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
-                    }
-                }
-                .id(zoomID)
-                // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
-                .transition(BalloonTransition(balloon: balloon))
-                // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
-                // be dragged into position.
-                quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
+                outlineRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
             // Xylophone mode: the ovals are drawn by the keyboard (so they can travel), and everything else fades out.
             .environment(\.xylophone, harp)
@@ -232,119 +213,15 @@ struct OutlineView: View {
         // Fixed height: the outline's top edge does not move when zooming in or out. The bar can be hidden (Hide Top
         // Bar in its menu, or a swipe up on it); a grip stays in its place and brings it back. The filter's title and
         // the History bar stay either way, so a hidden bar never hides what the outline is showing.
-        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) {
-            if Self.showsTopBar(hidden: topBarHidden, searching: searchFocused || searching) {
-                // The bar follows a finger dragging it up; hidden, it lifts off, and it drops back in on a spring
-                // (see TopBarMotion.swift).
-                breadcrumbBar(zoomed)
-                    .modifier(TopBarPull { setTopBar(hidden: true) })
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(TopBarTransition()))
-                tagBar.transition(.opacity)
-                // The two ridges, always under the bar: tap them (or pull them up) to hide it. Not while searching,
-                // when the bar has to stay.
-                if !(searchFocused || searching) {
-                    TopBarGrip(hidden: false) { finishTyping(); setTopBar(hidden: true) }
-                        .transition(.opacity)
-                }
-            } else {
-                // The grip grows out of the top edge as the bar leaves.
-                TopBarGrip(hidden: true) { setTopBar(hidden: false) }
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .top).combined(with: .opacity))
-            }
-            filterTitle
-            if let h = history {
-                HistoryBar(period: $historyPeriod, summary: h.summary) { withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
-                    .transition(.opacity)
-            }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: topBarHidden)
-        }
+        .safeAreaInset(edge: .top, spacing: 0) { topInset(zoomed: zoomed, history: history) }
         // Dragging the list also puts the keyboard away (which ends editing).
         .scrollDismissesKeyboard(.interactively)
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         #endif
-        // Bottom right, over the list: "+ NEW ITEM"; while searching it becomes "DONE", which puts the keyboard away.
-        // While an item is open there is an "OK" here: it sits above the keyboard, so it is on screen however far the
-        // item's own Done (the check in its field) has scrolled away or been crowded out of its row.
-        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-            let reviewing = toReview
-            let flagged = FlaggedItem.items(from: openProposals, store: store)
-            let barShown = !bottomBarHidden
-            VStack(alignment: .trailing, spacing: 0) {
-            // The new quick note, floating over the outline (and above the keyboard) while it is being written.
-            if let n = floatingNote {
-                floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // The two ridges, always on top of the bottom row: tap them (or pull them down) to put everything along
-            // the bottom away, and tap them (or pull them up) to bring it back. Not while typing.
-            if !keyboardUp {
-                BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
-            }
-            HStack(alignment: .bottom, spacing: 0) {
-            // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
-            if barShown && !keyboardUp && agendaPushed && !calendared.isEmpty {
-                AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // The same for the box of items the AI flagged for deletion.
-            if barShown && !keyboardUp && flagPushed && !flagged.isEmpty {
-                FlagTab(count: flagged.count) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // The same for the box of AI results to review.
-            if barShown && !keyboardUp && reviewPushed && !reviewing.isEmpty {
-                ReviewTab(count: reviewing.count) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            Spacer(minLength: 0)
-            if keyboardUp && searchFocused {
-                cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
-            } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
-                okButton { finishItem() }
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-            if barShown && focused == nil && editRequest == nil && !searchFocused {
-                // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
-                // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
-                newItemButton { addQuickNote() }
-            }
-            }
-            // The row follows a finger dragging it down, and a clear downward swipe on it (on a tab or a button)
-            // puts away everything along the bottom, as a swipe up does the top bar.
-            .modifier(BottomBarPull(enabled: barShown && !keyboardUp) { setBottomBar(hidden: true) })
-            // Calendared items, soonest first, in a box that can be pushed off the bottom of the screen. Not while
-            // typing (the keyboard needs the room).
-            // Items the AI flagged for deletion, above the other boxes: the owner deletes each or keeps it.
-            if barShown && !keyboardUp && !flagPushed && !flagged.isEmpty {
-                FlagBox(items: flagged, onOpen: { sel.open($0) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
-                        onPush: { withAnimation(.snappy(duration: 0.22)) { flagPushed = true } })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // AI results waiting on the owner, above the calendar box. Tap one to open its item, where the result is.
-            if barShown && !keyboardUp && !reviewPushed && !reviewing.isEmpty {
-                ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen,
-                          onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { reviewPushed = true } })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if barShown && !keyboardUp && agendaShown {
-                AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
-                          onExpand: { finishTyping(); openAgenda() })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
-            .animation(.snappy(duration: 0.22), value: agendaShown)
-            .animation(.snappy(duration: 0.22), value: calendared.count)
-            .animation(.snappy(duration: 0.22), value: reviewing.count)
-            .animation(.snappy(duration: 0.22), value: reviewPushed)
-            .animation(.snappy(duration: 0.22), value: flagged.count)
-            .animation(.snappy(duration: 0.22), value: flagPushed)
-            .animation(.snappy(duration: 0.22), value: floatingNote?.id)
-            .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
-        }
+        // The bottom bar: its two ridges on top, the tabs and the corner button, the boxes (see `bottomBar`).
+        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { bottomBar(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts) }
         // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
         // user has gone on to type in another item.
         .onChange(of: floatingNote?.id) { _, now in
@@ -383,20 +260,8 @@ struct OutlineView: View {
         #else
         .navigationTitle("")
         #endif
-        .fileImporter(isPresented: $importing, allowedContentTypes: Importer.fileTypes, allowsMultipleSelection: true) { result in
-            switch result {
-            case .failure(let e): importFailure = e.localizedDescription
-            case .success(let urls):
-                var last: UUID?
-                for url in urls {
-                    do { last = try Importer.importFile(url, under: zoomID, store: store) }
-                    catch { importFailure = "\(url.lastPathComponent): \(error.localizedDescription)" }
-                }
-                if let last { sel.open(last) }
-            }
-        }
-        .fileExporter(isPresented: $exportingCSV, item: CSVExport(text: exportingCSV ? Exporter.csv(zoomID, store: store) : ""),
-                      contentTypes: [.commaSeparatedText], defaultFilename: exportName) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: Importer.fileTypes, allowsMultipleSelection: true) { result in importFiles(result) }
+        .fileExporter(isPresented: $exportingCSV, item: csvExport, contentTypes: [.commaSeparatedText], defaultFilename: exportName) { result in
             if case .failure(let e) = result { importFailure = e.localizedDescription }
         }
         .alert(viewPromptTitle, isPresented: $namingView) {
@@ -414,7 +279,7 @@ struct OutlineView: View {
                 sel.nodeID = nil; sel.infoID = nil; sel.revealID = nil
             }
         }
-        .alert("Import failed", isPresented: Binding(get: { importFailure != nil }, set: { if !$0 { importFailure = nil } })) { Button("OK") {} } message: { Text(importFailure ?? "") }
+        .alert("Import failed", isPresented: importFailed) { Button("OK") {} } message: { Text(importFailure ?? "") }
         // iPhone/iPad: the breadcrumb bar is the header (logo, path, filter); the system navigation bar is not shown.
         // Mac: a standard title bar above it. The one Done is the check in the open item's field (Escape on a keyboard).
         #if os(iOS)
@@ -422,10 +287,10 @@ struct OutlineView: View {
         #endif
         // Another screen (Inbox, Calendar) asked to show an item: make it visible and scroll to it.
         .onChange(of: sel.revealID) { _, id in reveal(id, proxy) }
-        .sheet(isPresented: Binding(get: { sel.promptID != nil }, set: { if !$0 { sel.promptID = nil } })) {
+        .sheet(isPresented: promptShown) {
             if let id = sel.promptID { PromptSheet(nodeID: id) }
         }
-        .confirmationDialog(deleteAskTitle, isPresented: Binding(get: { sel.deleteAskID != nil }, set: { if !$0 { sel.deleteAskID = nil } }), titleVisibility: .visible) {
+        .confirmationDialog(deleteAskTitle, isPresented: deleteAsked, titleVisibility: .visible) {
             Button("Delete All of These", role: .destructive) { confirmDelete(keepChildren: false) }
             Button("Delete Only This One") { confirmDelete(keepChildren: true) }
             Button("Cancel", role: .cancel) { sel.deleteAskID = nil }
@@ -434,6 +299,186 @@ struct OutlineView: View {
         }
         }
     }
+
+    // The parts of `body` below are functions of their own: each is type-checked by itself, which keeps the body
+    // (one long expression) quick to compile.
+
+    /// The rows of the outline: the grid, the zoomed item, or every top-level item; then the quick notes.
+    @ViewBuilder
+    private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
+                // Console theme: the current level as a grid of tiles (ConsoleGrid.swift).
+                consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+            } else if let z = zoomed {
+                // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
+                // everything under it is one level in from there. The header's path shows where it really sits.
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active)
+            } else {
+                ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
+                // Deleted top-level items, after the current ones.
+                if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
+            }
+        }
+        .id(zoomID)
+        // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
+        .transition(BalloonTransition(balloon: balloon))
+        // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
+        // be dragged into position.
+        quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
+    }
+
+    /// What is fixed above the outline: the top bar (or its grip), the filter's title, the History bar.
+    private func topInset(zoomed: Node?, history: OutlineHistory?) -> some View {
+        VStack(spacing: 0) {
+            if Self.showsTopBar(hidden: topBarHidden, searching: searchFocused || searching) {
+                // The bar follows a finger dragging it up; hidden, it lifts off, and it drops back in on a spring
+                // (see TopBarMotion.swift).
+                breadcrumbBar(zoomed)
+                    .modifier(TopBarPull { setTopBar(hidden: true) })
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(TopBarTransition()))
+                tagBar.transition(.opacity)
+                // The two ridges, always under the bar: tap them (or pull them up) to hide it. Not while searching,
+                // when the bar has to stay.
+                if !(searchFocused || searching) {
+                    TopBarGrip(hidden: false) { finishTyping(); setTopBar(hidden: true) }
+                        .transition(.opacity)
+                }
+            } else {
+                // The grip grows out of the top edge as the bar leaves.
+                TopBarGrip(hidden: true) { setTopBar(hidden: false) }
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .top).combined(with: .opacity))
+            }
+            filterTitle
+            if let h = history {
+                HistoryBar(period: $historyPeriod, summary: h.summary) { withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
+                    .transition(.opacity)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: topBarHidden)
+    }
+
+    /// The files chosen in the import panel are read in, under the zoomed item.
+    private func importFiles(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let e): importFailure = e.localizedDescription
+        case .success(let urls):
+            var last: UUID?
+            for url in urls {
+                do { last = try Importer.importFile(url, under: zoomID, store: store) }
+                catch { importFailure = "\(url.lastPathComponent): \(error.localizedDescription)" }
+            }
+            if let last { sel.open(last) }
+        }
+    }
+    /// What the CSV panel saves: the outline (or the zoomed item) as CSV, made only while the panel is up.
+    private var csvExport: CSVExport {
+        let text: String = exportingCSV ? Exporter.csv(zoomID, store: store) : ""
+        return CSVExport(text: text)
+    }
+    private var importFailed: Binding<Bool> { Binding(get: { importFailure != nil }, set: { if !$0 { importFailure = nil } }) }
+    private var promptShown: Binding<Bool> { Binding(get: { sel.promptID != nil }, set: { if !$0 { sel.promptID = nil } }) }
+    private var deleteAsked: Binding<Bool> { Binding(get: { sel.deleteAskID != nil }, set: { if !$0 { sel.deleteAskID = nil } }) }
+    /// Everything along the bottom of the screen, as one bar. On top of it, always, the two ridges (`BottomBarGrip`):
+    /// the whole width of the screen, so they are easy to hit; tap them or pull them down and the bar is put away,
+    /// tap them or pull them up and it is back. Under them the row of tabs and the corner button, then the boxes.
+    /// The bar is solid: a touch on it never reaches the outline behind it, so reaching for the bar cannot pick up
+    /// and move an item. (While typing there is no bar: only the checkmark, floating over the outline.)
+    private func bottomBar(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
+        let reviewing = toReview
+        let flagged = FlaggedItem.items(from: openProposals, store: store)
+        let barShown = !bottomBarHidden
+        let solid = barShown && !keyboardUp
+        return VStack(alignment: .trailing, spacing: 0) {
+            // The new quick note, floating over the outline (and above the keyboard) while it is being written.
+            if let n = floatingNote {
+                floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            // The two ridges, always the top of the bar, shown or put away. Not while typing.
+            if !keyboardUp {
+                BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
+            }
+            // The row follows a finger dragging it down, and a clear downward swipe anywhere on it (a tab, a button
+            // or the space between them) puts the bar away, as a swipe up does the top bar.
+            bottomRow(barShown: barShown, reviewing: reviewing.count, flagged: flagged.count)
+                .background { if solid { Color.canvas } }
+                .modifier(BottomBarPull(enabled: solid) { setBottomBar(hidden: true) })
+            bottomBoxes(shown: solid, reviewing: reviewing, flagged: flagged)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
+        .animation(.snappy(duration: 0.22), value: agendaShown)
+        .animation(.snappy(duration: 0.22), value: calendared.count)
+        .animation(.snappy(duration: 0.22), value: reviewing.count)
+        .animation(.snappy(duration: 0.22), value: reviewPushed)
+        .animation(.snappy(duration: 0.22), value: flagged.count)
+        .animation(.snappy(duration: 0.22), value: flagPushed)
+        .animation(.snappy(duration: 0.22), value: floatingNote?.id)
+        .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
+    }
+
+    /// The bar's row: at the left the tabs of the boxes that were pushed off screen, at the right the corner button
+    /// ("+"; the checkmark while an item is open; "DONE" while searching).
+    private func bottomRow(barShown: Bool, reviewing: Int, flagged: Int) -> some View {
+        let tabs = barShown && !keyboardUp
+        return HStack(alignment: .bottom, spacing: 0) {
+            // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
+            if tabs && agendaPushed && !calendared.isEmpty {
+                AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            // The same for the box of items the AI flagged for deletion.
+            if tabs && flagPushed && flagged > 0 {
+                FlagTab(count: flagged) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            // The same for the box of AI results to review.
+            if tabs && reviewPushed && reviewing > 0 {
+                ReviewTab(count: reviewing) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            Spacer(minLength: 0)
+            // Bottom right: "+"; while searching it becomes "DONE", which puts the keyboard away. While an item is
+            // open there is a checkmark here: it sits above the keyboard, so it is on screen however far the item's
+            // own Done (the check in its field) has scrolled away or been crowded out of its row.
+            if keyboardUp && searchFocused {
+                cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
+            } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+                okButton { finishItem() }
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            if barShown && focused == nil && editRequest == nil && !searchFocused {
+                // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
+                // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
+                newItemButton { addQuickNote() }
+            }
+        }
+    }
+
+    /// The bar's boxes, under its row: items the AI flagged for deletion, AI results to review, the calendar. Each
+    /// can be pushed off the bottom of the screen (its tab in the row brings it back).
+    @ViewBuilder
+    private func bottomBoxes(shown: Bool, reviewing: [Node], flagged: [FlaggedItem]) -> some View {
+        // Items the AI flagged for deletion, above the other boxes: the owner deletes each or keeps it.
+        if shown && !flagPushed && !flagged.isEmpty {
+            FlagBox(items: flagged, onOpen: { sel.open($0) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
+                    onPush: { withAnimation(.snappy(duration: 0.22)) { flagPushed = true } })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        // AI results waiting on the owner, above the calendar box. Tap one to open its item, where the result is.
+        if shown && !reviewPushed && !reviewing.isEmpty {
+            ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen,
+                      onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { reviewPushed = true } })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        // Calendared items, soonest first. Not while typing (the keyboard needs the room).
+        if shown && agendaShown {
+            AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
+                      onExpand: { finishTyping(); openAgenda() })
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
 
     private func reveal(_ id: UUID?, _ proxy: ScrollViewProxy) {
         guard let id, let n = store.node(id) else { return }
