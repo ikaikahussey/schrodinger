@@ -240,9 +240,15 @@ struct OutlineView: View {
                     .modifier(TopBarPull { setTopBar(hidden: true) })
                     .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(TopBarTransition()))
                 tagBar.transition(.opacity)
+                // The two ridges, always under the bar: tap them (or pull them up) to hide it. Not while searching,
+                // when the bar has to stay.
+                if !(searchFocused || searching) {
+                    TopBarGrip(hidden: false) { finishTyping(); setTopBar(hidden: true) }
+                        .transition(.opacity)
+                }
             } else {
                 // The grip grows out of the top edge as the bar leaves.
-                TopBarGrip { setTopBar(hidden: false) }
+                TopBarGrip(hidden: true) { setTopBar(hidden: false) }
                     .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .top).combined(with: .opacity))
             }
             filterTitle
@@ -271,6 +277,11 @@ struct OutlineView: View {
             if let n = floatingNote {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            // The two ridges, always on top of the bottom row: tap them (or pull them down) to put everything along
+            // the bottom away, and tap them (or pull them up) to bring it back. Not while typing.
+            if !keyboardUp {
+                BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
             }
             HStack(alignment: .bottom, spacing: 0) {
             // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
@@ -322,11 +333,6 @@ struct OutlineView: View {
                 AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
                           onExpand: { finishTyping(); openAgenda() })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // Put away: a grip at the bottom edge brings it all back (tap it or pull it up).
-            if bottomBarHidden && !keyboardUp {
-                BottomBarGrip { setBottomBar(hidden: false) }
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity))
             }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
@@ -749,10 +755,9 @@ struct OutlineView: View {
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
             }
-            // The whole bar out of the way; the grip left in its place brings it back.
+            // The whole bar out of the way; the grip left in its place brings it back. (The grips carry the shortcuts.)
             Button { finishTyping(); setTopBar(hidden: true) } label: { Label("Hide Top Bar", systemImage: "rectangle.topthird.inset.filled") }
             Button { setBottomBar(hidden: !bottomBarHidden) } label: { Label(bottomBarHidden ? "Show Bottom Bar" : "Hide Bottom Bar", systemImage: "rectangle.bottomthird.inset.filled") }
-                .keyboardShortcut("t", modifiers: [.command, .option])
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
             #else
