@@ -379,32 +379,36 @@ struct OutlineView: View {
     private var importFailed: Binding<Bool> { Binding(get: { importFailure != nil }, set: { if !$0 { importFailure = nil } }) }
     private var promptShown: Binding<Bool> { Binding(get: { sel.promptID != nil }, set: { if !$0 { sel.promptID = nil } }) }
     private var deleteAsked: Binding<Bool> { Binding(get: { sel.deleteAskID != nil }, set: { if !$0 { sel.deleteAskID = nil } }) }
-    /// Everything along the bottom of the screen, as one bar. On top of it, always, the two ridges (`BottomBarGrip`):
-    /// the whole width of the screen, so they are easy to hit; tap them or pull them down and the bar is put away,
-    /// tap them or pull them up and it is back. Under them the row of tabs and the corner button, then the boxes.
-    /// The bar is solid: a touch on it never reaches the outline behind it, so reaching for the bar cannot pick up
-    /// and move an item. (While typing there is no bar: only the checkmark, floating over the outline.)
+    /// Everything along the bottom of the screen, as one bar with one grip. The two ridges (`BottomBarGrip`) are its
+    /// top edge, the whole width of the screen: tap them or pull them down and the bar is put away, tap them or pull
+    /// them up and it is back. Under them, on the bar: the tabs of the boxes that were pushed off, then the boxes
+    /// (flagged items, results to review, the calendar). The boxes have no grip of their own. The bar is solid: a
+    /// touch on it never reaches the outline behind it. The corner button ("+", or the checkmark) floats over the
+    /// outline just above the bar's right end. (While typing there is no bar: only that button.)
     private func bottomBar(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
         let reviewing = toReview
         let flagged = FlaggedItem.items(from: openProposals, store: store)
-        let barShown = !bottomBarHidden
-        let solid = barShown && !keyboardUp
+        let solid = !bottomBarHidden && !keyboardUp
         return VStack(alignment: .trailing, spacing: 0) {
             // The new quick note, floating over the outline (and above the keyboard) while it is being written.
             if let n = floatingNote {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            HStack(alignment: .bottom, spacing: 0) { cornerControl(barShown: !bottomBarHidden) }
             // The two ridges, always the top of the bar, shown or put away. Not while typing.
             if !keyboardUp {
                 BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
             }
-            // The row follows a finger dragging it down, and a clear downward swipe anywhere on it (a tab, a button
-            // or the space between them) puts the bar away, as a swipe up does the top bar.
-            bottomRow(barShown: barShown, reviewing: reviewing.count, flagged: flagged.count)
-                .background { if solid { Color.canvas } }
-                .modifier(BottomBarPull(enabled: solid) { setBottomBar(hidden: true) })
-            bottomBoxes(shown: solid, reviewing: reviewing, flagged: flagged)
+            VStack(alignment: .leading, spacing: 0) {
+                // The tabs follow a finger dragging them down, and a clear downward swipe on their row puts the bar
+                // away, as a swipe up does the top bar.
+                bottomTabs(shown: solid, reviewing: reviewing.count, flagged: flagged.count)
+                    .modifier(BottomBarPull(enabled: solid) { setBottomBar(hidden: true) })
+                bottomBoxes(shown: solid, reviewing: reviewing, flagged: flagged)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.canvas)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
         .animation(.snappy(duration: 0.22), value: agendaShown)
@@ -417,45 +421,54 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
     }
 
-    /// The bar's row: at the left the tabs of the boxes that were pushed off screen, at the right the corner button
-    /// ("+"; the checkmark while an item is open; "DONE" while searching).
-    private func bottomRow(barShown: Bool, reviewing: Int, flagged: Int) -> some View {
-        let tabs = barShown && !keyboardUp
-        return HStack(alignment: .bottom, spacing: 0) {
-            // The calendar box pushed off screen: its tab, at the bottom left, brings it back.
-            if tabs && agendaPushed && !calendared.isEmpty {
-                AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // The same for the box of items the AI flagged for deletion.
-            if tabs && flagPushed && flagged > 0 {
-                FlagTab(count: flagged) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            // The same for the box of AI results to review.
-            if tabs && reviewPushed && reviewing > 0 {
-                ReviewTab(count: reviewing) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            Spacer(minLength: 0)
-            // Bottom right: "+"; while searching it becomes "DONE", which puts the keyboard away. While an item is
-            // open there is a checkmark here: it sits above the keyboard, so it is on screen however far the item's
-            // own Done (the check in its field) has scrolled away or been crowded out of its row.
-            if keyboardUp && searchFocused {
-                cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
-            } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
-                okButton { finishItem() }
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-            if barShown && focused == nil && editRequest == nil && !searchFocused {
-                // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
-                // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
-                newItemButton { addQuickNote() }
-            }
+    /// The corner button, bottom right, over the outline and just above the bar: "+"; while searching it becomes
+    /// "DONE", which puts the keyboard away. While an item is open there is a checkmark here: it sits above the
+    /// keyboard, so it is on screen however far the item's own Done (the check in its field) has scrolled away or
+    /// been crowded out of its row.
+    @ViewBuilder
+    private func cornerControl(barShown: Bool) -> some View {
+        if keyboardUp && searchFocused {
+            cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
+        } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+            okButton { finishItem() }
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+        if barShown && focused == nil && editRequest == nil && !searchFocused {
+            // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
+            // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
+            newItemButton { addQuickNote() }
         }
     }
 
-    /// The bar's boxes, under its row: items the AI flagged for deletion, AI results to review, the calendar. Each
+    /// On the bar, under its grip: the tabs of the boxes that were pushed off screen. A tab brings its box back.
+    /// No row at all when no box is pushed off.
+    @ViewBuilder
+    private func bottomTabs(shown: Bool, reviewing: Int, flagged: Int) -> some View {
+        let agenda = shown && agendaPushed && !calendared.isEmpty
+        let flag = shown && flagPushed && flagged > 0
+        let review = shown && reviewPushed && reviewing > 0
+        if agenda || flag || review {
+            HStack(alignment: .bottom, spacing: 0) {
+                if agenda {
+                    AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if flag {
+                    FlagTab(count: flagged) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if review {
+                    ReviewTab(count: reviewing) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+            .contentShape(Rectangle())
+        }
+    }
+
+    /// The bar's boxes, under its tabs: items the AI flagged for deletion, AI results to review, the calendar. Each
     /// can be pushed off the bottom of the screen (its tab in the row brings it back).
     @ViewBuilder
     private func bottomBoxes(shown: Bool, reviewing: [Node], flagged: [FlaggedItem]) -> some View {

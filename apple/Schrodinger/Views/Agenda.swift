@@ -4,10 +4,8 @@ import SwiftData
 // Calendaring: an item is calendared when it has a date (the calendar button in its field). Calendared items are
 // listed in a box at the bottom of the outline, and mirrored to a calendar if one is chosen in Settings.
 
-/// The box at the bottom of the outline: calendared items, soonest first. Tap one to go to it. Dragging its header
-/// down pushes the box off the bottom of the screen, where `AgendaTab` stands in for it; swiping it up opens the
-/// full view: every calendared item, by day (`AgendaFullView`). A grip of two ridges at the top of the box says so
-/// (iOS and Mac; on the Mac it is dragged with the pointer).
+/// The grip of two ridges: the top bar's and the bottom bar's (see TopBarMotion.swift). One per bar: the boxes on the
+/// bottom bar (calendar, review, flagged) have none of their own.
 struct RidgedGrip: View {
     var body: some View {
         VStack(spacing: 3) {
@@ -21,7 +19,9 @@ struct RidgedGrip: View {
     }
 }
 
-/// The calendar box (see `RidgedGrip` above for how it opens and hides).
+/// The calendar box, on the bottom bar: calendared items, soonest first. Tap one to go to it. The buttons in its
+/// header open the full view (every calendared item, by day: `AgendaFullView`) and push the box off the bar, where
+/// `AgendaTab` stands in for it; a swipe up or down on the header does the same.
 struct AgendaBox: View {
     let items: [Node]
     let onOpen: (UUID) -> Void
@@ -34,26 +34,16 @@ struct AgendaBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 0) {
-                // The grip: swipe (or drag) up on it, or anywhere on this header, for the full view; down to hide
-                // the box. (The box is padded 14 on the left and 4 on the right: the 10 here puts the grip in its
-                // middle.)
-                RidgedGrip().padding(.trailing, 10)
-                HStack(spacing: 6) {
-                    Image(systemName: "calendar").font(.system(size: 11, weight: .semibold))
-                    Text("CALENDAR").font(PanelPalette.label(.caption2))
-                    Text("\(items.count)").font(PanelPalette.label(.caption2)).opacity(0.6)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 24)
+            // The header. No grip of its own: the bottom bar it sits on has the one grip. Its two buttons open the
+            // full view and push the box off (into its tab); a swipe up or down anywhere on the header does the same.
+            HStack(spacing: 6) {
+                Image(systemName: "calendar").font(.system(size: 11, weight: .semibold))
+                Text("CALENDAR").font(PanelPalette.label(.caption2))
+                Text("\(items.count)").font(PanelPalette.label(.caption2)).opacity(0.6)
+                Spacer(minLength: 0)
+                FieldIcon(systemImage: "arrow.up.left.and.arrow.down.right", width: 34, action: onExpand).help("Full calendar").accessibilityLabel("Open full calendar view")
+                FieldIcon(systemImage: "chevron.down", width: 34, action: onPush).help("Push off screen").accessibilityLabel("Hide calendar box")
             }
-            // No buttons: VoiceOver gets the two swipes as actions.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Calendar, \(items.count)")
-            .accessibilityHint("Swipe up for the full view, down to hide")
-            .accessibilityAction(named: "Open full calendar view", onExpand)
-            .accessibilityAction(named: "Hide calendar box", onPush)
-            .help("Drag up for the full calendar, down to hide")
             .foregroundStyle(Color.ink.opacity(0.55))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 6)
