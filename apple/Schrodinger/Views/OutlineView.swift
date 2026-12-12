@@ -2361,7 +2361,8 @@ struct NodeRow: View {
             // as a file; its text is shown under its row when asked for.
             let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact) : nil
             if open && (!attachments.isEmpty || resultFile != nil) {
-                AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id }, editing: open,
+                AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id },
+                               onDeleteResult: { store.removeResult(of: node); store.save() }, editing: open,
                                onOpen: { a in openAttachment(a) },
                                onDelete: { a in store.deleteAttachment(a); store.save() },
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true },

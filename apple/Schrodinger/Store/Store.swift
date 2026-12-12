@@ -76,6 +76,13 @@ struct Store {
         return a
     }
     func deleteAttachment(_ a: Attachment) { ctx.delete(a) }
+    /// Deletes an item's result (a woven piece, or what the AI brought back), which is listed with its attachments.
+    /// The item itself, and the items a piece was woven from, are not touched. Recorded in the item's activity, so it
+    /// can be undone.
+    func removeResult(of n: Node) {
+        guard let text = n.artifact, !text.isEmpty else { return }
+        update(n, detail: WeaveLinks.isWoven(text) ? "woven piece deleted" : "result deleted") { $0.artifact = nil }
+    }
 
     // MARK: - Links between two items
     /// Every link the item is part of, oldest first. A link has no direction: it is found from either of its items.

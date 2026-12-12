@@ -140,8 +140,9 @@ enum AttachmentInfo {
 /// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
 /// "Show all". An item's result (what the AI brought back; a woven piece is one) is listed first, as a file (its
 /// Markdown, named for the item): tap it to read it full screen, where it is edited, shared and opened in other
-/// apps. It has no x; in that place is a chevron that shows the result's text here, under its row, and hides it
-/// again (hidden to begin with; each item remembers).
+/// apps. Next to it is a chevron that shows the result's text here, under its row, and hides it again (hidden to
+/// begin with; each item remembers). While the item is open it has an x too, as the other rows do: it deletes the
+/// woven piece (or other result) from the item, after asking, since the text goes with it.
 /// Tapping the header folds the list to its header and opens it again; each item's list remembers which it is.
 struct AttachmentList<ResultText: View>: View {
     /// The item the attachments are on, for remembering whether its list is folded.
@@ -150,6 +151,8 @@ struct AttachmentList<ResultText: View>: View {
     /// The item's result, when it has one (see `AttachmentInfo.resultRow`), and what a tap on its row does.
     var result: (name: String, detail: String, woven: Bool)? = nil
     var onOpenResult: (() -> Void)? = nil
+    /// Deletes the item's result (a woven piece, or what the AI brought back). The list asks first.
+    var onDeleteResult: (() -> Void)? = nil
     var editing = false
     let onOpen: (Attachment) -> Void
     let onDelete: (Attachment) -> Void
@@ -162,6 +165,8 @@ struct AttachmentList<ResultText: View>: View {
     @State private var showAll = false
     @AppStorage("collapsedAttachmentLists") private var collapsedLists = ""
     @AppStorage("shownResults") private var shownResults = ""
+    /// The x on the result's row was tapped: the list is asking before the result is deleted.
+    @State private var askDeleteResult = false
 
     private var resultShown: Bool { nodeID.map { AttachmentInfo.isCollapsed(shownResults, $0) } ?? false }
 
@@ -258,10 +263,11 @@ struct AttachmentList<ResultText: View>: View {
         }
     }
 
-    /// The result's row: the same shape as any attachment's. Tap it to read the result full screen. Where the
-    /// others have an x it has a chevron: show the text here, or hide it.
+    /// The result's row: the same shape as any attachment's. Tap it to read the result full screen. It has a
+    /// chevron (show the text here, or hide it) and, while the item is open, an x that deletes the result.
     private func resultRow(_ r: (name: String, detail: String, woven: Bool)) -> some View {
-        HStack(spacing: 2) {
+        let what = r.woven ? "woven piece" : "result"
+        return HStack(spacing: 2) {
             Button { onOpenResult?() } label: {
                 HStack(spacing: 9) {
                     Image(systemName: r.woven ? WeaveBrief.symbol : "sparkles")
@@ -282,6 +288,12 @@ struct AttachmentList<ResultText: View>: View {
             .buttonStyle(.plain)
             .accessibilityLabel(r.name + ", " + r.detail)
             .accessibilityHint("Opens the result full screen")
+            .contextMenu {
+                Button { onOpenResult?() } label: { Label("Open", systemImage: "arrow.up.forward.square") }
+                if editing && onDeleteResult != nil {
+                    Button(role: .destructive) { askDeleteResult = true } label: { Label(r.woven ? "Delete Woven Piece" : "Delete Result", systemImage: "trash") }
+                }
+            }
             Button {
                 guard let nodeID else { return }
                 withAnimation(.snappy(duration: 0.2)) { shownResults = AttachmentInfo.toggledCollapse(shownResults, nodeID) }
@@ -293,6 +305,20 @@ struct AttachmentList<ResultText: View>: View {
             .buttonStyle(.plain)
             .help(resultShown ? "Hide the result" : "Show the result here")
             .accessibilityLabel(resultShown ? "Hide the result" : "Show the result here")
+            if editing && onDeleteResult != nil {
+                Button { askDeleteResult = true } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.ink.opacity(0.5))
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Delete the \(what)").accessibilityLabel("Delete the \(what)")
+            }
+        }
+        .confirmationDialog("Delete the \(what) \u{201C}\(r.name)\u{201D}?", isPresented: $askDeleteResult, titleVisibility: .visible) {
+            Button(r.woven ? "Delete Woven Piece" : "Delete Result", role: .destructive) { onDeleteResult?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(r.woven ? "Its text is deleted. The items it was woven from stay as they are." : "Its text is deleted. The item stays as it is.")
         }
     }
 
