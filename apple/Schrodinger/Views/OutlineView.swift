@@ -2333,19 +2333,14 @@ struct NodeRow: View {
             }
             // Where the AI stands on this item, under its title: working, failed (and why), or asking something.
             if let job = rowJob { aiStatusLine(job) }
-            // The item's notes, read and edited here in the row, only while the item is open. Closed, a row is just
-            // its title.
-            if open {
+            // The item's notes, read and edited here in the row, only while the item is open, and only once there
+            // are notes or the notes button in the controls was tapped (`showNote`): an item with no notes has no
+            // empty notes line. Closed, a row is just its title.
+            if open && showNote {
                 TextField("", text: $note, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Appearance.shared.font.font(.body))
                     .foregroundStyle(Color.ink)   // same as the title
-                    // The placeholder is a step smaller and quieter than the text, so the title stays the main line.
-                    .overlay(alignment: .leading) {
-                        if note.isEmpty {
-                            Text("Notes").font(Appearance.shared.font.font(.callout)).foregroundStyle(Color.ink.opacity(0.35)).allowsHitTesting(false)
-                        }
-                    }
                     .accessibilityLabel("Notes")
                     .focused($noteFocused)
                     // A list typed here stays text while the item is open; it becomes child items when the item closes.
@@ -2584,8 +2579,9 @@ struct NodeRow: View {
     }
 
     /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
-    /// who holds the item; the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a
-    /// prompt, weave); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
+    /// the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a prompt, weave); apply
+    /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
+    /// item has some); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
     /// to Redo and Approve, and its prompt and weave are in "more". Closing the item is the corner checkmark (or Esc).
     @ViewBuilder private var controlRow: some View {
@@ -2596,16 +2592,9 @@ struct NodeRow: View {
         let canUndo: Bool = node.state == .done && !node.isProject
         let moreHasMiddle: Bool = node.isQuickNote || reviewing || canUndo
         HStack(spacing: 0) {
-            // Holder and AI in a shared capsule. Sending an item of mine to the AI also makes the AI its holder, so
-            // the left half always says where the item is. A top-level item has no holder: its AI glyph opens the
-            // prompt sheet.
+            // The AI. (There is no glyph for who holds the item: handing an item to the AI makes the AI its holder.)
+            // On a top-level item the glyph opens the prompt sheet.
             HStack(spacing: 0) {
-                if !node.isProject {
-                    FieldIcon(systemImage: node.assignee.icon, width: ItemField.compact) { cycleAssignee() }
-                        .help("Responsible: " + node.assignee.label + " (tap to change)")
-                        .accessibilityLabel("Responsible: " + node.assignee.label).accessibilityHint("Changes who is responsible")
-                    Rectangle().fill(Color.ink.opacity(0.18)).frame(width: 1, height: 14).accessibilityHidden(true)
-                }
                 if reviewing {
                     // The AI's result is waiting: have it redone (answers and corrections typed in the notes go
                     // along), or approve it (the item is done).
@@ -2621,13 +2610,13 @@ struct NodeRow: View {
                         .accessibilityHint("Touch and hold for prompt and weave")
                 }
             }
-            .padding(.horizontal, 3)
-            .background { Capsule().fill(PanelPalette.field).padding(.vertical, -5) }
-            .padding(.trailing, 8)
             // Apply a prompt: its own glyph, one tap, on every item (a top-level item too).
             FieldIcon(systemImage: PromptBrief.symbol, width: ItemField.compact) { openPrompt() }
                 .disabled(empty || working)
                 .help("Apply a prompt").accessibilityLabel("Apply a prompt")
+            // Notes: shows the notes under the title and puts the cursor there. Lit while the item has notes.
+            FieldIcon(systemImage: "note.text", on: !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, width: ItemField.compact) { openNote() }
+                .help(showNote ? "Edit the notes" : "Add notes").accessibilityLabel("Notes")
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
@@ -2696,11 +2685,6 @@ struct NodeRow: View {
         #else
         " (hold: \(what))"
         #endif
-    }
-    /// Who holds the item: me, then the AI, then both, then me again.
-    private func cycleAssignee() {
-        let next: Assignee = switch node.assignee { case .human, .unassigned: .ai; case .ai: .shared; case .shared: .human }
-        store.update(node) { $0.assignee = next }; store.save()
     }
 
     /// Opens an attachment: a photo full size, a file in Quick Look (from a temporary copy), a link in the browser.
@@ -2833,7 +2817,9 @@ struct NodeRow: View {
         noteContinuing = true; noteFocused = true
         Task { @MainActor in try? await Task.sleep(for: .milliseconds(400)); noteContinuing = false }
     }
-    private func openNote() { showNote = true; DispatchQueue.main.async { noteFocused = true } }
+    /// Shows the notes under the title and puts the cursor there. The field is only in the row once `showNote` is
+    /// set, so the cursor goes to it a moment later.
+    private func openNote() { showNote = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { noteFocused = true } }
     /// Clear focus and selection first so nothing reads the node after it is gone, then delete.
     /// Deletes at once when there are no children; otherwise asks whether they go too.
     /// The question is asked by the outline (this row's field closes when the dialog takes focus).
