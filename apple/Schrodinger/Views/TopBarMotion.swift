@@ -66,32 +66,43 @@ struct TopBarPull: ViewModifier {
     }
 }
 
-/// In the hidden top bar's place: a slim strip with the two-ridge grip. Tap it or pull it down to bring the bar
-/// back (or press Option-Command-T). The ridges stretch under the finger as they are pulled.
+/// The two-ridge grip of the top bar, always there: under the bar while it shows, and in its place, as a slim strip
+/// at the top edge, once it is hidden. Tap it to hide the bar or bring it back (or press Option-Command-T); it can
+/// also be pulled up to hide the bar and down to bring it back. The ridges stretch under the finger as they are
+/// pulled.
 struct TopBarGrip: View {
-    let onShow: () -> Void
+    /// The bar is hidden.
+    var hidden = true
+    let onToggle: () -> Void
     @GestureState(resetTransaction: TopBarMotion.release) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = reduceMotion ? 0 : TopBarMotion.stretch(pull: pull)
-        Button(action: onShow) {
+        Button(action: onToggle) {
             RidgedGrip()
-                .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: .top)
-                .offset(y: s * 5)
-                .frame(maxWidth: .infinity).frame(height: 18)
-                .background(Color.canvas)
+                .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: hidden ? .top : .bottom)
+                .offset(y: hidden ? s * 5 : -s * 5)
+                // Hidden: the whole width of the top edge. Showing: a small pill under the bar.
+                .frame(maxWidth: hidden ? .infinity : 120).frame(height: hidden ? 18 : 20)
+                .background {
+                    if hidden { Color.canvas } else { Capsule().fill(Color.canvas.opacity(0.92)).padding(.horizontal, 26).padding(.vertical, 1) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .simultaneousGesture(
             DragGesture(minimumDistance: 6)
-                .updating($pull) { v, state, _ in state = max(0, v.translation.height) }
-                .onEnded { v in if v.translation.height > 12 { onShow() } }
+                .updating($pull) { v, state, _ in state = max(0, hidden ? v.translation.height : -v.translation.height) }
+                .onEnded { v in
+                    let far = hidden ? v.translation.height > 12 : v.translation.height < -12
+                    if far { onToggle() }
+                }
         )
         .keyboardShortcut("t", modifiers: [.command, .option])
-        .help("Show the top bar (\u{2325}\u{2318}T)")
-        .accessibilityLabel("Show top bar")
+        .help(hidden ? "Show the top bar (\u{2325}\u{2318}T)" : "Hide the top bar (\u{2325}\u{2318}T)")
+        .accessibilityLabel(hidden ? "Show top bar" : "Hide top bar")
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -121,31 +132,43 @@ struct BottomBarPull: ViewModifier {
     }
 }
 
-/// In the put-away bottom row's place: a slim strip with the two-ridge grip. Tap it or pull it up to bring the
-/// row back (or press Option-Command-B). The ridges stretch under the finger as they are pulled.
+/// The two-ridge grip of the bottom row, always there: on top of the row while it shows, and in its place, as a slim
+/// strip at the bottom edge, once it is put away. Tap it to put the row away or bring it back (or press
+/// Option-Command-B); it can also be pulled down to put the row away and up to bring it back. The ridges stretch
+/// under the finger as they are pulled.
 struct BottomBarGrip: View {
-    let onShow: () -> Void
+    /// The row is put away.
+    var hidden = true
+    let onToggle: () -> Void
     @GestureState(resetTransaction: TopBarMotion.release) private var pull: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = reduceMotion ? 0 : TopBarMotion.stretch(pull: pull)
-        Button(action: onShow) {
+        Button(action: onToggle) {
             RidgedGrip()
-                .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: .bottom)
-                .offset(y: -s * 5)
-                .frame(maxWidth: .infinity).frame(height: 18)
-                .background(Color.canvas)
+                .scaleEffect(x: 1 + s * 0.6, y: 1 + s * 1.6, anchor: hidden ? .bottom : .top)
+                .offset(y: hidden ? -s * 5 : s * 5)
+                // Put away: the whole width of the bottom edge. Showing: a small pill over the outline, so the
+                // rows beside it can still be tapped.
+                .frame(maxWidth: hidden ? .infinity : 120).frame(height: hidden ? 18 : 22)
+                .background {
+                    if hidden { Color.canvas } else { Capsule().fill(Color.canvas.opacity(0.92)).padding(.horizontal, 26).padding(.vertical, 2) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .simultaneousGesture(
             DragGesture(minimumDistance: 6)
-                .updating($pull) { v, state, _ in state = max(0, -v.translation.height) }
-                .onEnded { v in if v.translation.height < -12 { onShow() } }
+                .updating($pull) { v, state, _ in state = max(0, hidden ? -v.translation.height : v.translation.height) }
+                .onEnded { v in
+                    let far = hidden ? v.translation.height < -12 : v.translation.height > 12
+                    if far { onToggle() }
+                }
         )
         .keyboardShortcut("b", modifiers: [.command, .option])
-        .help("Show the bottom bar (\u{2325}\u{2318}B)")
-        .accessibilityLabel("Show bottom bar")
+        .help(hidden ? "Show the bottom bar (\u{2325}\u{2318}B)" : "Hide the bottom bar (\u{2325}\u{2318}B)")
+        .accessibilityLabel(hidden ? "Show bottom bar" : "Hide bottom bar")
+        .frame(maxWidth: .infinity)
     }
 }
