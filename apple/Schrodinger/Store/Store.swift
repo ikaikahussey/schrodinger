@@ -76,6 +76,10 @@ struct Store {
         return a
     }
     func deleteAttachment(_ a: Attachment) { ctx.delete(a) }
+    /// When the item's woven piece was woven: the last weave in its activity, or else when the item last changed.
+    func wovenDate(of n: Node) -> Date {
+        activity(for: n.id).first { $0.detail.hasPrefix("woven from") }?.createdAt ?? n.updatedAt
+    }
     /// Deletes an item's result (a woven piece, or what the AI brought back), which is listed with its attachments.
     /// The item itself, and the items a piece was woven from, are not touched. Recorded in the item's activity, so it
     /// can be undone.

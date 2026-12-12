@@ -2359,7 +2359,7 @@ struct NodeRow: View {
             }
             // The item's result (what the AI brought back, a woven piece included) is listed with its attachments,
             // as a file; its text is shown under its row when asked for.
-            let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact) : nil
+            let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact, wovenDate: WeaveLinks.isWoven(node.artifact) ? store.wovenDate(of: node) : nil) : nil
             if open && (!attachments.isEmpty || resultFile != nil) {
                 AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id },
                                onDeleteResult: { store.removeResult(of: node); store.save() }, editing: open,

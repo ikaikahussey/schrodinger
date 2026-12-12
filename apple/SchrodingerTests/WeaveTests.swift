@@ -120,7 +120,11 @@ final class WeaveTests: XCTestCase {
         let row = AttachmentInfo.wovenRow(title: "Annual report", artifact: piece)
         XCTAssertEqual(row?.name, ResultFile.filename(for: "Annual report"))
         XCTAssertTrue(row?.name.hasSuffix(".md") ?? false)
-        XCTAssertEqual(row?.detail, "Woven piece \u{00B7} 7 words")
+        // No label and no word count: the weave glyph says what it is, and the row shows the day it was woven.
+        XCTAssertEqual(row?.detail, "")
+        let day = Date(timeIntervalSince1970: 1_797_000_000)
+        XCTAssertEqual(AttachmentInfo.wovenRow(title: "Annual report", artifact: piece, date: day)?.detail, day.formatted(date: .abbreviated, time: .omitted))
+        XCTAssertEqual(AttachmentInfo.resultRow(title: "Annual report", artifact: piece, wovenDate: day)?.detail, day.formatted(date: .abbreviated, time: .omitted))
         XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: "A plain result."))
         XCTAssertNil(AttachmentInfo.wovenRow(title: "Annual report", artifact: nil))
     }

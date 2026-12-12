@@ -103,16 +103,17 @@ enum AttachmentInfo {
         return String(format: "%.1f MB", Double(bytes) / 1_000_000)
     }
     /// The row for an item's woven piece, which is listed with the item's attachments as a file: the name the piece
-    /// has as a file (the item's title, .md) and its length. nil when the item's result is not a woven piece.
-    static func wovenRow(title: String, artifact: String?) -> (name: String, detail: String)? {
-        guard WeaveLinks.isWoven(artifact), let text = artifact else { return nil }
-        let words = WeaveLinks.withoutThreadList(text).split { $0.isWhitespace }.count
-        return (ResultFile.filename(for: title), "Woven piece \u{00B7} \(words) \(words == 1 ? "word" : "words")")
+    /// has as a file (the item's title, .md) and the day it was woven (nothing when that is not known). The weave
+    /// glyph on the row says what it is. nil when the item's result is not a woven piece.
+    static func wovenRow(title: String, artifact: String?, date: Date? = nil) -> (name: String, detail: String)? {
+        guard WeaveLinks.isWoven(artifact) else { return nil }
+        return (ResultFile.filename(for: title), date.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
     }
     /// The row for an item's result (what the AI brought back), which is listed with the item's attachments as a
-    /// file: its name as a file, what it is and its length. A woven piece is one kind of result. nil with no result.
-    static func resultRow(title: String, artifact: String?) -> (name: String, detail: String, woven: Bool)? {
-        if let w = wovenRow(title: title, artifact: artifact) { return (w.name, w.detail, true) }
+    /// file: its name as a file, what it is and its length. A woven piece is one kind of result, and shows the day
+    /// it was woven (`wovenDate`) in place of those. nil with no result.
+    static func resultRow(title: String, artifact: String?, wovenDate: Date? = nil) -> (name: String, detail: String, woven: Bool)? {
+        if let w = wovenRow(title: title, artifact: artifact, date: wovenDate) { return (w.name, w.detail, true) }
         guard let text = artifact?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         let words = text.split { $0.isWhitespace }.count
         return (ResultFile.filename(for: title), "AI result \u{00B7} \(words) \(words == 1 ? "word" : "words")", false)
@@ -277,7 +278,9 @@ struct AttachmentList<ResultText: View>: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(r.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
-                        Text(r.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
+                        if !r.detail.isEmpty {
+                            Text(r.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -286,7 +289,7 @@ struct AttachmentList<ResultText: View>: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(r.name + ", " + r.detail)
+            .accessibilityLabel((r.woven ? "Woven piece, " : "") + r.name + (r.detail.isEmpty ? "" : ", " + r.detail))
             .accessibilityHint("Opens the result full screen")
             .contextMenu {
                 Button { onOpenResult?() } label: { Label("Open", systemImage: "arrow.up.forward.square") }
