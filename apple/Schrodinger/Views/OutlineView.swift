@@ -2682,7 +2682,7 @@ struct NodeRow: View {
                 .disabled(empty || working)
                 .help("Apply a prompt").accessibilityLabel("Apply a prompt")
             // Notes: shows the notes under the title and puts the cursor there. Lit while the item has notes.
-            FieldIcon(systemImage: "note.text", on: !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, width: ItemField.compact) { openNote() }
+            FieldIcon(systemImage: "text.alignleft", on: !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, width: ItemField.compact) { openNote() }
                 .help(showNote ? "Edit the notes" : "Add notes").accessibilityLabel("Notes")
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
