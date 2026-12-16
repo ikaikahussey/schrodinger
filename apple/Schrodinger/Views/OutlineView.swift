@@ -1414,7 +1414,7 @@ struct OutlineView: View {
         let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
         VStack(alignment: .leading, spacing: 10) {
             if let z = zoomed {
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false)
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true)
             }
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
@@ -1473,7 +1473,7 @@ struct OutlineView: View {
         .id(n.id)   // scroll target for reveal()
     }
 
-    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true) -> AnyView {
+    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false) -> AnyView {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
@@ -1501,7 +1501,8 @@ struct OutlineView: View {
                     zoomed: n.id == zoomID,
                     attachments: files[n.id] ?? [],
                     links: links[n.id] ?? [],
-                    suggestions: advice[n.id] ?? [])
+                    suggestions: advice[n.id] ?? [],
+                    focusCard: focusCard)
                 // Rails: one per ancestor, and the item's own from under its mark while its children are on screen.
                 .background { RailLines(trail: trail, own: open && !children.isEmpty ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
@@ -2074,6 +2075,9 @@ struct NodeRow: View {
     var links: [ItemLink] = []
     /// The AI's open suggestions about this item, shown in its field with Accept and Dismiss buttons.
     var suggestions: [Proposal] = []
+    /// The Console theme's focused (zoomed-into) item: shown closed as a card, its title large, with its notes,
+    /// attachments and linked items on show without opening it. Tapping it opens it to edit, as any row.
+    var focusCard = false
     @Environment(\.openURL) private var openURL
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotos = false
@@ -2169,6 +2173,31 @@ struct NodeRow: View {
     private var infoOpen: Bool { sel.infoID == node.id }
     /// The item is open: its row is the item field (text, notes, and the controls along the field's bottom edge).
     private var open: Bool { infoOpen || editing }
+    /// The item is shown as the Console theme's focus card (focused on, and not open to edit).
+    private var showcase: Bool { NodeRow.showsFocusCard(focusCard: focusCard, open: open) }
+    nonisolated static func showsFocusCard(focusCard: Bool, open: Bool) -> Bool { focusCard && !open }
+    /// The notes as the focus card shows them: trimmed, with runs of blank lines closed up; nil when there are none.
+    nonisolated static func focusNotes(_ notes: String) -> String? {
+        var lines: [String] = []
+        for l in notes.components(separatedBy: .newlines) {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty && (lines.last?.isEmpty ?? true) { continue }
+            lines.append(t.isEmpty ? "" : l)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+    /// The focus card's line of facts under the title: the due date and how many items are under it.
+    nonisolated static func focusFacts(due: Date?, children: Int) -> String {
+        var parts: [String] = []
+        if let due { parts.append("DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
+        if children > 0 { parts.append("\(children) \(children == 1 ? "ITEM" : "ITEMS")") }
+        return parts.joined(separator: "  \u{00B7}  ")
+    }
+    /// The notes with inline Markdown (bold, italics, code, links) drawn; plain text when they don't parse.
+    private func styledNotes(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
 
     /// The AI is working on this item now.
     private var working: Bool { jobs.isLive(node.id) }
@@ -2336,7 +2365,9 @@ struct NodeRow: View {
             // Open: the text is a field, inside the item field.
             if !open {
                 Text(title.isEmpty ? "New item" : title)
-                    .font(titleFont)
+                    .font(showcase ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
+                    .lineSpacing(showcase ? 2 : 0)
+                    .fixedSize(horizontal: false, vertical: showcase)
                     .strikethrough(done)
                     .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2349,6 +2380,16 @@ struct NodeRow: View {
                     #else
                     .simultaneousGesture(handleGesture())
                     #endif
+                if showcase {
+                    let facts = NodeRow.focusFacts(due: node.due, children: hasChildren ? childCount : 0)
+                    if !facts.isEmpty {
+                        Text(facts)
+                            .font(PanelPalette.label(.caption))
+                            .tracking(0.6)
+                            .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
+                            .padding(.top, 2)
+                    }
+                }
             } else {
             // Open: the title at the field's full width, with the item's controls on their own line below it.
             VStack(alignment: .leading, spacing: 6) {
@@ -2418,10 +2459,27 @@ struct NodeRow: View {
                     }
                     .onSubmit { noteReturn() }
             }
+            // The focus card's notes: read here without opening the item; a tap opens it to edit them.
+            if showcase, let text = NodeRow.focusNotes(noteSource) {
+                Text(styledNotes(text))
+                    .font(Appearance.shared.font.font(.body))
+                    .lineSpacing(4)
+                    .foregroundStyle(Color.ink.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
+                    .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) }
+                    .contentShape(Rectangle())
+                    .onTapGesture { tapped() }
+                    .accessibilityLabel("Notes")
+                    .accessibilityValue(text)
+                    .accessibilityHint("Opens the item to edit its notes")
+            }
             // The item's result (what the AI brought back, a woven piece included) is listed with its attachments,
-            // as a file; its text is shown under its row when asked for.
-            let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact, wovenDate: WeaveLinks.isWoven(node.artifact) ? store.wovenDate(of: node) : nil) : nil
-            if open && (!attachments.isEmpty || resultFile != nil) {
+            // as a file; its text is shown under its row when asked for. The focus card lists them too.
+            let resultFile = open || showcase ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact, wovenDate: WeaveLinks.isWoven(node.artifact) ? store.wovenDate(of: node) : nil) : nil
+            if (open || showcase) && (!attachments.isEmpty || resultFile != nil) {
                 AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id },
                                onDeleteResult: { store.removeResult(of: node); store.save() }, editing: open,
                                onOpen: { a in openAttachment(a) },
@@ -2429,7 +2487,7 @@ struct NodeRow: View {
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true },
                                resultText: { ItemSheetBody(node: node) })
             }
-            if open && !links.isEmpty {
+            if (open || showcase) && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
                 ItemLinkList(links: links,
                              onOpen: { other in let id = other.id; commit(); sel.open(id) },
@@ -2441,13 +2499,17 @@ struct NodeRow: View {
             }
             // Open: the column is the item field, one rounded block holding the text and, along its bottom edge, the
             // controls. It reaches left by its own inset so the text stays where it was.
-            .padding(.horizontal, open ? ItemField.inset : 0)
-            .padding(.top, open ? ItemField.top : 0)
-            .padding(.bottom, open ? ItemField.top : 0)
-            .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .padding(.leading, open ? -ItemField.inset : 0)
+            // The focus card is a field too, a little roomier, with a stripe of the item's color down its left edge.
+            .padding(.horizontal, open || showcase ? ItemField.inset : 0)
+            .padding(.top, open ? ItemField.top : showcase ? ItemField.top + 4 : 0)
+            .padding(.bottom, open ? ItemField.top : showcase ? ItemField.top + 2 : 0)
+            .background(open || showcase ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .leading) {
+                if showcase { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
+            }
+            .padding(.leading, open || showcase ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
-            .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
+            .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : showcase ? ItemField.top + 4 : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
             Spacer(minLength: 6)
             marker.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] }
             if showsAIControl { aiControl.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] } }

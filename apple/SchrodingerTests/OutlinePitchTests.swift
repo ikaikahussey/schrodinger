@@ -73,4 +73,27 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 90), in: keys))
         XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 300), in: keys))
     }
+
+    /// Console: the focused item shows as a card (notes, attachments on show) until it is opened to edit.
+    func testFocusCardShowsOnlyWhileClosed() {
+        XCTAssertTrue(NodeRow.showsFocusCard(focusCard: true, open: false))
+        XCTAssertFalse(NodeRow.showsFocusCard(focusCard: true, open: true))
+        XCTAssertFalse(NodeRow.showsFocusCard(focusCard: false, open: false))
+    }
+
+    func testFocusNotesTrimAndCloseUpBlankLines() {
+        XCTAssertNil(NodeRow.focusNotes(""))
+        XCTAssertNil(NodeRow.focusNotes("  \n \n"))
+        XCTAssertEqual(NodeRow.focusNotes("\nFirst\n\n\n\nSecond\n\n"), "First\n\nSecond")
+        XCTAssertEqual(NodeRow.focusNotes("One\n  indented"), "One\n  indented")
+    }
+
+    func testFocusFacts() {
+        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 0), "")
+        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 1), "1 ITEM")
+        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 4), "4 ITEMS")
+        let due = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24))!
+        XCTAssertTrue(NodeRow.focusFacts(due: due, children: 2).hasPrefix("DUE "))
+        XCTAssertTrue(NodeRow.focusFacts(due: due, children: 2).hasSuffix("2 ITEMS"))
+    }
 }
