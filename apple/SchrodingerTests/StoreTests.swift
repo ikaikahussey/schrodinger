@@ -742,11 +742,12 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(SavedView(json: "not json"))
     }
 
-    /// The top bar: hidden when dismissed (never while a search is on); dismissed by a clear upward swipe.
-    func testTopBarHidingAndTheSwipeThatDismissesIt() {
-        XCTAssertTrue(OutlineView.showsTopBar(hidden: false, searching: false))
-        XCTAssertFalse(OutlineView.showsTopBar(hidden: true, searching: false))
-        XCTAssertTrue(OutlineView.showsTopBar(hidden: true, searching: true))
+    /// The one nav (bottom right): put away with the bar (never while a search is on); the upward swipe test that,
+    /// turned over, puts the bar away.
+    func testNavHidingAndTheUpwardSwipe() {
+        XCTAssertTrue(OutlineView.showsNav(hidden: false, searching: false))
+        XCTAssertFalse(OutlineView.showsNav(hidden: true, searching: false))
+        XCTAssertTrue(OutlineView.showsNav(hidden: true, searching: true))
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: -80, dy: -30), "sideways")
