@@ -96,7 +96,8 @@ export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH APPLE_TEAM_ID
       echo "--- archive $P"
       xcodebuild -project Schrodinger.xcodeproj -scheme Schrodinger_$P -configuration Release -destination "generic/platform=$P" -archivePath "build/$P.xcarchive" archive CURRENT_PROJECT_VERSION=$BN "${AUTH[@]}" 2>&1 | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)|\*\* " | sort -u
       # Export with manual signing: local Apple Distribution cert + the App Store profile asc_prepare.py installed.
-      if [ "$P" = iOS ]; then PROF="$IOS_PROFILE"; INSTALLER=""; else PROF="$MAC_PROFILE"; INSTALLER="<key>installerSigningCertificate</key><string>3rd Party Mac Developer Installer</string>"; fi
+      # iOS also carries the widget extension (org.schrodinger.app.widget), signed with its own profile.
+      if [ "$P" = iOS ]; then PROF="$IOS_PROFILE"; INSTALLER=""; EXTRA="<key>org.schrodinger.app.widget</key><string>${WIDGET_PROFILE:-}</string>"; else PROF="$MAC_PROFILE"; INSTALLER="<key>installerSigningCertificate</key><string>3rd Party Mac Developer Installer</string>"; EXTRA=""; fi
       cat > "build/export-$P.plist" <<EOP
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -107,7 +108,7 @@ export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH APPLE_TEAM_ID
   <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
   $INSTALLER
-  <key>provisioningProfiles</key><dict><key>org.schrodinger.app</key><string>$PROF</string></dict>
+  <key>provisioningProfiles</key><dict><key>org.schrodinger.app</key><string>$PROF</string>$EXTRA</dict>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>

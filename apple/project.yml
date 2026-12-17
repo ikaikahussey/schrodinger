@@ -19,6 +19,12 @@ targets:
     platform: [iOS, macOS]
     sources:
       - path: Schrodinger
+      # Code shared with the widget extension: the widget's data and the check-off action.
+      - path: Shared
+    # The Home Screen / Lock Screen widgets (iPhone and iPad only).
+    dependencies:
+      - target: SchrodingerWidget
+        platforms: [iOS]
     info:
       path: Schrodinger/Resources/Info.plist
       properties:
@@ -39,6 +45,12 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.item, public.data, public.content]
         LSSupportsOpeningDocumentsInPlace: true
+        # schrodinger://item/<id> and schrodinger://new: taps on the widget (Shared/WidgetData.swift, WidgetLink).
+        CFBundleURLTypes:
+          - CFBundleURLName: org.schrodinger.app
+            CFBundleURLSchemes: [schrodinger]
+        # The Keychain group the app shares with the widget (WidgetVault).
+        SchrodingerKeychainGroup: $(AppIdentifierPrefix)org.schrodinger.app
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -55,6 +67,30 @@ targets:
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Schrodinger/Resources/Schrodinger-macOS.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: org.schrodinger.app
         ENABLE_PREVIEWS: YES
+  # Home Screen widget (outline: check off, open an item's children, page, + quick note) and Lock Screen widget
+  # (next dated items). Reads the outline the app writes to the shared Keychain group; see Shared/WidgetData.swift.
+  SchrodingerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SchrodingerWidget
+      - path: Shared
+    info:
+      path: SchrodingerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Schrodinger
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SchrodingerKeychainGroup: $(AppIdentifierPrefix)org.schrodinger.app
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.schrodinger.app.widget
+        CODE_SIGN_ENTITLEMENTS: SchrodingerWidget/SchrodingerWidget.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   SchrodingerTests:
     type: bundle.unit-test
     platform: [iOS, macOS]
