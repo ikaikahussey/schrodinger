@@ -4,9 +4,13 @@ import SwiftData
 
 @MainActor
 final class WidgetTests: XCTestCase {
+    /// Held for the whole test: a context whose container is gone traps on its next fetch.
+    private var container: ModelContainer?
+
     func makeStore() throws -> (ModelContainer, Store) {
         let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])
         let c = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        container = c
         return (c, Store(c.mainContext))
     }
 
