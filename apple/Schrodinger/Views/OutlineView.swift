@@ -209,8 +209,8 @@ struct OutlineView: View {
             .overlay(alignment: .topLeading) { if harp { harpBoard } }
         }
         .scrollDisabled(drag.id != nil || harp)
-        // The nav: a column of round buttons down the right edge, at the top (see `navColumn`).
-        .overlay(alignment: .topTrailing) { navColumnPlaced }
+        // The nav: a column of round buttons at the right edge, low on the screen, the logo at its foot (see `navColumn`).
+        .overlay(alignment: .bottomTrailing) { navColumnPlaced }
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
@@ -447,29 +447,26 @@ struct OutlineView: View {
     private static let navColumnWidth: CGFloat = 56
     /// The right-edge inset is a system strip (status and dock down the side), wide enough to hold the column.
     nonisolated static func hasSideStrip(_ trailingInset: CGFloat) -> Bool { trailingInset >= 40 }
-    /// How far down the screen the column starts, in a system strip: below the system's own elements (its pill,
-    /// the time and status), as a share of the height.
-    nonisolated static let sideStripTop: CGFloat = 0.34
-
-    /// The nav column, placed: in the system strip down the right edge, under its elements, where there is one;
-    /// otherwise at the top right of the outline.
+    /// The nav column, placed: at the right edge, justified to the bottom (just above the bottom bar), in the
+    /// system strip down the right edge where there is one.
     private var navColumnPlaced: some View {
         GeometryReader { g in
             let strip = Self.hasSideStrip(g.safeAreaInsets.trailing)
             navColumn(zoomed: zoomID.flatMap { store.node($0) })
                 .frame(width: strip ? g.safeAreaInsets.trailing : Self.navColumnWidth)
-                .padding(.top, strip ? g.size.height * Self.sideStripTop : 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 // The outline leaves room for the column only where there is no strip to put it in.
                 .onChange(of: g.safeAreaInsets.trailing, initial: true) { _, v in sideStrip = v }
         }
         .ignoresSafeArea(.container, edges: .trailing)
     }
 
-    /// The one nav, the same on every device: round buttons one above another. The main button (+, or the
-    /// checkmark while an item is open) on top; under it search, fold all (hold: xylophone), the menu, up a level
-    /// (zoomed in) and the logo (the whole outline). Put away with the bottom bar, except the checkmark. While the
-    /// search is out its field is at the bottom, above the keyboard.
+    /// The one nav, the same on every device: round buttons one above another, justified to the bottom. The main
+    /// button (+, or the checkmark while an item is open) on top; under it search, fold all (hold: xylophone), the
+    /// menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
+    /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
+    /// field is at the bottom, above the keyboard.
     @ViewBuilder
     private func navColumn(zoomed z: Node?) -> some View {
         let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
@@ -479,6 +476,7 @@ struct OutlineView: View {
                 cornerControl(barShown: shown)
                 if shown {
                     navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
+                    logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
         }
@@ -488,7 +486,7 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.25), value: zoomID)
     }
 
-    /// The nav's small controls, one above another on a capsule: search, fold all, menu, up a level, the logo.
+    /// The nav's small controls, one above another on a capsule: search, fold all, menu, up a level.
     private func navCluster(_ z: Node?) -> some View {
         VStack(spacing: 6) {
             if !searchShown {
@@ -505,17 +503,23 @@ struct OutlineView: View {
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
-    /// Where the outline is: zoomed in, an up arrow (up one level; from a top-level item, the whole outline); then
-    /// the logo (tap it for the whole outline).
+    /// Zoomed in: an up arrow (up one level; from a top-level item, the whole outline).
     @ViewBuilder
     private func navPlace(_ z: Node?) -> some View {
-        let h = Self.headerHeight + 4
         if let z {
             smallNavButton("chevron.up", fill: PanelPalette.rose, label: "Up one level",
                            help: "Up one level, out of \u{201C}\((z.title.isEmpty ? "Untitled" : z.title))\u{201D}") { backOneLevel() }
         }
+    }
+
+    /// The foot of the nav: the logo (tap it for the whole outline) on a block in the accent color, rounded on the
+    /// left and running out to the right edge of the screen.
+    private func logoTab(_ z: Node?) -> some View {
         Button { zoom(to: nil) } label: {
-            CatLogo().frame(width: 26, height: 26).frame(width: h, height: h).contentShape(Circle())
+            CatLogo().frame(width: 30, height: 30)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(PanelPalette.orange).panelBlink(34) }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut("[", modifiers: .command)
