@@ -32,6 +32,9 @@ struct OutlineView: View {
     @FocusState private var searchFocused: Bool
     /// The search field is out (the nav's magnifying glass was tapped). It stays out while it has focus or text.
     @State private var searchOpen = false
+    /// Width of the system's strip down the right edge (a phone whose status and dock run down the side), 0 where
+    /// there is none. The nav column sits in that strip, under the system's own elements.
+    @State private var sideStrip: CGFloat = 0
     /// The on-screen keyboard is showing (iPhone/iPad).
     @State private var keyboardUp = false
     /// Import: the file picker is up; and what went wrong with the last import, if anything.
@@ -191,7 +194,7 @@ struct OutlineView: View {
             .environment(\.xylophone, harp)
             .opacity(harpOpen ? 0 : 1)
             // Squares start at the first pixel on the left; text keeps its margin on the right.
-            .padding(.trailing, 16).padding(.top, 8)
+            .padding(.trailing, 16 + (Self.hasSideStrip(sideStrip) ? 0 : Self.navColumnWidth)).padding(.top, 8)
             .coordinateSpace(name: "outline")
             .onPreferenceChange(RowFrameKey.self) { v in Task { @MainActor in drag.frames = v } }
             .onPreferenceChange(MarkFrameKey.self) { v in Task { @MainActor in drag.marks = v } }
@@ -206,6 +209,8 @@ struct OutlineView: View {
             .overlay(alignment: .topLeading) { if harp { harpBoard } }
         }
         .scrollDisabled(drag.id != nil || harp)
+        // The nav: a column of round buttons down the right edge, at the top (see `navColumn`).
+        .overlay(alignment: .topTrailing) { navColumnPlaced }
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
@@ -379,7 +384,7 @@ struct OutlineView: View {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            // The nav, bottom right: search, path, fold, menu and +, in one row (see `navRow`).
+            // The search field, when it is out (the nav itself is the column down the right edge).
             navRow(zoomed: zoomID.flatMap { store.node($0) })
             // The two ridges, always the top of the bar, shown or put away. Not while typing.
             if !keyboardUp {
@@ -411,15 +416,10 @@ struct OutlineView: View {
     /// The search field is out: opened from the nav, being typed in, or holding a search.
     private var searchShown: Bool { searchOpen || searchFocused || !search.isEmpty }
 
-    /// The one nav, the same on iPhone, iPad and Mac: a row in the bottom right corner, over the outline and just
-    /// above the bar's grip. From the left: the logo (tap: the whole outline) and the zoomed item's place (tap "…" to
-    /// go up a level), search, fold all (hold: xylophone), the menu, and the corner button ("+", or the checkmark
-    /// while an item is open). With the search out, the field takes the row, with the filters and tags above it,
-    /// and rides above the keyboard. While an item is being typed in, only the checkmark. Put away with the bar,
-    /// except the checkmark and a search that is on.
+    /// The search, when it is out: a field across the bottom of the screen, with the filters and tags above it,
+    /// riding above the keyboard. (The rest of the nav is the column down the right edge: see `navColumn`.)
     @ViewBuilder
     private func navRow(zoomed z: Node?) -> some View {
-        let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
         VStack(alignment: .trailing, spacing: 6) {
             // Not while an item is being typed in: the keyboard needs the room.
@@ -436,31 +436,68 @@ struct OutlineView: View {
                 .padding(.leading, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !(searchShown && searchFocused) && (shown || editing) && !(keyboardUp && !editing) {
-                HStack(alignment: .center, spacing: 8) {
-                    Spacer(minLength: 0)
-                    if shown && !(keyboardUp && editing) {
-                        navCluster(z)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                    cornerControl(barShown: shown)
-                }
-            }
         }
         .padding(.trailing, 16).padding(.bottom, 12)
         .animation(.snappy(duration: 0.25), value: zoomID)
     }
 
-    /// The nav's small controls, on one capsule: logo and place, search, fold all, menu.
+    /// Size of the main buttons (+, the checkmark), at the top of the nav column.
+    private static let cornerSize: CGFloat = 46
+    /// Room the outline leaves at its right for the nav column, where there is no system strip to put it in.
+    private static let navColumnWidth: CGFloat = 56
+    /// The right-edge inset is a system strip (status and dock down the side), wide enough to hold the column.
+    nonisolated static func hasSideStrip(_ trailingInset: CGFloat) -> Bool { trailingInset >= 40 }
+    /// How far down the screen the column starts, in a system strip: below the system's own elements (its pill,
+    /// the time and status), as a share of the height.
+    nonisolated static let sideStripTop: CGFloat = 0.34
+
+    /// The nav column, placed: in the system strip down the right edge, under its elements, where there is one;
+    /// otherwise at the top right of the outline.
+    private var navColumnPlaced: some View {
+        GeometryReader { g in
+            let strip = Self.hasSideStrip(g.safeAreaInsets.trailing)
+            navColumn(zoomed: zoomID.flatMap { store.node($0) })
+                .frame(width: strip ? g.safeAreaInsets.trailing : Self.navColumnWidth)
+                .padding(.top, strip ? g.size.height * Self.sideStripTop : 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                // The outline leaves room for the column only where there is no strip to put it in.
+                .onChange(of: g.safeAreaInsets.trailing, initial: true) { _, v in sideStrip = v }
+        }
+        .ignoresSafeArea(.container, edges: .trailing)
+    }
+
+    /// The one nav, the same on every device: round buttons one above another. The main button (+, or the
+    /// checkmark while an item is open) on top; under it search, fold all (hold: xylophone), the menu, up a level
+    /// (zoomed in) and the logo (the whole outline). Put away with the bottom bar, except the checkmark. While the
+    /// search is out its field is at the bottom, above the keyboard.
+    @ViewBuilder
+    private func navColumn(zoomed z: Node?) -> some View {
+        let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
+        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
+        VStack(spacing: 10) {
+            if !searchFocused && (shown || editing) {
+                cornerControl(barShown: shown)
+                if shown {
+                    navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: shown)
+        .animation(.snappy(duration: 0.22), value: searchShown)
+        .animation(.snappy(duration: 0.18), value: editing)
+        .animation(.snappy(duration: 0.25), value: zoomID)
+    }
+
+    /// The nav's small controls, one above another on a capsule: search, fold all, menu, up a level, the logo.
     private func navCluster(_ z: Node?) -> some View {
-        HStack(spacing: 6) {
-            navPlace(z)
+        VStack(spacing: 6) {
             if !searchShown {
                 smallNavButton("magnifyingglass", fill: Color.primary.opacity(0.1), label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
             foldAllButton
             if !searchShown { filterMenu }
+            navPlace(z)
         }
         .padding(4)
         .background { Capsule().fill(Color.canvas) }
@@ -468,36 +505,23 @@ struct OutlineView: View {
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
-    /// Where the outline is: the logo (tap it for the whole outline), then, zoomed in, "…" for the levels above
-    /// (tap it to go up one) and the zoomed item's name.
+    /// Where the outline is: zoomed in, an up arrow (up one level; from a top-level item, the whole outline); then
+    /// the logo (tap it for the whole outline).
     @ViewBuilder
     private func navPlace(_ z: Node?) -> some View {
         let h = Self.headerHeight + 4
+        if let z {
+            smallNavButton("chevron.up", fill: PanelPalette.rose, label: "Up one level",
+                           help: "Up one level, out of \u{201C}\((z.title.isEmpty ? "Untitled" : z.title))\u{201D}") { backOneLevel() }
+        }
         Button { zoom(to: nil) } label: {
             CatLogo().frame(width: 26, height: 26).frame(width: h, height: h).contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .keyboardShortcut("[", modifiers: .command)
         .allowsHitTesting(z != nil)
         .help(z == nil ? "Schrodinger" : "All items")
         .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
-        if let z {
-            if z.parentID != nil {
-                Button { backOneLevel() } label: {
-                    Text("\u{2026}").font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: PanelPalette.rose))
-                        .padding(.horizontal, 8).frame(height: h).background { Capsule().fill(PanelPalette.rose).panelBlink(12) }
-                }
-                .help("Up one level")
-                .accessibilityLabel("Up one level")
-            }
-            Text((z.title.isEmpty ? "Untitled" : z.title).uppercased())
-                .font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
-                .lineLimit(1).truncationMode(.tail)
-                .padding(.horizontal, 10).frame(height: h)
-                .frame(maxWidth: 140)
-                .background { Capsule().fill(PanelPalette.peach).panelBlink(13) }
-                .layoutPriority(-1)
-                .accessibilityAddTraits(.isHeader)
-        }
     }
 
     /// A small round button of the nav, the size of the menu and fold buttons.
@@ -1111,9 +1135,9 @@ struct OutlineView: View {
     private func cornerButton(_ title: String, systemImage: String, fill: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(PanelPalette.text(on: fill))
-                .frame(width: 54, height: 54)
+                .frame(width: Self.cornerSize, height: Self.cornerSize)
                 .background { Circle().fill(fill).panelBlink(32) }
                 .contentShape(Circle())
         }
@@ -1131,9 +1155,9 @@ struct OutlineView: View {
     private func okButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "checkmark")
-                .font(.system(size: 22, weight: .heavy))
+                .font(.system(size: 20, weight: .heavy))
                 .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
-                .frame(width: 54, height: 54)
+                .frame(width: Self.cornerSize, height: Self.cornerSize)
                 .background { Circle().fill(PanelPalette.peach) }
                 .contentShape(Circle())
         }
