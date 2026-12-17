@@ -2,7 +2,7 @@ import SwiftUI
 
 // The Console theme's outline: the items at the current level as a grid of tiles, not a list. Tap a tile to zoom
 // into its item; the item then sits at the top as its own row (to read, edit, hand to the AI) and the items under it
-// are the tiles. Back out with the path in the top bar, a swipe right or a pinch, as anywhere.
+// are the tiles. Back out with the path in the top bar, a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below). Its shape is chosen in Settings (Appearance
@@ -186,8 +186,8 @@ struct MosaicLayout: Layout {
 
 // MARK: - Back swipe
 
-/// The outline's back swipe, on the whole page: a swipe right (quick, or in the grid slow and long) goes back one
-/// level. Reports the drag as it goes (for the arrow, `arrow`, drawn at the left edge) and whether it counted when it
+/// The outline's up-a-level swipe, on the whole page: a swipe left (quick, or in the grid slow and long) goes up one
+/// level. Reports the drag as it goes (for the arrow, `arrow`, drawn at the right edge) and whether it counted when it
 /// ends. (On the Mac, Back and Forward through where the outline has been are HistoryNavigation's.)
 struct BackSwipe: ViewModifier {
     let allowSlow: Bool
@@ -208,7 +208,7 @@ struct BackSwipe: ViewModifier {
                 .onChanged { v in changed(v.translation) }
                 .onEnded { v in ended(isBack(v)) })
             #endif
-            .overlay(alignment: .leading) { arrow }
+            .overlay(alignment: .trailing) { arrow }
     }
 
     #if os(macOS)
