@@ -24,7 +24,9 @@ struct ClaudeProvider: LanguageModelProvider {
 
     func complete(system: String, prompt: String) async throws -> String {
         let r = try await post(["model": model, "max_tokens": 1500, "system": system, "messages": [["role": "user", "content": prompt]]])
-        return Self.text(of: r)
+        let text = Self.text(of: r)
+        guard !text.isEmpty else { throw EmptyReplyError(reply: EmptyReply.claude(r, model: model)) }
+        return text
     }
 
     func draft(_ req: DraftRequest) async throws -> DraftResult {
@@ -36,7 +38,11 @@ struct ClaudeProvider: LanguageModelProvider {
             let content = r["content"] as? [[String: Any]] ?? []
             messages.append(["role": "assistant", "content": content])
             let uses = content.filter { $0["type"] as? String == "tool_use" }
-            if uses.isEmpty { return DraftResult(artifact: Self.text(of: r).isEmpty ? "(agent returned no draft)" : Self.text(of: r), log: log) }
+            if uses.isEmpty {
+                let text = Self.text(of: r)
+                guard !text.isEmpty else { throw EmptyReplyError(reply: EmptyReply.claude(r, model: model)) }
+                return DraftResult(artifact: text, log: log)
+            }
             var results: [[String: Any]] = []
             for u in uses {
                 let name = u["name"] as? String ?? ""

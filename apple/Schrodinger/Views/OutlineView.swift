@@ -2146,7 +2146,8 @@ struct NodeRow: View {
     /// Children made from list lines typed in this field, innermost last, so an indented line nests under the one above.
     @State private var listTrail: [(indent: Int, id: UUID)] = []
     private var jobs: JobQueue { JobQueue.shared }
-    @State private var runFailure: String? = nil
+    /// The failed job whose details are up (the warning glyph was tapped).
+    @State private var runFailure: AgentJob? = nil
     /// The note on what the AI brought back is up (the info glyph in the item's controls was tapped).
     @State private var title: String = ""
     @State private var pull: CGFloat = 0
@@ -2255,7 +2256,7 @@ struct NodeRow: View {
         if working {
             ProgressView().controlSize(.small).frame(width: 28, height: 22).accessibilityLabel("The AI is working on this")
         } else if let failed = jobs.failure(for: node.id) {
-            rowGlyph("exclamationmark.triangle.fill", label: failed.failedLead, help: failed.failedLead + ": tap for details") { runFailure = failed.error }
+            rowGlyph("exclamationmark.triangle.fill", label: failed.failedLead, help: failed.failedLead + ": tap for details") { runFailure = failed }
         } else if jobs.unseen.contains(node.id) {
             rowGlyph("sparkles.rectangle.stack.fill", label: "New result", help: "The AI's result is in: tap to open") { commit(); openItem() }
         } else if !runnable.isEmpty {
@@ -2297,6 +2298,17 @@ struct NodeRow: View {
             } else if failed {
                 Button { jobs.retry(node.id) } label: { Label("Try again", systemImage: "arrow.clockwise") }
                     .buttonStyle(StatusButtonStyle(prominent: true))
+                // The way out, when the app knows one: another model, or the facts to report.
+                #if os(macOS)
+                if job.fix == .changeModel || job.fix == .editItem {
+                    SettingsLink { Label("Settings", systemImage: "gear") }.buttonStyle(StatusButtonStyle(prominent: false))
+                }
+                #endif
+                if job.errorDetails != nil {
+                    Button { Clipboard.copy(job.failureReport) } label: { Label("Copy details", systemImage: "doc.on.doc") }
+                        .buttonStyle(StatusButtonStyle(prominent: false))
+                        .help("Copy what happened, to paste into a bug report")
+                }
                 Button("Dismiss") { jobs.dismissFailure(node.id) }
                     .buttonStyle(StatusButtonStyle(prominent: false))
             }
@@ -2591,10 +2603,11 @@ struct NodeRow: View {
         .sheet(item: $viewing) { a in
             AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }
         }
-        .alert("The hand-off did not finish", isPresented: Binding(get: { runFailure != nil }, set: { if !$0 { runFailure = nil } })) {
+        .alert(runFailure?.failedLead ?? "The AI did not finish", isPresented: Binding(get: { runFailure != nil }, set: { if !$0 { runFailure = nil } })) {
             Button("Try again") { jobs.retry(node.id) }
+            if let f = runFailure, f.errorDetails != nil { Button("Copy details") { Clipboard.copy(f.failureReport) } }
             Button("OK", role: .cancel) { jobs.dismissFailure(node.id) }
-        } message: { Text(runFailure ?? "") }
+        } message: { Text(runFailure.map { $0.error.isEmpty ? "Did not finish." : $0.error } ?? "") }
         .onChange(of: focused.wrappedValue) { old, new in
             if new == node.id { sel.nodeID = node.id; sel.infoID = node.id; if editRequest == node.id { editRequest = nil } }
             if old == node.id && new != node.id {

@@ -54,7 +54,9 @@ struct LocalProvider: LanguageModelProvider {
 
     func complete(system: String, prompt: String) async throws -> String {
         let r = try await post(["model": model, "stream": false, "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]]])
-        return Self.text(of: Self.message(of: r))
+        let text = Self.text(of: Self.message(of: r))
+        guard !text.isEmpty else { throw EmptyReplyError(reply: EmptyReply.local(finish: Self.finishReason(of: r), model: model)) }
+        return text
     }
 
     func draft(_ req: DraftRequest) async throws -> DraftResult {
@@ -76,7 +78,8 @@ struct LocalProvider: LanguageModelProvider {
             let calls = Self.toolCalls(of: msg)
             if calls.isEmpty {
                 let t = Self.text(of: msg)
-                return DraftResult(artifact: t.isEmpty ? "(the model returned no draft)" : t, log: log)
+                guard !t.isEmpty else { throw EmptyReplyError(reply: EmptyReply.local(finish: Self.finishReason(of: r), model: model)) }
+                return DraftResult(artifact: t, log: log)
             }
             messages.append(msg)
             for c in calls {
@@ -99,6 +102,11 @@ struct LocalProvider: LanguageModelProvider {
 
     static func toolsJSON(_ tools: [AgentToolSpec]) -> [[String: Any]] {
         tools.map { ["type": "function", "function": ["name": $0.name, "description": $0.description, "parameters": $0.schema]] }
+    }
+
+    /// Why the server stopped: "stop", "length", "content_filter", "tool_calls"; nil when it does not say.
+    static func finishReason(of reply: [String: Any]) -> String? {
+        (reply["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String
     }
 
     static func message(of reply: [String: Any]) -> [String: Any] {

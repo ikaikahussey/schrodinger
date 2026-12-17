@@ -35,6 +35,10 @@ struct ResultsView: View {
                 if job.status == .failed, let id = job.nodeID {
                     Button { queue.retry(id) } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(StatusButtonStyle(prominent: true))
                 }
+                if job.status == .failed, let details = job.errorDetails {
+                    Text(details).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Button { Clipboard.copy(job.failureReport) } label: { Label("Copy details", systemImage: "doc.on.doc") }.buttonStyle(StatusButtonStyle(prominent: false))
+                }
                 if job.live {
                     Button { queue.cancel(job.id) } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(StatusButtonStyle(prominent: true))
                 }

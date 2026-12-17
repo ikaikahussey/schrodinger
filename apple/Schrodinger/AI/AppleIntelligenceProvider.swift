@@ -23,7 +23,9 @@ struct AppleIntelligenceProvider: LanguageModelProvider {
         #if canImport(FoundationModels)
         guard Self.availability.available else { throw ProviderError.unavailable(Self.availability.reason) }
         let session = LanguageModelSession(instructions: system)
-        return try await session.respond(to: String(prompt.prefix(6000))).content
+        let text = try await session.respond(to: String(prompt.prefix(6000))).content
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EmptyReplyError(reply: EmptyReply.onDevice()) }
+        return text
         #else
         throw ProviderError.unavailable("FoundationModels not available")
         #endif
@@ -38,6 +40,7 @@ struct AppleIntelligenceProvider: LanguageModelProvider {
         let session = LanguageModelSession(tools: tools, instructions: req.system + "\nKeep answers under 600 words. When done, reply with the final draft as markdown.")
         let prompt = String(req.prompt.prefix(3000))
         let response = try await session.respond(to: prompt)
+        guard !response.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EmptyReplyError(reply: EmptyReply.onDevice()) }
         return DraftResult(artifact: response.content, log: await collector.entries)
         #else
         throw ProviderError.unavailable("FoundationModels not available")

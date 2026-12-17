@@ -24,6 +24,13 @@ struct AgentJob: Codable, Identifiable, Equatable, Sendable {
     /// What came of it, in a line.
     var summary = ""
     var error = ""
+    /// The facts behind a failure (stop reason, tokens, model), for "Copy details". Optional so a queue saved by an
+    /// earlier version still loads.
+    var errorDetails: String? = nil
+    /// What the owner can do about a failure, when the app knows (see `EmptyReply.Fix`).
+    var fix: EmptyReply.Fix? = nil
+    /// The app already ran it once more by itself after an empty reply.
+    var autoRetried: Bool? = nil
     /// Times a paused turn was continued.
     var continuations = 0
     var createdAt = Date()
@@ -55,6 +62,10 @@ struct AgentJob: Codable, Identifiable, Equatable, Sendable {
         case .done: summary.isEmpty ? "Done by the AI" : "AI: \(summary)"
         case .failed: error.isEmpty ? failedLead : "\(failedLead): \(error)"
         }
+    }
+    /// A failure as text to paste into a bug report: what the owner saw, then the facts behind it.
+    var failureReport: String {
+        [failedLead + ": " + title, error, errorDetails ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     /// What went wrong, in three words.
     var failedLead: String { kind == .weave ? "The weave failed" : kind == .prompt ? "The prompt failed" : "The hand-off failed" }
@@ -288,7 +299,16 @@ final class JobQueue {
             persist()
             post(jobID, body: ClaudeRequest.continued(body, assistantContent: content))
         case .empty:
-            fail(jobID, "The model returned nothing.")
+            let body = storedBody(jobID)
+            let reply = EmptyReply.claude(json, model: body?["model"] as? String ?? AppSettings.shared.claudeModel)
+            // A passing hiccup or a reply that ran out of room: run it once more by itself before asking the owner.
+            if reply.retriesItself, !(job.autoRetried ?? false), var body {
+                if reply.fix == .retryRoomier { body["max_tokens"] = min((body["max_tokens"] as? Int ?? 4000) * 2, ClaudeRequest.roomierTokens) }
+                if let i = jobs.firstIndex(where: { $0.id == jobID }) { jobs[i].autoRetried = true }
+                persist()
+                post(jobID, body: body); return
+            }
+            fail(jobID, reply, retried: job.autoRetried ?? false)
         }
     }
 
@@ -322,6 +342,8 @@ final class JobQueue {
                 let text = try await provider.complete(system: brief.system, prompt: ask)
                 prompted(id, text)
             }
+        } catch let e as EmptyReplyError {
+            fail(id, e.reply)
         } catch {
             fail(id, error.localizedDescription)
         }
@@ -356,7 +378,7 @@ final class JobQueue {
         guard let job = job(id), job.live, let nodeID = job.nodeID else { return }
         let s = Store(container.mainContext)
         guard let n = s.node(nodeID), !n.isDeleted else { finish(id, .done, summary: "The item was deleted before the piece came back."); return }
-        guard let piece = s.applyWeave(text, to: n) else { fail(id, "The model returned nothing."); return }
+        guard let piece = s.applyWeave(text, to: n) else { fail(id, EmptyReply.cleanedAway(kind: "weave", raw: text)); return }
         s.save()
         unseen.insert(nodeID)
         let threads = s.descendants(of: nodeID).count
@@ -381,7 +403,7 @@ final class JobQueue {
         let flagged = FlagBrief.extract(filed.text)
         let read: (text: String, moves: [OutlineMove]) = MoveBrief.asked([job.prompt ?? ""]) ? MoveBrief.extract(flagged.text) : (text: flagged.text, moves: [])
         let body = PromptParts.unfenced(read.text)
-        guard !body.isEmpty || !read.moves.isEmpty || !filed.files.isEmpty || !flagged.flags.isEmpty else { fail(id, "The model returned nothing."); return }
+        guard !body.isEmpty || !read.moves.isEmpty || !filed.files.isEmpty || !flagged.flags.isEmpty else { fail(id, EmptyReply.cleanedAway(kind: "prompt", raw: text)); return }
         let moved = s.applyMoves(read.moves, actor: .ai)
         let files = s.addAIFiles(filed.files, to: n)
         let flags = s.applyFlags(flagged.flags)
@@ -440,6 +462,15 @@ final class JobQueue {
         jobs[i].summary = summary
         jobs[i].finishedAt = Date()
         removeBody(id); persist()
+    }
+
+    /// Fails a job on a reply that held nothing usable: the message says why and what to do, the details are kept
+    /// for "Copy details". `retried`: the app had already run it once more by itself.
+    private func fail(_ id: UUID, _ reply: EmptyReply, retried: Bool = false) {
+        guard let i = jobs.firstIndex(where: { $0.id == id }), jobs[i].live else { return }
+        jobs[i].errorDetails = reply.details + (retried ? " · retried once" : "")
+        jobs[i].fix = reply.fix
+        fail(id, retried ? reply.message + " (The app already tried once more.)" : reply.message)
     }
 
     private func fail(_ id: UUID, _ message: String) {

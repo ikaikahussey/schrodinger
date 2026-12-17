@@ -45,6 +45,8 @@ enum ClaudeRequest {
     /// What a weave asks the model to be able to write, and what it asks for when the model refuses that much.
     static let weaveTokens = 16_000
     static let weaveFallbackTokens = 8_000
+    /// The most an automatic retry after a reply cut off at its length limit asks for.
+    static let roomierTokens = 32_000
 
     /// A weave: the threads go in, the piece comes back as the reply's text. No tools: the piece is made only from
     /// what is in the outline, and a reply cut off at the length limit is still a piece.
