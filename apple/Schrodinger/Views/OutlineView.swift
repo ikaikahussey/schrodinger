@@ -63,8 +63,6 @@ struct OutlineView: View {
     /// Every item's searchable text and tags, rebuilt whenever items change (see `body`). Search, filters and the
     /// counts on the filter buttons read it.
     @State private var searchIndex = SearchIndex()
-    /// The calendar box at the bottom has been pushed off screen (its tab stays, to bring it back).
-    @AppStorage("agendaPushed") private var agendaPushed = false
     /// The calendar box is open in full (swiped up): every calendared item, by day, in a sheet (iPhone/iPad).
     @State private var agendaFull = false
     #if os(macOS)
@@ -78,13 +76,11 @@ struct OutlineView: View {
         agendaFull = true
         #endif
     }
-    @AppStorage("reviewPushed") private var reviewPushed = false
-    /// The box of items the AI flagged for deletion has been pushed off the bottom of the screen.
-    @AppStorage("flagPushed") private var flagPushed = false
-    /// The bar along the bottom of the screen (the nav in its right corner, the calendar and review tabs and boxes)
-    /// is put away; a grip stays at the bottom edge. The checkmark still comes while an item is open or being typed
-    /// in, and the search stays while one is on.
-    @AppStorage("bottomBarHidden") private var bottomBarHidden = false
+    /// The nav can no longer be put away (there is no bottom bar or grip); kept for `showsNav`.
+    private let bottomBarHidden = false
+    /// Which of the nav's boxes (calendar, results to review, flagged items) is open beside it, if any.
+    @State private var navBox: NavBox? = nil
+    enum NavBox: Hashable { case calendar, review, flagged }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Xylophone mode (long press the hide/show-all button): the outline holds still, its text goes away and each
     /// item's oval becomes a key of a keyboard laid on its side; touching or running a finger across the keys plays them.
@@ -148,8 +144,6 @@ struct OutlineView: View {
     private var look: Appearance { Appearance.shared }
     /// Items with a date that are not done, soonest first.
     private var calendared: [Node] { all.filter { $0.due != nil && $0.state != .done }.sorted { $0.due! < $1.due! } }
-    /// The box shows while there are calendared items and it has not been pushed off screen.
-    private var agendaShown: Bool { !calendared.isEmpty && !agendaPushed }
     /// Items in review (the AI returned a result the owner has not approved yet), newest first. The same set as the
     /// Review filter.
     private var toReview: [Node] { ReviewBox.items(in: all) }
@@ -368,17 +362,10 @@ struct OutlineView: View {
     private var importFailed: Binding<Bool> { Binding(get: { importFailure != nil }, set: { if !$0 { importFailure = nil } }) }
     private var promptShown: Binding<Bool> { Binding(get: { sel.promptID != nil }, set: { if !$0 { sel.promptID = nil } }) }
     private var deleteAsked: Binding<Bool> { Binding(get: { sel.deleteAskID != nil }, set: { if !$0 { sel.deleteAskID = nil } }) }
-    /// Everything along the bottom of the screen, as one bar with one grip. The two ridges (`BottomBarGrip`) are its
-    /// top edge, the whole width of the screen: tap them or pull them down and the bar is put away, tap them or pull
-    /// them up and it is back. Under them, on the bar: the tabs of the boxes that were pushed off, then the boxes
-    /// (flagged items, results to review, the calendar). The boxes have no grip of their own. The bar is solid: a
-    /// touch on it never reaches the outline behind it. The corner button ("+", or the checkmark) floats over the
-    /// outline just above the bar's right end. (While typing there is no bar: only that button.)
+    /// What sits along the bottom of the screen: the quick note being written, and the search field when it is out.
+    /// There is no bar or grip: the calendar, review and flagged boxes open from the nav column (see `navBoxButtons`).
     private func bottomBar(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
-        let reviewing = toReview
-        let flagged = FlaggedItem.items(from: openProposals, store: store)
-        let solid = !bottomBarHidden && !keyboardUp
-        return VStack(alignment: .trailing, spacing: 0) {
+        VStack(alignment: .trailing, spacing: 0) {
             // The new quick note, floating over the outline (and above the keyboard) while it is being written.
             if let n = floatingNote {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
@@ -386,27 +373,8 @@ struct OutlineView: View {
             }
             // The search field, when it is out (the nav itself is the column down the right edge).
             navRow(zoomed: zoomID.flatMap { store.node($0) })
-            // The two ridges, always the top of the bar, shown or put away. Not while typing.
-            if !keyboardUp {
-                BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                // The tabs follow a finger dragging them down, and a clear downward swipe on their row puts the bar
-                // away, as a swipe up does the top bar.
-                bottomTabs(shown: solid, reviewing: reviewing.count, flagged: flagged.count)
-                    .modifier(BottomBarPull(enabled: solid) { setBottomBar(hidden: true) })
-                bottomBoxes(shown: solid, reviewing: reviewing, flagged: flagged)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.canvas)
+            // (The calendar, review and flagged boxes are in the nav column, each behind a button of its own.)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: bottomBarHidden)
-        .animation(.snappy(duration: 0.22), value: agendaShown)
-        .animation(.snappy(duration: 0.22), value: calendared.count)
-        .animation(.snappy(duration: 0.22), value: reviewing.count)
-        .animation(.snappy(duration: 0.22), value: reviewPushed)
-        .animation(.snappy(duration: 0.22), value: flagged.count)
-        .animation(.snappy(duration: 0.22), value: flagPushed)
         .animation(.snappy(duration: 0.22), value: floatingNote?.id)
         .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
         .animation(.snappy(duration: 0.22), value: searchShown)
@@ -475,6 +443,7 @@ struct OutlineView: View {
             if !searchFocused && (shown || editing) {
                 cornerControl(barShown: shown)
                 if shown {
+                    navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
                     navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
                     logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -484,6 +453,66 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.22), value: searchShown)
         .animation(.snappy(duration: 0.18), value: editing)
         .animation(.snappy(duration: 0.25), value: zoomID)
+    }
+
+    /// The boxes that used to sit along the bottom of the screen, each a round button in the nav with its count:
+    /// the calendar (dated items), results to review, items the AI flagged for deletion. A button shows only while
+    /// its box has something in it; tap it and the box opens beside the nav (its own push-off button closes it).
+    @ViewBuilder private var navBoxButtons: some View {
+        let reviewing = toReview
+        let flagged = FlaggedItem.items(from: openProposals, store: store)
+        if !calendared.isEmpty || !reviewing.isEmpty || !flagged.isEmpty {
+            VStack(spacing: 6) {
+                if !flagged.isEmpty {
+                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, fill: PanelPalette.rose, label: "Flagged for deletion") {
+                        FlagBox(items: flagged, onOpen: { id in navBox = nil; sel.open(id) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
+                                onPush: { navBox = nil })
+                    }
+                }
+                if !reviewing.isEmpty {
+                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, fill: PanelPalette.lavender, label: "Results to review") {
+                        ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil })
+                    }
+                }
+                if !calendared.isEmpty {
+                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, fill: PanelPalette.periwinkle, label: "Calendar") {
+                        AgendaBox(items: calendared, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil },
+                                  onExpand: { navBox = nil; finishTyping(); openAgenda() })
+                    }
+                }
+            }
+            .padding(4)
+            .background { Capsule().fill(Color.canvas) }
+            .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        }
+    }
+
+    /// One of the nav's box buttons: a round button with the box's glyph and a count badge; its box opens in a
+    /// popover beside it (a popover on iPhone too, not a sheet).
+    private func navBoxButton<Box: View>(_ box: NavBox, systemImage: String, count: Int, fill: Color, label: String, @ViewBuilder content: @escaping () -> Box) -> some View {
+        let open = Binding(get: { navBox == box }, set: { if !$0, navBox == box { navBox = nil } })
+        return smallNavButton(systemImage, fill: fill, label: "\(label), \(count)", help: label) {
+            finishTyping(); navBox = navBox == box ? nil : box
+        }
+        .overlay(alignment: .topLeading) {
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 9, weight: .heavy)).monospacedDigit()
+                .foregroundStyle(Color.canvas)
+                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                .background { Capsule().fill(Color.ink) }
+                .offset(x: -6, y: -4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .popover(isPresented: open, arrowEdge: .trailing) {
+            content()
+                .frame(width: 340)
+                .frame(maxHeight: 480)
+                .environment(sel)
+                .font(Appearance.shared.font.font(.body))
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
     /// The nav's small controls, one above another on a capsule: search, fold all, menu, up a level.
@@ -569,59 +598,6 @@ struct OutlineView: View {
             newItemButton { addQuickNote() }
         }
     }
-
-    /// On the bar, under its grip: the tabs of the boxes that were pushed off screen. A tab brings its box back.
-    /// No row at all when no box is pushed off.
-    @ViewBuilder
-    private func bottomTabs(shown: Bool, reviewing: Int, flagged: Int) -> some View {
-        let agenda = shown && agendaPushed && !calendared.isEmpty
-        let flag = shown && flagPushed && flagged > 0
-        let review = shown && reviewPushed && reviewing > 0
-        if agenda || flag || review {
-            HStack(alignment: .bottom, spacing: 0) {
-                if agenda {
-                    AgendaTab(count: calendared.count) { withAnimation(.snappy(duration: 0.22)) { agendaPushed = false } }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if flag {
-                    FlagTab(count: flagged) { withAnimation(.snappy(duration: 0.22)) { flagPushed = false } }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if review {
-                    ReviewTab(count: reviewing) { withAnimation(.snappy(duration: 0.22)) { reviewPushed = false } }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 4)
-            .contentShape(Rectangle())
-        }
-    }
-
-    /// The bar's boxes, under its tabs: items the AI flagged for deletion, AI results to review, the calendar. Each
-    /// can be pushed off the bottom of the screen (its tab in the row brings it back).
-    @ViewBuilder
-    private func bottomBoxes(shown: Bool, reviewing: [Node], flagged: [FlaggedItem]) -> some View {
-        // Items the AI flagged for deletion, above the other boxes: the owner deletes each or keeps it.
-        if shown && !flagPushed && !flagged.isEmpty {
-            FlagBox(items: flagged, onOpen: { sel.open($0) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
-                    onPush: { withAnimation(.snappy(duration: 0.22)) { flagPushed = true } })
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-        // AI results waiting on the owner, above the calendar box. Tap one to open its item, where the result is.
-        if shown && !reviewPushed && !reviewing.isEmpty {
-            ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen,
-                      onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { reviewPushed = true } })
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-        // Calendared items, soonest first. Not while typing (the keyboard needs the room).
-        if shown && agendaShown {
-            AgendaBox(items: calendared, onOpen: { sel.open($0) }, onPush: { withAnimation(.snappy(duration: 0.22)) { agendaPushed = true } },
-                      onExpand: { finishTyping(); openAgenda() })
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
 
     private func reveal(_ id: UUID?, _ proxy: ScrollViewProxy) {
         guard let id, let n = store.node(id) else { return }
@@ -869,10 +845,6 @@ struct OutlineView: View {
     nonisolated static func isBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { dy < -24 && abs(dy) > abs(dx) * 1.5 }
     /// A drag on the bottom row that puts it away: clearly downward, and more down than sideways.
     nonisolated static func isBottomBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { isBarDismissSwipe(dx: dx, dy: -dy) }
-    /// Puts away what is along the bottom of the screen, or brings it back.
-    private func setBottomBar(hidden: Bool) {
-        withAnimation(TopBarMotion.animation(hiding: hidden, reduceMotion: reduceMotion)) { bottomBarHidden = hidden }
-    }
 
     /// The header menu: saved views, import and export, and the rest of the app. The icon fills in while a filter
     /// is on (filters themselves are picked under the search field).
@@ -939,8 +911,6 @@ struct OutlineView: View {
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
             }
-            // The whole bar out of the way; the grip left in its place brings it back. (The grip carries the shortcut.)
-            Button { setBottomBar(hidden: !bottomBarHidden) } label: { Label(bottomBarHidden ? "Show Bar" : "Hide Bar", systemImage: "rectangle.bottomthird.inset.filled") }
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
             #else
