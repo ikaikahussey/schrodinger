@@ -7,8 +7,9 @@ import SwiftData
 /// system hands it the file's URL and `ContentView` passes it here.
 ///
 /// Each file becomes a quick note named for the file (its name without the extension), with the file attached to it,
-/// ready to be moved into the outline. iOS copies a shared file into the app's Documents/Inbox folder first; that copy
-/// is removed once the file has been stored with the note.
+/// ready to be moved into the outline. Files are opened in place (`LSSupportsOpeningDocumentsInPlace`, which macOS
+/// requires): the original is read through its security scope and left as it is. When iOS copies a shared file into
+/// the app's Documents/Inbox folder instead, that copy is removed once the file has been stored with the note.
 @MainActor
 enum SharedFiles {
     /// What became of one incoming file: the quick note made for it, or why it could not be taken.
@@ -40,7 +41,7 @@ enum SharedFiles {
         return whole.isEmpty ? "Shared file" : whole
     }
 
-    /// iOS puts a file shared to the app (when it is not opened in place) in Documents/Inbox. The app owns that copy,
+    /// iOS may put a file shared to the app in Documents/Inbox. The app owns that copy,
     /// and it is no longer needed once its bytes are in the store. Files anywhere else are left alone.
     static func removeInboxCopy(_ url: URL) {
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
