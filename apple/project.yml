@@ -29,6 +29,15 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: ["org.schrodinger.harness"]
         UIBackgroundModes: ["fetch", "processing", "remote-notification"]
         LSApplicationCategoryType: public.app-category.productivity
+        # Any file can be shared to the app (iOS share sheet, Open in…; Mac: Open With, the Dock icon). It becomes a
+        # quick note with the file attached (Store/SharedFiles.swift). Alternate: the app never claims to be a file
+        # kind's default. iOS copies the file into Documents/Inbox, removed once the file is stored.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.item, public.data, public.content]
+        LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

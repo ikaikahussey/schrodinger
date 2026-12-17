@@ -45,6 +45,8 @@ struct ContentView: View {
     @State private var sel = Selection()
     @State private var router = ReminderRouter.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// Why a file shared to the app could not be taken in (see SharedFiles).
+    @State private var shareProblem: String? = nil
 
     var body: some View {
         // The same on every platform: no sidebar or tab bar, the outline is the app. Inbox (and, on iPhone/iPad,
@@ -79,6 +81,22 @@ struct ContentView: View {
             if let id = WeaveLinks.target(of: url, among: ids) { sel.resultID = nil; sel.open(id) }
             return .handled
         })
+        // A file shared to the app (iOS share sheet, Open in…; on the Mac, Open With or the Dock icon) becomes a
+        // quick note with the file attached, and opens.
+        .onOpenURL { url in
+            guard SharedFiles.isIncomingFile(url) else { return }
+            let store = Store(AppData.container.mainContext)
+            let got = SharedFiles.receive(url, store: store)
+            store.save()
+            if let id = got.noteID { sel.open(id) } else if let p = got.problem { shareProblem = p }
+        }
+        #if os(macOS)
+        // Files opened from Finder go to the window that is already open, not a new one.
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        #endif
+        .alert("Could not add the file", isPresented: Binding(get: { shareProblem != nil }, set: { if !$0 { shareProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(shareProblem ?? "") }
         // A tapped notification opens its item.
         .onChange(of: router.openID, initial: true) { _, id in if let id { sel.open(id); router.openID = nil } }
         #if canImport(CoreSpotlight)
