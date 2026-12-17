@@ -1421,7 +1421,6 @@ struct OutlineView: View {
     }
     private func subtreeMatches(_ n: Node, kids: [UUID?: [Node]]) -> Bool { matches(n) || (kids[n.id] ?? []).contains { subtreeMatches($0, kids: kids) } }
 
-
     /// `active`: the item's project is active (paused and archived projects don't run).
     /// A deleted item (History mode) and the deleted items that were under it.
     private func tombTree(_ t: HistoryRow, depth: Int, history: OutlineHistory, trail: [Color] = []) -> AnyView {
