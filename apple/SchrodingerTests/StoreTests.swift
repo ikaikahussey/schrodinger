@@ -748,6 +748,10 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(OutlineView.showsNav(hidden: false, searching: false))
         XCTAssertFalse(OutlineView.showsNav(hidden: true, searching: false))
         XCTAssertTrue(OutlineView.showsNav(hidden: true, searching: true))
+        // The nav column goes in a system strip down the right edge only where the strip can hold it.
+        XCTAssertFalse(OutlineView.hasSideStrip(0))
+        XCTAssertFalse(OutlineView.hasSideStrip(20))
+        XCTAssertTrue(OutlineView.hasSideStrip(56))
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: -80, dy: -30), "sideways")
