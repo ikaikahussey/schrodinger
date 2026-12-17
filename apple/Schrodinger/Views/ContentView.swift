@@ -37,6 +37,9 @@ final class Selection {
     /// Counts up each time the outline's OK is tapped: the open item's row then saves everything typed in it (its
     /// text and its notes, in that order) and closes. See `OutlineView.finishItem`.
     var saveRequest = 0
+    /// Set when something outside the outline (the widget's +) asks for a new quick note: the outline makes one, opens
+    /// it for typing (as its own + does) and clears this. Seen also when the app was launched by the request.
+    var quickNoteRequested = false
     /// Show an item from anywhere in the app: switch to the outline and open its info.
     func open(_ id: UUID) { panel = .outline; nodeID = id; infoID = id; revealID = id }
 }
@@ -84,6 +87,16 @@ struct ContentView: View {
         // A file shared to the app (iOS share sheet, Open in…; on the Mac, Open With or the Dock icon) becomes a
         // quick note with the file attached, and opens.
         .onOpenURL { url in
+            // A tap on the widget: an item to show, or + for a new quick note.
+            if let target = WidgetLink.target(of: url) {
+                sel.resultID = nil
+                switch target {
+                case .item(let id): sel.open(id)
+                case .newNote: sel.panel = .outline; sel.quickNoteRequested = true
+                case .app: break
+                }
+                return
+            }
             guard SharedFiles.isIncomingFile(url) else { return }
             let store = Store(AppData.container.mainContext)
             let got = SharedFiles.receive(url, store: store)
@@ -104,7 +117,11 @@ struct ContentView: View {
         .onContinueUserActivity(CSSearchableItemActionType) { activity in if let id = SpotlightIndex.itemID(from: activity) { sel.open(id) } }
         #endif
         // Back in the foreground: time has passed, so the badge and the next notifications are brought up to date.
-        .onChange(of: scenePhase) { _, p in if p == .active { Task { await Reminders.syncAll(container: AppData.container) } } }
+        .onChange(of: scenePhase) { _, p in
+            if p == .active { Task { await Reminders.syncAll(container: AppData.container) } }
+            // The widget: bring in what was checked off on it, and leave it showing the outline as it is now.
+            if p == .active || p == .background { WidgetPublisher.applyPendingAndPublish() }
+        }
         // No global Run button: an item is handed to the AI from its own row or field (see NodeRow).
     }
 

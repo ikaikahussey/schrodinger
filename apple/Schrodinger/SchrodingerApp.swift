@@ -17,6 +17,7 @@ struct SchrodingerApp: App {
         container = c
         Reminders.configure()
         JobQueue.shared.resume()   // the AI's work queue: replies that came in while the app was closed, interrupted jobs
+        WidgetPublisher.start()    // the widgets: what was checked off on them, and a fresh copy of the outline for them
         #if os(iOS)
         // Background App Refresh keeps the badge and the next notifications for dated items up to date. It calls no
         // model and does not look over the outline: the AI works only on an item the owner hands off.
@@ -27,6 +28,7 @@ struct SchrodingerApp: App {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: ReminderRefresh.identifier, using: DispatchQueue.main) { task in
             Task { @MainActor in
                 ReminderRefresh.schedule()
+                WidgetPublisher.applyPendingAndPublish()
                 let work = Task { await Reminders.syncAll(container: c) }
                 // iOS calls the expiration handler on a queue of its choosing: keep it free of actor isolation.
                 task.expirationHandler = { @Sendable in work.cancel() }

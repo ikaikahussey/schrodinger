@@ -150,9 +150,38 @@ def api_cert_id(ctype, local_sha1):
         if hashlib.sha1(der).hexdigest().upper() == local_sha1: return c["id"]
     return None
 
+def bundle_id_record(identifier, create_as=None):
+    """The App Store Connect record of a bundle id. With create_as (a platform, "IOS"), registers it when missing."""
+    found = api("GET", f"/bundleIds?filter[identifier]={identifier}&limit=5")["data"]
+    rec = next((b for b in found if b["attributes"]["identifier"] == identifier), None)
+    if rec or not create_as: return rec
+    rec = api("POST", "/bundleIds", {"data": {"type": "bundleIds", "attributes": {
+        "identifier": identifier, "name": "Schrodinger Widget" if identifier.endswith(".widget") else identifier.replace(".", " "),
+        "platform": create_as}}})["data"]
+    print(f"bundle id: registered {identifier}")
+    return rec
+
+def ensure_profile(bid, cert, ptype, name, ext):
+    existing = [p for p in api("GET", f"/profiles?filter[name]={urllib.parse.quote(name)}&limit=10")["data"] if p["attributes"]["name"] == name]
+    prof = None
+    for p in existing:
+        certs = api("GET", f"/profiles/{p['id']}/certificates")["data"]
+        if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert for c in certs): prof = p; break
+        api("DELETE", f"/profiles/{p['id']}")
+    if not prof:
+        prof = api("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": ptype},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid["id"]}}, "certificates": {"data": [{"type": "certificates", "id": cert}]}}}})["data"]
+        print(f"profiles: created {name}")
+    else: print(f"profiles: reusing {name}")
+    content = base64.b64decode(prof["attributes"]["profileContent"])
+    path = os.path.join(PROFILE_DIR, f"{prof['attributes']['uuid']}.{ext}")
+    open(path, "wb").write(content)
+    return name
+
+WIDGET_ID = BUNDLE_ID + ".widget"   # the iOS widget extension (apple/SchrodingerWidget)
+
 def ensure_profiles():
-    bid = api("GET", f"/bundleIds?filter[identifier]={BUNDLE_ID}&limit=5")["data"]
-    bid = next((b for b in bid if b["attributes"]["identifier"] == BUNDLE_ID), None)
+    bid = bundle_id_record(BUNDLE_ID)
     if not bid: print(f"profiles: bundle id {BUNDLE_ID} not found"); return {}
     sha = local_cert_sha1("Apple Distribution")
     cert = api_cert_id("DISTRIBUTION", sha) if sha else None
@@ -160,21 +189,14 @@ def ensure_profiles():
     os.makedirs(PROFILE_DIR, exist_ok=True)
     out = {}
     for ptype, name, ext in (("IOS_APP_STORE", "Schrodinger iOS App Store", "mobileprovision"), ("MAC_APP_STORE", "Schrodinger macOS App Store", "provisionprofile")):
-        existing = [p for p in api("GET", f"/profiles?filter[name]={urllib.parse.quote(name)}&limit=10")["data"] if p["attributes"]["name"] == name]
-        prof = None
-        for p in existing:
-            certs = api("GET", f"/profiles/{p['id']}/certificates")["data"]
-            if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert for c in certs): prof = p; break
-            api("DELETE", f"/profiles/{p['id']}")
-        if not prof:
-            prof = api("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": ptype},
-                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid["id"]}}, "certificates": {"data": [{"type": "certificates", "id": cert}]}}}})["data"]
-            print(f"profiles: created {name}")
-        else: print(f"profiles: reusing {name}")
-        content = base64.b64decode(prof["attributes"]["profileContent"])
-        path = os.path.join(PROFILE_DIR, f"{prof['attributes']['uuid']}.{ext}")
-        open(path, "wb").write(content)
-        out[ptype] = name
+        out[ptype] = ensure_profile(bid, cert, ptype, name, ext)
+    # The widget extension is signed with a profile of its own. Its Keychain group needs no capability: every
+    # profile allows the team's groups.
+    try:
+        wid = bundle_id_record(WIDGET_ID, create_as="IOS")
+        out["WIDGET"] = ensure_profile(wid, cert, "IOS_APP_STORE", "Schrodinger Widget iOS App Store", "mobileprovision")
+    except SystemExit as e:
+        print(f"profiles: widget profile failed: {e}")
     return out
 
 if __name__ == "__main__":
@@ -186,4 +208,5 @@ if __name__ == "__main__":
     profiles = ensure_profiles()
     os.makedirs("build", exist_ok=True)
     with open("build/profiles.env", "w") as f:
-        f.write(f"IOS_PROFILE={json.dumps(profiles.get('IOS_APP_STORE', ''))}\nMAC_PROFILE={json.dumps(profiles.get('MAC_APP_STORE', ''))}\n")
+        f.write(f"IOS_PROFILE={json.dumps(profiles.get('IOS_APP_STORE', ''))}\nMAC_PROFILE={json.dumps(profiles.get('MAC_APP_STORE', ''))}\n"
+                f"WIDGET_PROFILE={json.dumps(profiles.get('WIDGET', ''))}\n")

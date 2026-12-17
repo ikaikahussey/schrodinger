@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The app's Keychain group: the widget reads the outline the app writes there and leaves its changes there
+	     (see Shared/WidgetData.swift). A team's Keychain groups need no App Group or portal setup. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)org.schrodinger.app</string>
+	</array>
+</dict>
+</plist>

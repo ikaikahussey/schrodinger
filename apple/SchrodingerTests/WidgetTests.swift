@@ -1,0 +1,107 @@
+import XCTest
+import SwiftData
+@testable import Schrodinger
+
+@MainActor
+final class WidgetTests: XCTestCase {
+    func makeStore() throws -> (ModelContainer, Store) {
+        let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])
+        let c = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        return (c, Store(c.mainContext))
+    }
+
+    func testSnapshotKeepsOutlineOrderThenQuickNotes() throws {
+        let (_, s) = try makeStore()
+        let home = s.create(title: "Home")
+        let garden = s.create(title: "Garden", parentID: home.id)
+        _ = s.create(title: "Plant", parentID: garden.id)
+        _ = s.create(title: "Call", parentID: home.id)
+        let work = s.create(title: "Work")
+        _ = s.createQuickNote(title: "Jot")
+        s.addLink("example.com", to: work.id)
+        let snap = WidgetPublisher.snapshot(of: s, levelColors: ["CC5803"])
+        XCTAssertEqual(snap.items.map(\.title), ["Home", "Garden", "Plant", "Call", "Work", "Jot"])
+        XCTAssertEqual(snap.item(home.id)?.childCount, 2)
+        XCTAssertEqual(snap.item(work.id)?.attachmentCount, 1)
+        XCTAssertEqual(snap.levelColors, ["CC5803"])
+        XCTAssertEqual(snap.depth(of: garden.id), 1)
+    }
+
+    func testOutlineRowsIndentDepthCollapseAndDone() throws {
+        let (_, s) = try makeStore()
+        let home = s.create(title: "Home")
+        let garden = s.create(title: "Garden", parentID: home.id)
+        let plant = s.create(title: "Plant", parentID: garden.id)
+        let fence = s.create(title: "Fence", parentID: garden.id)
+        s.update(fence) { $0.state = .done }
+        let snap = WidgetPublisher.snapshot(of: s)
+        // Whole outline, done items hidden.
+        XCTAssertEqual(snap.outlineRows(root: nil, showDone: false).map(\.item.title), ["Home", "Garden", "Plant"])
+        XCTAssertEqual(snap.outlineRows(root: nil, showDone: true).map(\.item.title), ["Home", "Garden", "Plant", "Fence"])
+        // Zoomed into Home: its children at indent 0, at outline level 1.
+        let rows = snap.outlineRows(root: home.id, showDone: false)
+        XCTAssertEqual(rows.map(\.item.title), ["Garden", "Plant"])
+        XCTAssertEqual(rows.map(\.indent), [0, 1])
+        XCTAssertEqual(rows.map(\.level), [1, 2])
+        // Depth limit.
+        XCTAssertEqual(snap.outlineRows(root: nil, depth: 1, showDone: false).map(\.item.title), ["Home"])
+        // A done parent with an open child stays.
+        s.update(garden) { $0.state = .done }
+        let snap2 = WidgetPublisher.snapshot(of: s)
+        XCTAssertEqual(snap2.outlineRows(root: home.id, showDone: false).map(\.item.title), ["Garden", "Plant"])
+        // Collapsed items do not list their children.
+        garden.collapsed = true
+        XCTAssertEqual(WidgetPublisher.snapshot(of: s).outlineRows(root: home.id, showDone: false).map(\.item.title), ["Garden"])
+        XCTAssertTrue(snap.isInSubtree(plant.id, of: home.id))
+        XCTAssertFalse(snap.isInSubtree(home.id, of: garden.id))
+    }
+
+    func testUpcomingAndQuickNotes() throws {
+        let (_, s) = try makeStore()
+        let p = s.create(title: "P")
+        let later = s.create(title: "Later", parentID: p.id, due: Date().addingTimeInterval(86400 * 3))
+        _ = s.create(title: "Soon", parentID: p.id, due: Date().addingTimeInterval(3600))
+        let done = s.create(title: "Done", parentID: p.id, due: Date())
+        s.update(done) { $0.state = .done }
+        let note = s.createQuickNote(title: "Note")
+        note.due = Date()
+        let snap = WidgetPublisher.snapshot(of: s)
+        XCTAssertEqual(snap.upcomingRows().map(\.item.title), ["Soon", "Later"])
+        XCTAssertEqual(snap.quickNoteRows(showDone: false).map(\.item.title), ["Note"])
+        XCTAssertEqual(snap.upcomingRows().last?.id, later.id)
+    }
+
+    func testApplyOpsChecksOffAndIsIdempotent() throws {
+        let (_, s) = try makeStore()
+        let p = s.create(title: "P")
+        let a = s.create(title: "A", parentID: p.id)
+        let ops = [WidgetOp(kind: .setDone, itemID: a.id), WidgetOp(kind: .setDone, itemID: UUID())]
+        XCTAssertEqual(WidgetPublisher.apply(ops, to: s), 1)
+        XCTAssertEqual(a.state, .done)
+        XCTAssertEqual(WidgetPublisher.apply(ops, to: s), 0)   // already done; the missing item is skipped
+        XCTAssertEqual(WidgetPublisher.apply([WidgetOp(kind: .setNotDone, itemID: a.id)], to: s), 1)
+        XCTAssertEqual(a.state, .todo)
+        XCTAssertEqual(s.lastActivity(for: a.id)?.detail, "marked not done on the widget")
+    }
+
+    func testSnapshotEncodingRoundTripsAndToggles() throws {
+        let (_, s) = try makeStore()
+        let p = s.create(title: String(repeating: "x", count: 400))
+        var snap = WidgetPublisher.snapshot(of: s)
+        XCTAssertEqual(snap.items.first?.title.count, WidgetSnapshot.maxTitle)
+        let data = try XCTUnwrap(snap.encoded())
+        XCTAssertEqual(WidgetSnapshot.decode(data), snap)
+        XCTAssertTrue(snap.setDone(p.id, true))
+        XCTAssertEqual(snap.item(p.id)?.isDone, true)
+        XCTAssertFalse(snap.setDone(UUID(), true))
+    }
+
+    func testWidgetLinks() {
+        let id = UUID()
+        XCTAssertEqual(WidgetLink.target(of: WidgetLink.item(id)), .item(id))
+        XCTAssertEqual(WidgetLink.target(of: WidgetLink.newNote), .newNote)
+        XCTAssertEqual(WidgetLink.target(of: WidgetLink.app), .app)
+        XCTAssertNil(WidgetLink.target(of: URL(fileURLWithPath: "/tmp/x.txt")))
+        XCTAssertNil(WidgetLink.target(of: URL(string: "https://example.com")!))
+    }
+}

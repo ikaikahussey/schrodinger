@@ -287,6 +287,10 @@ struct OutlineView: View {
         #endif
         // Another screen (Inbox, Calendar) asked to show an item: make it visible and scroll to it.
         .onChange(of: sel.revealID) { _, id in reveal(id, proxy) }
+        // The widget's + : a new quick note, open for typing.
+        .onChange(of: sel.quickNoteRequested, initial: true) { _, asked in
+            if asked { sel.quickNoteRequested = false; addQuickNote() }
+        }
         .sheet(isPresented: promptShown) {
             if let id = sel.promptID { PromptSheet(nodeID: id) }
         }
