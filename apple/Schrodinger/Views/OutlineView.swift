@@ -30,6 +30,8 @@ struct OutlineView: View {
     /// Header search: words match an item's text; `#tag` words match its tags.
     @State private var search = ""
     @FocusState private var searchFocused: Bool
+    /// The search field is out (the nav's magnifying glass was tapped). It stays out while it has focus or text.
+    @State private var searchOpen = false
     /// The on-screen keyboard is showing (iPhone/iPad).
     @State private var keyboardUp = false
     /// Import: the file picker is up; and what went wrong with the last import, if anything.
@@ -76,11 +78,9 @@ struct OutlineView: View {
     @AppStorage("reviewPushed") private var reviewPushed = false
     /// The box of items the AI flagged for deletion has been pushed off the bottom of the screen.
     @AppStorage("flagPushed") private var flagPushed = false
-    /// The top bar (logo, search, path, menu) is hidden: the outline has the whole screen, and a grip at the top
-    /// brings the bar back. Remembered between launches.
-    @AppStorage("topBarHidden") private var topBarHidden = false
-    /// What sits along the bottom of the screen (the calendar and review tabs and boxes, the + button) is put away;
-    /// a grip stays at the bottom edge. The checkmark still comes while an item is open or being typed in.
+    /// The bar along the bottom of the screen (the nav in its right corner, the calendar and review tabs and boxes)
+    /// is put away; a grip stays at the bottom edge. The checkmark still comes while an item is open or being typed
+    /// in, and the search stays while one is on.
     @AppStorage("bottomBarHidden") private var bottomBarHidden = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Xylophone mode (long press the hide/show-all button): the outline holds still, its text goes away and each
@@ -210,9 +210,7 @@ struct OutlineView: View {
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
         .sensoryFeedback(.selection, trigger: plucks)   // the list holds still while an item is lifted
-        // Fixed height: the outline's top edge does not move when zooming in or out. The bar can be hidden (Hide Top
-        // Bar in its menu, or a swipe up on it); a grip stays in its place and brings it back. The filter's title and
-        // the History bar stay either way, so a hidden bar never hides what the outline is showing.
+        // The filter's title and the History bar, so what the outline is showing is always said at its top.
         .safeAreaInset(edge: .top, spacing: 0) { topInset(zoomed: zoomed, history: history) }
         // Dragging the list also puts the keyboard away (which ends editing).
         .scrollDismissesKeyboard(.interactively)
@@ -332,34 +330,16 @@ struct OutlineView: View {
         quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
     }
 
-    /// What is fixed above the outline: the top bar (or its grip), the filter's title, the History bar.
+    /// What is fixed above the outline: the filter's title and the History bar. (The nav is at the bottom right,
+    /// on every device: see `navRow`.)
     private func topInset(zoomed: Node?, history: OutlineHistory?) -> some View {
         VStack(spacing: 0) {
-            if Self.showsTopBar(hidden: topBarHidden, searching: searchFocused || searching) {
-                // The bar follows a finger dragging it up; hidden, it lifts off, and it drops back in on a spring
-                // (see TopBarMotion.swift).
-                breadcrumbBar(zoomed)
-                    .modifier(TopBarPull { setTopBar(hidden: true) })
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(TopBarTransition()))
-                tagBar.transition(.opacity)
-                // The two ridges, always under the bar: tap them (or pull them up) to hide it. Not while searching,
-                // when the bar has to stay.
-                if !(searchFocused || searching) {
-                    TopBarGrip(hidden: false) { finishTyping(); setTopBar(hidden: true) }
-                        .transition(.opacity)
-                }
-            } else {
-                // The grip grows out of the top edge as the bar leaves.
-                TopBarGrip(hidden: true) { setTopBar(hidden: false) }
-                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.2, anchor: .top).combined(with: .opacity))
-            }
             filterTitle
             if let h = history {
                 HistoryBar(period: $historyPeriod, summary: h.summary) { withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
                     .transition(.opacity)
             }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: topBarHidden)
     }
 
     /// The files chosen in the import panel are read in, under the zoomed item.
@@ -399,7 +379,8 @@ struct OutlineView: View {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: 0) { cornerControl(barShown: !bottomBarHidden) }
+            // The nav, bottom right: search, path, fold, menu and +, in one row (see `navRow`).
+            navRow(zoomed: zoomID.flatMap { store.node($0) })
             // The two ridges, always the top of the bar, shown or put away. Not while typing.
             if !keyboardUp {
                 BottomBarGrip(hidden: bottomBarHidden) { setBottomBar(hidden: !bottomBarHidden) }
@@ -423,6 +404,125 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.22), value: flagPushed)
         .animation(.snappy(duration: 0.22), value: floatingNote?.id)
         .animation(.snappy(duration: 0.18), value: Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID))
+        .animation(.snappy(duration: 0.22), value: searchShown)
+        .onChange(of: searchFocused) { _, now in if !now && search.isEmpty { withAnimation(.snappy(duration: 0.22)) { searchOpen = false } } }
+    }
+
+    /// The search field is out: opened from the nav, being typed in, or holding a search.
+    private var searchShown: Bool { searchOpen || searchFocused || !search.isEmpty }
+
+    /// The one nav, the same on iPhone, iPad and Mac: a row in the bottom right corner, over the outline and just
+    /// above the bar's grip. From the left: the logo (tap: the whole outline) and the zoomed item's place (tap "…" to
+    /// go up a level), search, fold all (hold: xylophone), the menu, and the corner button ("+", or the checkmark
+    /// while an item is open). With the search out, the field takes the row, with the filters and tags above it,
+    /// and rides above the keyboard. While an item is being typed in, only the checkmark. Put away with the bar,
+    /// except the checkmark and a search that is on.
+    @ViewBuilder
+    private func navRow(zoomed z: Node?) -> some View {
+        let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
+        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
+        VStack(alignment: .trailing, spacing: 6) {
+            // Not while an item is being typed in: the keyboard needs the room.
+            if searchShown && shown && !(keyboardUp && !searchFocused) {
+                tagBar.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    searchField(z)
+                    if searchFocused {
+                        smallNavButton("checkmark", fill: PanelPalette.peach, label: "Done", help: "Finish searching") { finishTyping() }
+                    } else {
+                        filterMenu
+                    }
+                }
+                .padding(.leading, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if !(searchShown && searchFocused) && (shown || editing) && !(keyboardUp && !editing) {
+                HStack(alignment: .center, spacing: 8) {
+                    Spacer(minLength: 0)
+                    if shown && !(keyboardUp && editing) {
+                        navCluster(z)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                    cornerControl(barShown: shown)
+                }
+            }
+        }
+        .padding(.trailing, 16).padding(.bottom, 12)
+        .animation(.snappy(duration: 0.25), value: zoomID)
+    }
+
+    /// The nav's small controls, on one capsule: logo and place, search, fold all, menu.
+    private func navCluster(_ z: Node?) -> some View {
+        HStack(spacing: 6) {
+            navPlace(z)
+            if !searchShown {
+                smallNavButton("magnifyingglass", fill: Color.primary.opacity(0.1), label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+            foldAllButton
+            if !searchShown { filterMenu }
+        }
+        .padding(4)
+        .background { Capsule().fill(Color.canvas) }
+        .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+    }
+
+    /// Where the outline is: the logo (tap it for the whole outline), then, zoomed in, "…" for the levels above
+    /// (tap it to go up one) and the zoomed item's name.
+    @ViewBuilder
+    private func navPlace(_ z: Node?) -> some View {
+        let h = Self.headerHeight + 4
+        Button { zoom(to: nil) } label: {
+            CatLogo().frame(width: 26, height: 26).frame(width: h, height: h).contentShape(Circle())
+        }
+        .keyboardShortcut("[", modifiers: .command)
+        .allowsHitTesting(z != nil)
+        .help(z == nil ? "Schrodinger" : "All items")
+        .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
+        if let z {
+            if z.parentID != nil {
+                Button { backOneLevel() } label: {
+                    Text("\u{2026}").font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: PanelPalette.rose))
+                        .padding(.horizontal, 8).frame(height: h).background { Capsule().fill(PanelPalette.rose).panelBlink(12) }
+                }
+                .help("Up one level")
+                .accessibilityLabel("Up one level")
+            }
+            Text((z.title.isEmpty ? "Untitled" : z.title).uppercased())
+                .font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.horizontal, 10).frame(height: h)
+                .frame(maxWidth: 140)
+                .background { Capsule().fill(PanelPalette.peach).panelBlink(13) }
+                .layoutPriority(-1)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// A small round button of the nav, the size of the menu and fold buttons.
+    private func smallNavButton(_ systemImage: String, fill: Color, label: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.ink)
+                .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
+                .background { Circle().fill(fill) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label)
+    }
+
+    /// Brings out the search field and puts the cursor in it (once it is on screen: a field that is not there yet
+    /// cannot take focus).
+    private func openSearch() {
+        endEdit()
+        withAnimation(.snappy(duration: 0.22)) { searchOpen = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            searchFocused = true
+        }
     }
 
     /// The corner button, bottom right, over the outline and just above the bar: "+"; while searching it becomes
@@ -431,9 +531,7 @@ struct OutlineView: View {
     /// been crowded out of its row.
     @ViewBuilder
     private func cornerControl(barShown: Bool) -> some View {
-        if keyboardUp && searchFocused {
-            cornerButton("DONE", systemImage: "checkmark", fill: PanelPalette.peach, help: "Finish editing") { finishTyping() }
-        } else if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+        if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
             okButton { finishItem() }
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
@@ -735,21 +833,17 @@ struct OutlineView: View {
         }
     }
 
-    /// The top bar is drawn: it is not hidden, or a search is on or being typed (what narrows the outline is never
-    /// out of sight).
-    nonisolated static func showsTopBar(hidden: Bool, searching: Bool) -> Bool { !hidden || searching }
-    /// A drag on the top bar that dismisses it: clearly upward, and more up than sideways.
+    /// The nav is drawn: the bar is not put away, or a search is on or being typed (what narrows the outline is
+    /// never out of sight).
+    nonisolated static func showsNav(hidden: Bool, searching: Bool) -> Bool { !hidden || searching }
+    /// An upward drag that is clear enough to count: clearly upward, and more up than sideways. (Turned over, it
+    /// puts the bottom bar away.)
     nonisolated static func isBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { dy < -24 && abs(dy) > abs(dx) * 1.5 }
     /// A drag on the bottom row that puts it away: clearly downward, and more down than sideways.
     nonisolated static func isBottomBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { isBarDismissSwipe(dx: dx, dy: -dy) }
     /// Puts away what is along the bottom of the screen, or brings it back.
     private func setBottomBar(hidden: Bool) {
         withAnimation(TopBarMotion.animation(hiding: hidden, reduceMotion: reduceMotion)) { bottomBarHidden = hidden }
-    }
-    /// Hides the top bar or brings it back. Hiding ends a search (the field goes with the bar).
-    private func setTopBar(hidden: Bool) {
-        if hidden { searchFocused = false; search = "" }
-        withAnimation(TopBarMotion.animation(hiding: hidden, reduceMotion: reduceMotion)) { topBarHidden = hidden }
     }
 
     /// The header menu: saved views, import and export, and the rest of the app. The icon fills in while a filter
@@ -817,9 +911,8 @@ struct OutlineView: View {
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
             }
-            // The whole bar out of the way; the grip left in its place brings it back. (The grips carry the shortcuts.)
-            Button { finishTyping(); setTopBar(hidden: true) } label: { Label("Hide Top Bar", systemImage: "rectangle.topthird.inset.filled") }
-            Button { setBottomBar(hidden: !bottomBarHidden) } label: { Label(bottomBarHidden ? "Show Bottom Bar" : "Hide Bottom Bar", systemImage: "rectangle.bottomthird.inset.filled") }
+            // The whole bar out of the way; the grip left in its place brings it back. (The grip carries the shortcut.)
+            Button { setBottomBar(hidden: !bottomBarHidden) } label: { Label(bottomBarHidden ? "Show Bar" : "Hide Bar", systemImage: "rectangle.bottomthird.inset.filled") }
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
             #else
@@ -1024,7 +1117,6 @@ struct OutlineView: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        .padding(.trailing, 16).padding(.bottom, 12)
         .help(help)
         .accessibilityLabel(title.capitalized)
     }
@@ -1045,70 +1137,24 @@ struct OutlineView: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        .padding(.trailing, 16).padding(.bottom, 12)
         .help("Done: finish editing the item")
         .accessibilityLabel("Done").accessibilityHint("Finishes editing the item")
     }
 
-    /// The header: logo (tap = all items), the path down to the zoomed item as flat color blocks (tap one to go
-    /// there), and the filter menu at the right end. Always shown, at a fixed height.
-    private func breadcrumbBar(_ z: Node?) -> some View {
-        var path: [Node] = []
-        var p = z
-        while let x = p { path.insert(x, at: 0); p = x.parentID.flatMap { store.node($0) } }
-        let shown = Array(path.suffix(3))            // deepest three levels; earlier ones fold into "…"
-        let h = Self.headerHeight
-        return HStack(spacing: 3) {
-            // The search field comes first and runs to the screen's left edge; the logo sits inside it.
-            searchField(z)
-            if path.count > shown.count {
-                Text("\u{2026}").font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: PanelPalette.rose))
-                    .padding(.horizontal, 8).frame(height: h).background { PanelPalette.rose.panelBlink(12) }
-            }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { i, a in
-                let current = a.id == z?.id
-                let fill = current ? PanelPalette.peach : [PanelPalette.lavender, PanelPalette.periwinkle, PanelPalette.rose][i % 3]
-                Button { zoom(to: a.id) } label: {
-                    Text((a.title.isEmpty ? "Untitled" : a.title).uppercased())
-                        .font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: fill))
-                        .lineLimit(1).truncationMode(.tail)
-                        .padding(.horizontal, 8).frame(maxWidth: current ? 180 : 110).frame(height: h)
-                        .fixedSize(horizontal: !current, vertical: false)
-                        // Only the block's color pulses; its label stays steady and readable.
-                        .background { fill.panelBlink(13 + i) }
-                }
-                .allowsHitTesting(!current)
-                .layoutPriority(current ? 1 : 0)
-            }
-            foldAllButton.padding(.leading, 10)
-            filterMenu.padding(.leading, 8)
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 12).padding(.vertical, 6)
-        .frame(maxWidth: .infinity)
-        .background(Color.canvas)
-        .animation(.snappy(duration: 0.25), value: zoomID)
-    }
-
-    /// Search, the header's first block, flush with the left edge. The logo sits at its start (tap it to leave a
-    /// zoom). Type words to match text; tap a tag button (or type #tag or @person) to match tags. No color: a neutral fill.
+    /// Search, in the nav at the bottom: a capsule the width of the screen, a magnifying glass at its start. Type
+    /// words to match text; tap a tag button (or type #tag or @person) to match tags. No color: a neutral fill.
     private static let searchHeight: CGFloat = 44
-    /// Leading inset + logo (30) + spacing (8) + spacing (8) + glyph (24 + 8) + trailing inset (2), rounded up.
-    private static let searchMinWidth: CGFloat = (StatusBar.margin - 30 * 10 / 64 + 30 + 8 + 8 + 32 + 2).rounded(.up)
+    /// Leading inset + glyph (24) + spacing (8) + spacing (8) + glyph (24) + trailing inset (2), rounded up.
+    private static let searchMinWidth: CGFloat = 12 + 24 + 8 + 8 + 24 + 2
     private func searchField(_ z: Node?) -> some View {
         let h = Self.searchHeight
         let fill = Color.primary.opacity(searching || searchFocused ? 0.12 : 0.07)
         let ink = Color.primary
         return HStack(spacing: 8) {
-            // Branding: the logo. It is also "all items": tap it to leave a zoom.
-            Button { zoom(to: nil) } label: {
-                CatLogo().frame(width: 30, height: 30).contentShape(Rectangle())
-            }
-            .keyboardShortcut("[", modifiers: .command)
-            .allowsHitTesting(z != nil)
-            .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
-            .accessibilityAddTraits(.isHeader)
-            TextField("", text: $search)
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .heavy)).foregroundStyle(ink.opacity(0.5))
+                .frame(width: 24, height: h)
+                .accessibilityHidden(true)
+            TextField(z == nil ? "Search" : "Search here", text: $search)
                 .textFieldStyle(.plain)
                 .font(PanelPalette.label(.subheadline)).foregroundStyle(ink).tint(ink)
                 .focused($searchFocused)
@@ -1118,29 +1164,25 @@ struct OutlineView: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-            if !search.isEmpty || searchFocused {
-                Button { withAnimation(.snappy(duration: 0.25)) { search = "" }; searchFocused = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(ink.opacity(0.7))
-                        .frame(width: 24, height: h).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Clear search")
-            } else {
-                // Idle: a magnifying glass at the bar's right end stands for search (no word).
-                Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .heavy)).foregroundStyle(ink.opacity(0.5))
-                    .frame(width: 24, height: h).padding(.trailing, 8)
-                    .accessibilityHidden(true)
+            // Clears the search and puts the field away.
+            Button { withAnimation(.snappy(duration: 0.25)) { search = ""; searchOpen = false }; searchFocused = false } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(ink.opacity(0.7))
+                    .frame(width: 24, height: h).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear search")
+        }
+        .padding(.leading, 12).padding(.trailing, 8)
+        .frame(minWidth: Self.searchMinWidth, maxWidth: .infinity, alignment: .leading).frame(height: h)
+        .background {
+            ZStack {
+                Capsule().fill(Color.canvas)
+                Capsule().fill(fill).panelBlink(33)
             }
         }
-        // The logo's ink starts where the top-level circles start, less the drawing's own margin (whisker tips at
-        // x = 10 of its 64-unit box).
-        .padding(.leading, StatusBar.margin - 30 * 10 / 64).padding(.trailing, 2)
-        // The minimum holds the logo and the trailing glyph with the text field squeezed to nothing, so a wide
-        // breadcrumb can never squeeze the block narrower than its fixed contents; leading alignment keeps the
-        // logo pinned to the left edge if anything does overflow (it used to center and push the logo off screen).
-        .frame(minWidth: Self.searchMinWidth, maxWidth: .infinity, alignment: .leading).frame(height: h)
-        .clipped()
-        .background { UnevenRoundedRectangle(bottomTrailingRadius: h / 2, topTrailingRadius: h / 2).fill(fill).panelBlink(33) }
-        .contentShape(Rectangle())
+        .clipShape(Capsule())
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        .contentShape(Capsule())
         .onTapGesture { searchFocused = true }
         .accessibilityLabel("Search")
     }
