@@ -243,9 +243,9 @@ struct OutlineView: View {
         .task(id: Reminders.signature(all)) { await Reminders.syncAll(container: ctx.container) }
         // The system search index (Spotlight) is brought up to date whenever items change.
         .task(id: SpotlightIndex.signature(all)) { await SpotlightIndex.sync(container: ctx.container) }
-        // Zoomed in: a quick swipe right anywhere on the page goes back one level (to the zoomed item's parent; from a
-        // top-level item, to the whole outline). A back arrow at the left edge follows the finger. In the grid, where
-        // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row indents it.
+        // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
+        // top-level item, to the whole outline). An up arrow at the right edge follows the finger. In the grid, where
+        // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row outdents it.
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
@@ -838,16 +838,18 @@ struct OutlineView: View {
         .accessibilityLabel(filtering ? "Menu, a filter is on" : "Menu")
     }
 
-    /// A quick, mostly horizontal swipe to the right: the "go back" gesture. Distinct from the slower row pull that indents.
+    /// A quick, mostly horizontal swipe to the left: the "up a level" gesture. Distinct from the slower row pull that outdents.
     nonisolated static func isBackSwipe(_ v: DragGesture.Value) -> Bool {
-        let dx = v.translation.width, dy = v.translation.height
-        return dx > 60 && abs(dy) < max(50, dx * 0.5) && v.predictedEndTranslation.width - dx > 80
+        let dx = -v.translation.width, dy = v.translation.height
+        return dx > 60 && abs(dy) < max(50, dx * 0.5) && v.predictedEndTranslation.width - v.translation.width < -80
     }
     /// Same test from a translation and horizontal velocity (points/s), for the UIKit pan on iPhone/iPad.
     /// `allowSlow`: a long, level swipe counts at any speed (the grid, where a sideways drag means nothing else).
+    /// Leftward: `dx` and `vx` are negative for a swipe that counts.
     nonisolated static func isBackSwipe(dx: CGFloat, dy: CGFloat, vx: CGFloat, allowSlow: Bool = false) -> Bool {
-        let level = abs(dy) < max(50, dx * 0.5)
-        return (dx > 60 && level && vx > 300) || (allowSlow && dx > Self.slowBackDistance && level)
+        let left = -dx, speed = -vx
+        let level = abs(dy) < max(50, left * 0.5)
+        return (left > 60 && level && speed > 300) || (allowSlow && left > Self.slowBackDistance && level)
     }
     /// How far a slow swipe must go to count as back, where slow swipes count.
     nonisolated static let slowBackDistance: CGFloat = 110
@@ -872,26 +874,26 @@ struct OutlineView: View {
         zoom(to: Self.backTarget(zoomedParent: store.node(z)?.parentID))
     }
     private func backSwipeChanged(_ t: CGSize) {
-        // The arrow shows in the grid only: in the list a slow drag right on a row indents it (its own arrow shows).
-        guard gridShown, zoomID != nil, drag.id == nil, !harp, t.width > 0, abs(t.width) > abs(t.height) * 1.2 else { if backPull != 0 { backPull = 0 }; return }
-        backPull = t.width
+        // The arrow shows in the grid only: in the list a slow drag left on a row outdents it (its own arrow shows).
+        guard gridShown, zoomID != nil, drag.id == nil, !harp, t.width < 0, abs(t.width) > abs(t.height) * 1.2 else { if backPull != 0 { backPull = 0 }; return }
+        backPull = -t.width
     }
     private func backSwipeEnded(_ isBack: Bool) {
         withAnimation(.snappy(duration: 0.2)) { backPull = 0 }
         if isBack && zoomID != nil && drag.id == nil && !harp { backOneLevel() }
     }
-    /// At the left edge while swiping back: an arrow that slides in with the finger and fills in once far enough.
+    /// At the right edge while swiping left (up a level): an arrow that slides in with the finger and fills in once far enough.
     @ViewBuilder private var backArrow: some View {
         if backPull > 8 {
             let progress = min(1, backPull / Self.slowBackDistance)
-            Image(systemName: "chevron.left")
+            Image(systemName: "chevron.up")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(progress >= 1 ? Color.canvas : Color.ink)
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(progress >= 1 ? Color.ink : Color.ink.opacity(0.12)))
                 .scaleEffect(0.6 + 0.4 * progress)
                 .opacity(Double(progress))
-                .offset(x: -40 + 52 * progress)
+                .offset(x: 40 - 52 * progress)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .animation(.snappy(duration: 0.15), value: progress >= 1)
@@ -2065,7 +2067,7 @@ struct NodeRow: View {
     var onZoom: () -> Void = {}
     /// Two-finger pinch on the row ended: true = fingers spread (zoom in), false = pinched in (zoom out).
     var onPinch: (Bool) -> Void = { _ in }
-    /// The page handles a quick right swipe as "back" (zoomed in), so the row must not also indent on it.
+    /// The page handles a quick left swipe as "up a level" (zoomed in), so the row must not also outdent on it.
     var swipeBack = false
     /// Items the AI can be handed now, in this item or under it. Non-empty = show the play button.
     var runnable: [UUID] = []
@@ -2603,7 +2605,7 @@ struct NodeRow: View {
         if node.isProject && x < 0 { x = 0 }
         pull = max(-pullThreshold * 1.6, min(pullThreshold * 1.6, x * 0.6))
     }
-    /// `isBack`: the swipe was the page's "go back" gesture, so it must not also indent.
+    /// `isBack`: the swipe was the page's "up a level" gesture, so it must not also outdent.
     private func pullEnded(isBack: Bool) {
         let p = pull
         withAnimation(.snappy(duration: 0.22)) { pull = 0 }
