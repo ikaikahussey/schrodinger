@@ -1421,13 +1421,6 @@ struct OutlineView: View {
     }
     private func subtreeMatches(_ n: Node, kids: [UUID?: [Node]]) -> Bool { matches(n) || (kids[n.id] ?? []).contains { subtreeMatches($0, kids: kids) } }
 
-    /// Items under `n` (or `n` itself) the AI can work on right now. Empty = nothing to run, no play button.
-    private func runnable(_ n: Node, kids: [UUID?: [Node]]) -> [UUID] {
-        let c = kids[n.id] ?? []
-        if c.isEmpty { return !n.isProject && ProjectAgent.aiTurn(n) && store.depsSatisfied(n) ? [n.id] : [] }
-        return c.flatMap { runnable($0, kids: kids) }
-    }
-
     /// `active`: the item's project is active (paused and archived projects don't run).
     /// A deleted item (History mode) and the deleted items that were under it.
     private func tombTree(_ t: HistoryRow, depth: Int, history: OutlineHistory, trail: [Color] = []) -> AnyView {
@@ -1544,7 +1537,6 @@ struct OutlineView: View {
                         else if let z = zoomID { zoom(to: store.node(z)?.parentID) }
                     },
                     swipeBack: zoomID != nil,
-                    runnable: active ? runnable(n, kids: kids) : [],
                     childrenShown: open,
                     zoomed: n.id == zoomID,
                     attachments: files[n.id] ?? [],
@@ -2111,8 +2103,6 @@ struct NodeRow: View {
     var onPinch: (Bool) -> Void = { _ in }
     /// The page handles a quick left swipe as "up a level" (zoomed in), so the row must not also outdent on it.
     var swipeBack = false
-    /// Items the AI can be handed now, in this item or under it. Non-empty = show the play button.
-    var runnable: [UUID] = []
     /// The item's children are on screen (it is expanded, or it is the item zoomed into).
     var childrenShown = true
     /// The item is the one zoomed into: its mark keeps the count of its children, though they are on screen.
@@ -2259,9 +2249,6 @@ struct NodeRow: View {
             rowGlyph("exclamationmark.triangle.fill", label: failed.failedLead, help: failed.failedLead + ": tap for details") { runFailure = failed }
         } else if jobs.unseen.contains(node.id) {
             rowGlyph("sparkles.rectangle.stack.fill", label: "New result", help: "The AI's result is in: tap to open") { commit(); openItem() }
-        } else if !runnable.isEmpty {
-            rowGlyph(Self.sendToAISymbol, label: runnable.count == 1 ? "Hand off" : "Hand off \(runnable.count) items",
-                     help: runnable.count == 1 ? "Hand this to the AI" : "Hand the \(runnable.count) AI items here to the AI") { run() }
         }
     }
     /// The hand-off whose status the row shows as a line of text: one under way, one that failed, one with a question
@@ -2317,7 +2304,7 @@ struct NodeRow: View {
         .foregroundStyle(failed ? Color.red : Color.ink.opacity(0.55))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    private var showsAIControl: Bool { working || jobs.failure(for: node.id) != nil || jobs.unseen.contains(node.id) || !runnable.isEmpty }
+    private var showsAIControl: Bool { working || jobs.failure(for: node.id) != nil || jobs.unseen.contains(node.id) }
     private func rowGlyph(_ name: String, label: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
@@ -2329,11 +2316,6 @@ struct NodeRow: View {
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(label)
-    }
-    /// Play: hand the AI its work on this item (for a parent, the ready AI items under it). Each becomes a job.
-    private func run() {
-        commit()
-        jobs.handOff(runnable)
     }
     /// The glyph for "have the AI do this now": a wand, not an arrow or a plane, which read as share or send.
     static let sendToAISymbol = "wand.and.stars"
@@ -2777,13 +2759,12 @@ struct NodeRow: View {
     @ViewBuilder private var controlRow: some View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
         let reviewing = node.state == .review
-        let aiLabel: String = node.isProject ? "Apply a prompt" : "Have the AI do this now"
-        let aiHelp: String = working ? "The AI is working on this" : aiLabel + Self.moreHint("prompt, weave")
+        let aiHelp: String = working ? "The AI is working on this" : "AI: hand off, apply a prompt, weave"
         let canUndo: Bool = node.state == .done && !node.isProject
         let moreHasMiddle: Bool = node.isQuickNote || reviewing || canUndo
         HStack(spacing: 0) {
             // The AI. (There is no glyph for who holds the item: handing an item to the AI makes the AI its holder.)
-            // On a top-level item the glyph opens the prompt sheet.
+            // One wand, a menu on a tap: hand off, apply a prompt, weave (each named, so the choice is plain).
             HStack(spacing: 0) {
                 if reviewing {
                     // The AI's result is waiting: have it redone (answers and corrections typed in the notes go
@@ -2791,19 +2772,18 @@ struct NodeRow: View {
                     FieldIcon(systemImage: "arrow.counterclockwise", width: ItemField.compact) { commitNote(convertLists: false); try? store.reject(node, note: ""); store.save(); jobs.handOff([node.id]) }.help("Have the AI redo it").accessibilityLabel("Redo")
                     FieldIcon(systemImage: "checkmark.seal.fill", on: true, width: ItemField.compact) { try? store.approve(node); store.save() }.help("Approve the result").accessibilityLabel("Approve result")
                 } else {
-                    FieldMenuIcon(systemImage: Self.sendToAISymbol, on: !(empty || working)) {
-                        guard !empty, !working else { return }
-                        if node.isProject { openPrompt() } else { handOff() }
-                    } items: { aiMenuItems(empty: empty) }
+                    FieldMenu(systemImage: Self.sendToAISymbol, on: !(empty || working)) {
+                        if !node.isProject {
+                            Button { handOff() } label: { Label("Have the AI Do It", systemImage: Self.sendToAISymbol) }
+                                .disabled(empty || working)
+                        }
+                        aiMenuItems(empty: empty)
+                    }
                         .help(aiHelp)
-                        .accessibilityLabel(aiLabel)
-                        .accessibilityHint("Touch and hold for prompt and weave")
+                        .accessibilityLabel("AI")
+                        .accessibilityHint("Opens a menu: hand off, apply a prompt, weave")
                 }
             }
-            // Apply a prompt: its own glyph, one tap, on every item (a top-level item too).
-            FieldIcon(systemImage: PromptBrief.symbol, width: ItemField.compact) { openPrompt() }
-                .disabled(empty || working)
-                .help("Apply a prompt").accessibilityLabel("Apply a prompt")
             // Notes: shows the notes under the title and puts the cursor there. Lit while the item has notes.
             FieldIcon(systemImage: "text.alignleft", on: !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, width: ItemField.compact) { openNote() }
                 .help(showNote ? "Edit the notes" : "Add notes").accessibilityLabel("Notes")
@@ -2867,14 +2847,6 @@ struct NodeRow: View {
             Button { weave() } label: { Label("Weave into One Piece", systemImage: WeaveBrief.symbol) }
                 .disabled(empty || working)
         }
-    }
-    /// The end of a tooltip for a control with more behind it.
-    nonisolated static func moreHint(_ what: String) -> String {
-        #if os(macOS)
-        " (right-click: \(what))"
-        #else
-        " (hold: \(what))"
-        #endif
     }
 
     /// Opens an attachment: a photo full size, a file in Quick Look (from a temporary copy), a link in the browser.
