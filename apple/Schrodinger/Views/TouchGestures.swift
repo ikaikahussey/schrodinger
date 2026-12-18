@@ -111,6 +111,37 @@ struct PinchGesture: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
+/// A swipe in from the left edge of the screen (the system's edge pan). Reports translation while moving, and
+/// translation + horizontal velocity (points/s) when it ends; a cancelled one ends with zero.
+struct LeftEdgePanGesture: UIGestureRecognizerRepresentable {
+    var onChanged: (CGSize) -> Void
+    var onEnded: (CGSize, CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let g = UIScreenEdgePanGestureRecognizer()
+        g.edges = .left
+        g.delegate = context.coordinator
+        g.cancelsTouchesInView = false
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIScreenEdgePanGestureRecognizer, context: Context) {
+        let t = g.translation(in: nil)
+        switch g.state {
+        case .changed: onChanged(CGSize(width: t.x, height: t.y))
+        case .ended: onEnded(CGSize(width: t.x, height: t.y), g.velocity(in: nil).x)
+        case .cancelled, .failed: onEnded(.zero, 0)
+        default: break
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 /// A drag on a Console tile or its resize handle that starts as soon as the touch moves (no press and hold). A
 /// pointer (an iPad's trackpad or mouse) always drags; a finger only when `touch` is true (the Move switch is on).
 /// While it runs the page doesn't scroll under it. `first`: the drags of the views around it wait for this one.

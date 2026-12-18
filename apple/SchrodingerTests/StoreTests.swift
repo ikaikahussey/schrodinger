@@ -891,6 +891,15 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(titles(b.id), ["C"])
     }
 
+    /// Console: a swipe in from the left edge goes up a level when it is far or quick enough and level.
+    func testEdgeSwipeUp() {
+        XCTAssertTrue(OutlineView.isEdgeSwipeUp(dx: 100, dy: 10, vx: 50), "far, slow")
+        XCTAssertTrue(OutlineView.isEdgeSwipeUp(dx: 40, dy: 5, vx: 600), "short, quick")
+        XCTAssertFalse(OutlineView.isEdgeSwipeUp(dx: 40, dy: 5, vx: 100), "short, slow")
+        XCTAssertFalse(OutlineView.isEdgeSwipeUp(dx: 100, dy: 90, vx: 600), "too steep")
+        XCTAssertFalse(OutlineView.isEdgeSwipeUp(dx: 0, dy: 0, vx: 0), "cancelled")
+    }
+
     /// Mac trackpad: a two-finger swipe left, long and level, goes up a level once per gesture; right, short, steep or
     /// a new gesture after the end behave as they should.
     func testTrackpadSwipeLeftGoesUpOnce() {

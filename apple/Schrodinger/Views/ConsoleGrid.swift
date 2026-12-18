@@ -193,7 +193,7 @@ struct MosaicLayout: Layout {
 // MARK: - Back swipe
 
 /// The outline's up-a-level swipe, on the whole page: a swipe left (quick, or in the grid slow and long) goes up one
-/// level. Reports the drag as it goes (for the arrow, `arrow`, drawn at the right edge) and whether it counted when it
+/// level; in the grid (Console) on iPhone/iPad, so does a swipe in from the left edge of the screen. Reports the drag as it goes (for the arrow, `arrow`, drawn at the right edge) and whether it counted when it
 /// ends. (On the Mac, Back and Forward through where the outline has been are HistoryNavigation's.)
 struct BackSwipe: ViewModifier {
     let allowSlow: Bool
@@ -208,6 +208,10 @@ struct BackSwipe: ViewModifier {
             #if os(iOS)
             .gesture(HorizontalPanGesture(onChanged: changed, onEnded: { t, vx in
                 ended(OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: vx, allowSlow: allowSlow))
+            }))
+            // In the grid (Console), a swipe in from the left edge of the screen goes up a level too.
+            .gesture(LeftEdgePanGesture(onChanged: { _ in }, onEnded: { t, vx in
+                if allowSlow && canGoBack && OutlineView.isEdgeSwipeUp(dx: t.width, dy: t.height, vx: vx) { ended(true) }
             }))
             #else
             .simultaneousGesture(DragGesture(minimumDistance: 20)
