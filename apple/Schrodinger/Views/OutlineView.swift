@@ -538,12 +538,24 @@ struct OutlineView: View {
             }
             foldAllButton
             if !searchShown { filterMenu }
+            if gridShown { moveNavButton }
             navPlace(z)
         }
         .padding(4)
         .background { Capsule().fill(Color.canvas) }
         .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+    }
+
+    /// Console grid: the Move switch. On (filled in the "on" color), every tile carries its Move controls; off, tiles
+    /// only open.
+    private var moveNavButton: some View {
+        smallNavButton(consoleMoving ? "checkmark" : MovePicker.symbol,
+                       fill: consoleMoving ? PanelPalette.selected : Color.primary.opacity(0.1),
+                       label: consoleMoving ? "Done moving" : "Move items",
+                       help: consoleMoving ? "Stop moving items" : "Move items within the outline") {
+            withAnimation(.snappy(duration: 0.22)) { consoleMoving.toggle() }
+        }
     }
 
     /// Zoomed in: an up arrow (up one level; from a top-level item, the whole outline).
@@ -1511,7 +1523,6 @@ struct OutlineView: View {
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
             }
-            consoleMoveBar(count: items.count)
             // Sized by what is under each item: the item with the most under it here is the biggest tile.
             let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
             let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
@@ -1538,32 +1549,6 @@ struct OutlineView: View {
             }
         }
         .padding(.top, 6)
-    }
-
-    /// Above the tiles: the Move switch. On, every tile carries its Move controls; off, tiles only open.
-    @ViewBuilder private func consoleMoveBar(count: Int) -> some View {
-        if count > 0 {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                if consoleMoving {
-                    Text("Move items with the arrows on each tile")
-                        .font(Appearance.shared.font.font(.caption)).foregroundStyle(Color.ink.opacity(0.6))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-                Button { withAnimation(.snappy(duration: 0.22)) { consoleMoving.toggle() } } label: {
-                    Label(consoleMoving ? "DONE" : "MOVE", systemImage: consoleMoving ? "checkmark" : MovePicker.symbol)
-                        .font(.system(.caption, design: .default, weight: .heavy).width(.condensed))
-                        .foregroundStyle(PanelPalette.text(on: consoleMoving ? PanelPalette.selected : PanelPalette.orange))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(consoleMoving ? PanelPalette.selected : PanelPalette.orange, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(consoleMoving ? "Stop moving items" : "Move items within the outline")
-                .accessibilityLabel(consoleMoving ? "Done moving" : "Move items")
-            }
-            .padding(.leading, 16)
-        }
     }
 
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
