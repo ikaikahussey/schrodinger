@@ -24,18 +24,20 @@ struct ConsoleWidgetView: View {
         }
     }
     private var headerHeight: CGFloat { compact ? 22 : 26 }
-    private var gap: CGFloat { entry.snapshot?.tileShape == "tessellation" ? 2 : 4 }
+    /// The one gutter: between tiles, and between the header and the tiles. The tiles meet the widget's edges flush
+    /// (the system's margin is the outer gutter). A tessellation keeps the app's hairline.
+    private var gap: CGFloat { entry.snapshot?.tileShape == "tessellation" ? 2 : 6 }
 
     var body: some View {
         let m = OutlineModel(entry: entry, rowsPerPage: tilesPerPage, flat: true)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: gap) {
             WidgetHeader(model: m, compact: compact, console: true).frame(height: headerHeight)
             if entry.snapshot == nil {
                 note("OPEN SCHRODINGER ONCE TO SHOW YOUR OUTLINE HERE")
             } else if m.rows.isEmpty {
                 note("NOTHING HERE")
             } else {
-                tiles(m, area: CGSize(width: size.width, height: max(0, size.height - headerHeight - 4)))
+                tiles(m, area: CGSize(width: size.width, height: max(0, size.height - headerHeight - gap)))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -47,7 +49,14 @@ struct ConsoleWidgetView: View {
 
     private func tiles(_ m: OutlineModel, area: CGSize) -> some View {
         let rows = m.rows
-        let rects = Treemap.layout(rows.map { Treemap.weight(count: $0.item.childCount) }, in: CGRect(origin: .zero, size: area))
+        // Laid out half a gutter past each edge, then each tile is inset half a gutter: every gap between two tiles is
+        // one gutter wide, and the outer tiles still meet the area's edges. Edges are rounded to whole points so
+        // neighboring gaps do not differ by a fraction.
+        let bounds = CGRect(x: -gap / 2, y: -gap / 2, width: area.width + gap, height: area.height + gap)
+        let rects = Treemap.layout(rows.map { Treemap.weight(count: $0.item.childCount) }, in: bounds).map { r in
+            let x = r.minX.rounded(), y = r.minY.rounded()
+            return CGRect(x: x, y: y, width: r.maxX.rounded() - x, height: r.maxY.rounded() - y)
+        }
         return ZStack(alignment: .topLeading) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                 let r = rects[i].insetBy(dx: gap / 2, dy: gap / 2)
