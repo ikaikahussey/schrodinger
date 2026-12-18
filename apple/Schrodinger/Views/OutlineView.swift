@@ -1008,6 +1008,10 @@ struct OutlineView: View {
         let level = abs(dy) < max(50, left * 0.5)
         return (left > 60 && level && speed > 300) || (allowSlow && left > Self.slowBackDistance && level)
     }
+    /// A swipe in from the left edge (Console): rightward and level, far enough or quick enough.
+    nonisolated static func isEdgeSwipeUp(dx: CGFloat, dy: CGFloat, vx: CGFloat) -> Bool {
+        dx > 0 && abs(dy) < max(50, dx * 0.6) && (dx > 80 || (dx > 30 && vx > 300))
+    }
     /// How far a slow swipe must go to count as back, where slow swipes count.
     nonisolated static let slowBackDistance: CGFloat = 110
     /// The item to go back to from the zoomed one: its parent (nil = the whole outline).
