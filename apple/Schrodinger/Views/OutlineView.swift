@@ -293,6 +293,8 @@ struct OutlineView: View {
         #endif
         // Another screen (Inbox, Calendar) asked to show an item: make it visible and scroll to it.
         .onChange(of: sel.revealID) { _, id in reveal(id, proxy) }
+        // A breadcrumb (in a full-screen result): zoom into that item.
+        .onChange(of: sel.zoomRequest) { _, id in goTo(id) }
         // The widget's + : a new quick note, open for typing.
         .onChange(of: sel.quickNoteRequested, initial: true) { _, asked in
             if asked { sel.quickNoteRequested = false; addQuickNote() }
@@ -614,8 +616,12 @@ struct OutlineView: View {
     private func reveal(_ id: UUID?, _ proxy: ScrollViewProxy) {
         guard let id, let n = store.node(id) else { return }
         sel.revealID = nil
-        if let z = zoomID, !isInSubtree(id, of: z) { withAnimation(.snappy(duration: 0.32)) { zoomID = nil } }
         if !matches(n) { filter = .all; tagFilter = nil }
+        // Zoom so the item is on screen: in the grid only the current level shows, so go to its parent's level.
+        if !store.isInQuickNotes(n), case .some(let place) = Self.revealZoom(target: id, parent: n.parentID, zoomed: zoomID, grid: gridShown,
+                                                                               inZoomedSubtree: zoomID.map { isInSubtree(id, of: $0) } ?? true) {
+            zoom(to: place)
+        }
         var p = n.parentID
         while let pid = p, let x = store.node(pid) { if x.collapsed { store.update(x) { $0.collapsed = false } }; p = x.parentID }
         store.save()
@@ -624,6 +630,28 @@ struct OutlineView: View {
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
         }
+    }
+
+    /// A breadcrumb was tapped: zoom into its item, so it is the top item on screen (the breadcrumb's item, not
+    /// wherever the outline was before), and open it if asked. A quick note has no place to zoom into: it is shown.
+    private func goTo(_ id: UUID?) {
+        guard let id else { return }
+        let opens = sel.zoomRequestOpens
+        sel.zoomRequest = nil; sel.zoomRequestOpens = false
+        guard let n = store.node(id) else { return }
+        if id == Node.quickNotesID || store.isInQuickNotes(n) { sel.open(id); return }
+        if !matches(n) { filter = .all; tagFilter = nil }
+        if id != zoomID { zoom(to: id) }
+        if opens { sel.nodeID = id; sel.infoID = id }
+    }
+
+    /// Where the outline must zoom to show an item: `.some(place)` (`.some(nil)` = the whole outline), or nil to
+    /// stay put. The grid shows only the zoomed item and the level under it, so the item's parent is zoomed into;
+    /// the list shows everything under the zoomed item, so it zooms out only when the item is elsewhere.
+    nonisolated static func revealZoom(target: UUID, parent: UUID?, zoomed: UUID?, grid: Bool, inZoomedSubtree: Bool) -> UUID?? {
+        if grid { return zoomed == target || zoomed == parent ? nil : .some(parent) }
+        guard zoomed != nil, !inZoomedSubtree else { return nil }
+        return .some(nil)
     }
 
     private var deleteAskTitle: String {

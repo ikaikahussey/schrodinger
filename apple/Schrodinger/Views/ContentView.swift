@@ -42,6 +42,12 @@ final class Selection {
     var quickNoteRequested = false
     /// Show an item from anywhere in the app: switch to the outline and open its info.
     func open(_ id: UUID) { panel = .outline; nodeID = id; infoID = id; revealID = id }
+    /// Set by a breadcrumb: the outline zooms into this item, so it is the top item on screen whatever was zoomed
+    /// before (List or Console), and opens its field when `zoomRequestOpens`. The outline clears both.
+    var zoomRequest: UUID? = nil
+    var zoomRequestOpens = false
+    /// Go to an item's place in the hierarchy, as a breadcrumb does: zoom into it (and open it, if asked).
+    func goTo(_ id: UUID, open: Bool) { panel = .outline; zoomRequestOpens = open; zoomRequest = id }
 }
 
 struct ContentView: View {
