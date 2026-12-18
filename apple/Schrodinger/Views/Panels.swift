@@ -184,40 +184,52 @@ struct SettingsView: View {
     @State private var key: String = AppSettings.shared.anthropicKey
     var body: some View {
         Form {
-            Section("Model (calls happen from this device)") {
+            AppearanceSection()
+            Section {
                 Picker("Provider", selection: $settings.provider) { ForEach(ProviderKind.offered) { Text($0.label).tag($0) } }
-                let av = AppleIntelligenceProvider.availability
-                Text(av.available ? "Apple Intelligence is available on this device." : "Apple Intelligence unavailable: \(av.reason)").font(.caption).foregroundStyle(.secondary)
-                if settings.provider == .claude {
+                switch settings.provider {
+                case .claude:
                     SecureField("Anthropic API key", text: $key).onChange(of: key) { _, v in settings.anthropicKey = v }
                     ClaudeModelSettings(key: key)
-                    Text("The key is kept in the Keychain and, with iCloud Keychain on, is shared with your other devices: enter it once. An item handed to Claude is one request that finishes even with the app closed. Web search in hand-offs needs to be enabled for your organization in the Anthropic Console.").font(.caption).foregroundStyle(.secondary)
-                } else if settings.provider == .apple {
-                    Text("Apple Intelligence works on handed-off items only while the app is open.").font(.caption).foregroundStyle(.secondary)
-                } else if settings.provider == .local {
+                case .local:
                     LocalModelSettings()
+                case .apple:
+                    EmptyView()
                 }
+                Toggle("Design guidance for design prompts", isOn: $settings.designGuidance)
+            } header: {
+                Text("AI")
+            } footer: {
+                Text(aiFooter)
             }
-            Section("Hand-offs") {
-                Text("The AI acts only when you ask: it works on an item when you hand that item off, and recommends tasks only when you choose Recommend tasks in the menu.").font(.caption).foregroundStyle(.secondary)
-                Text("An item\u{2019}s photos, files and links go to the model with a hand-off or a prompt on that item. Claude looks at photos and images, reads PDFs (up to \(AttachmentPayload.maxPDFPages) pages) and text files, and can open links to public pages. Apple Intelligence and a local model get the text of PDFs and text files only. Other kinds of file can be attached but are not read: the AI is told they are there.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Design") {
-                Toggle("Add design guidance to design prompts", isOn: $settings.designGuidance)
-                Text(DesignBrief.limitation + " " + DesignBrief.remedy).font(.caption).foregroundStyle(.secondary)
-            }
-            CalendarSyncSection()
             RemindersSection()
-            AppearanceSection()
-            Section("Data") {
-                Toggle("Sync between my devices via iCloud", isOn: $settings.iCloudSync)
-                Text("All data is stored on this device. With iCloud sync on, it is also stored in your private iCloud database (Apple's CloudKit) and nowhere else. Turn it on on each device. Changing this takes effect at next launch.").font(.caption).foregroundStyle(.secondary)
+            CalendarSyncSection()
+            Section {
+                Toggle("Sync via iCloud", isOn: $settings.iCloudSync)
                 SyncStatusView()
+            } header: {
+                Text("Data")
+            } footer: {
+                Text("Data stays on this device and, with sync on, in your private iCloud database. Turn sync on on each device; changes take effect at next launch.")
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
         .frame(minWidth: 420)
+    }
+
+    /// One short note under the AI section, for the chosen provider.
+    private var aiFooter: String {
+        let common = "The AI acts only on items you hand off or when you choose Recommend tasks. An item\u{2019}s attachments go with it."
+        switch settings.provider {
+        case .claude:
+            return common + " The key is kept in the Keychain and shared through iCloud Keychain. Hand-offs finish even with the app closed."
+        case .apple:
+            let av = AppleIntelligenceProvider.availability
+            return common + " " + (av.available ? "Works on hand-offs while the app is open." : "Apple Intelligence unavailable: \(av.reason)")
+        case .local:
+            return common + " Runs on this Mac while the app is open; nothing leaves the computer."
+        }
     }
 }
 
@@ -274,7 +286,7 @@ struct LocalModelSettings: View {
         }
         Button("Check server") { Task { await check() } }
         if !status.isEmpty { Text(status).font(.caption).foregroundStyle(failed ? Color.red : .secondary).fixedSize(horizontal: false, vertical: true) }
-        Text("Runs on this Mac through a local model server (Ollama, or LM Studio at http://localhost:1234/v1). Free, and nothing leaves the computer. It works on handed-off items only while the app is open, and the draft comes back for your review. A model with tool calling can read the project and fetch web pages; one without drafts from the item alone.").font(.caption).foregroundStyle(.secondary)
+        Text("Ollama, or LM Studio at http://localhost:1234/v1.").font(.caption).foregroundStyle(.secondary)
             .task { await check() }
     }
     private func check() async {
@@ -319,7 +331,7 @@ struct CalendarSyncSection: View {
     @State private var connected = CalendarService.authorized
     @State private var denied = false
     var body: some View {
-        Section("Calendar") {
+        Section {
             if connected {
                 Picker("Add calendared items to", selection: $settings.syncCalendarID) {
                     Text("None").tag("")
@@ -331,7 +343,10 @@ struct CalendarSyncSection: View {
                 }
                 if denied { Text("Calendar access was not granted. Allow it in Settings \u{2192} Privacy \u{2192} Calendars.").font(.caption).foregroundStyle(.red) }
             }
-            Text("An item you give a date (the calendar button in its field) is added to this calendar as an event and kept up to date. Nothing else in your calendar is changed.").font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Calendar")
+        } footer: {
+            Text("Dated items are added to this calendar and kept up to date. Nothing else is changed.")
         }
         .task { if connected { calendars = await CalendarService.shared.writableCalendars() } }
     }
@@ -342,8 +357,8 @@ struct RemindersSection: View {
     @State private var settings = AppSettings.shared
     @State private var denied = false
     var body: some View {
-        Section("Notifications") {
-            Toggle("Notify me when dated items are due", isOn: Binding(get: { settings.remindersOn }, set: { on in
+        Section {
+            Toggle("Notify when dated items are due", isOn: Binding(get: { settings.remindersOn }, set: { on in
                 guard on else { settings.remindersOn = false; return }
                 Task { @MainActor in if await Reminders.requestAccess() { settings.remindersOn = true; denied = false } else { denied = true } }
             }))
@@ -357,7 +372,10 @@ struct RemindersSection: View {
                 }
             }
             if denied { Text("Notifications are off for Schrodinger. Allow them in Settings \u{2192} Notifications.").font(.caption).foregroundStyle(.red) }
-            Text("Each item with a date that isn't done notifies you once, with Done and Remind me in 1 hour. The app icon shows how many are due today or overdue.").font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text("One notification per undone dated item. The app icon shows how many are due today or overdue.")
         }
     }
     private static func hourLabel(_ h: Int) -> String {
@@ -370,20 +388,16 @@ struct RemindersSection: View {
 struct AppearanceSection: View {
     @State private var look = Appearance.shared
     var body: some View {
-        Section("Appearance") {
+        Section {
             Picker("Display", selection: $look.displayMode) {
                 ForEach(DisplayMode.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
             }
             .pickerStyle(.segmented)
             if look.displayMode == .console {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
-                Text("Console shows the items at the current level as a grid of tiles; tap one to open it. The Move button in the nav puts arrows on each tile to move it among the others, out a level, into the tile before, or anywhere in the outline. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
             }
             Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
             swatches
-            if look.palette.forcesDark {
-                Text("Bright blocks on black and a condensed typeface. The app stays dark while these colors are on.").font(.caption).foregroundStyle(.secondary)
-            }
             if look.palette == .custom {
                 Menu("Start from preset") {
                     ForEach(PaletteKind.allCases.filter { $0 != .custom }) { k in Button(k.label) { look.copyToCustom(k) } }
@@ -400,10 +414,12 @@ struct AppearanceSection: View {
             Picker("Font", selection: $look.font) {
                 ForEach(AppFontFamily.allCases) { f in Text(f.label).font(f.font(.body)).tag(f) }
             }
-            Text("The quick brown fox jumps over the lazy dog.").font(look.font.font(.body))
             Toggle("Compact rows", isOn: $look.compactRows)
-            Toggle("Xylophone sounds when moving items", isOn: $look.sounds)
-            Text("Indent and outdent step along a major scale; moving up and down steps by semitones.").font(.caption).foregroundStyle(.secondary)
+            Toggle("Sounds when moving items", isOn: $look.sounds)
+        } header: {
+            Text("Appearance")
+        } footer: {
+            if look.palette.forcesDark { Text("These colors keep the app dark.") }
         }
     }
     private var swatches: some View {
