@@ -47,13 +47,17 @@ struct ConsoleWidgetView: View {
         Text(text).font(.system(.caption, design: .default, weight: .heavy).width(.condensed)).foregroundStyle(consoleAccent(entry.snapshot ?? WidgetSnapshot()))
     }
 
+    /// A tile's share of the widget. Bigger with more under it, but by the square root and from a floor, so an item
+    /// with nothing under it still gets a tile big enough to read (the app's linear weights make those slivers here).
+    static func weight(count: Int) -> Double { 2 + 1.5 * Double(max(0, count)).squareRoot() }
+
     private func tiles(_ m: OutlineModel, area: CGSize) -> some View {
         let rows = m.rows
         // Laid out half a gutter past each edge, then each tile is inset half a gutter: every gap between two tiles is
         // one gutter wide, and the outer tiles still meet the area's edges. Edges are rounded to whole points so
         // neighboring gaps do not differ by a fraction.
         let bounds = CGRect(x: -gap / 2, y: -gap / 2, width: area.width + gap, height: area.height + gap)
-        let rects = Treemap.layout(rows.map { Treemap.weight(count: $0.item.childCount) }, in: bounds).map { r in
+        let rects = Treemap.layout(rows.map { Self.weight(count: $0.item.childCount) }, in: bounds).map { r in
             let x = r.minX.rounded(), y = r.minY.rounded()
             return CGRect(x: x, y: y, width: r.maxX.rounded() - x, height: r.maxY.rounded() - y)
         }
@@ -91,7 +95,7 @@ struct ConsoleWidgetTile: View {
         let fill = base.opacity(item.isDone ? 0.4 : item.state == "none" ? 0.75 : 1)
         let ink = inkColor(on: base)
         ZStack(alignment: .topLeading) {
-            shape.fill(fill)
+            shape.fill(fill).frame(width: size.width, height: size.height)
             // The tile itself: into its children inside the widget, or (nothing under it) open it in the app.
             if model.setup.view == .outline && item.childCount > 0 {
                 Button(intent: ZoomWidgetIntent(setup: model.setup.key, target: item.id)) { label(ink) }.buttonStyle(.plain)
@@ -112,28 +116,42 @@ struct ConsoleWidgetTile: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
         }
+        // Exactly the tile's rectangle: what does not fit is cut off inside the tile, never laid over its neighbors.
+        .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
         .clipShape(shape)
     }
 
+    /// Lines of title that fit under the count (and the date, when shown).
+    private var titleLines: Int {
+        let lineHeight: CGFloat = big ? 20 : compact ? 13 : 15
+        let used: CGFloat = (compact ? 10 : 14) + (showsCount ? (big ? 22 : 15) : 0) + (showsDue ? 14 : 0)
+        return max(1, min(big ? 4 : 3, Int((size.height - used) / lineHeight)))
+    }
+    private var showsCount: Bool { size.height >= 46 }
+    private var showsDue: Bool { item.due != nil && size.height >= 76 }
+
     private func label(_ ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(item.childCount > 0 ? String(format: "%02d", item.childCount) : "\u{00B7}\u{00B7}")
-                .font(.system(big ? .callout : .caption2, design: .default, weight: .heavy).width(.condensed).monospacedDigit())
+            if showsCount {
+                Text(item.childCount > 0 ? String(format: "%02d", item.childCount) : "\u{00B7}\u{00B7}")
+                    .font(.system(big ? .callout : .caption2, design: .default, weight: .heavy).width(.condensed).monospacedDigit())
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             Text((item.title.isEmpty ? "Untitled" : item.title).uppercased())
                 .font(.system(big ? .headline : compact ? .caption2 : .caption, design: .default, weight: .heavy).width(.condensed))
                 .strikethrough(item.isDone)
-                .lineLimit(big ? 4 : 3)
+                .lineLimit(titleLines)
                 .minimumScaleFactor(0.6)
                 .multilineTextAlignment(.leading)
-            if let due = item.due, size.height > 50 {
+            if let due = item.due, showsDue {
                 Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
                     .font(.system(.caption2, design: .default, weight: .bold).width(.condensed))
             }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, compact ? 6 : 9).padding(.vertical, compact ? 5 : 7)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
         .contentShape(Rectangle())
     }
 }
