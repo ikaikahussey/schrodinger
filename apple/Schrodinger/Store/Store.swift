@@ -252,6 +252,42 @@ struct Store {
         log(n, actor, "move", "→ \(parentID?.uuidString.prefix(8) ?? "root") @\(position)", undo: ["parent_id": oldParent?.uuidString as Any, "position": oldPos])
     }
 
+    /// Where one step of the Console's Move controls would put an item (new parent, position), or nil when that step
+    /// can't be taken: earlier or later among its siblings, out a level (just after its parent), or into the sibling
+    /// before it (as that one's last child). Quick notes and items at the top level have no level to go out to.
+    func stepTarget(_ n: Node, _ step: StepMove) -> (parent: UUID?, position: Int)? {
+        let sibs = children(of: n.parentID)
+        guard let i = sibs.firstIndex(where: { $0.id == n.id }) else { return nil }
+        switch step {
+        case .earlier: return i > 0 ? (n.parentID, i - 1) : nil
+        case .later: return i < sibs.count - 1 ? (n.parentID, i + 1) : nil
+        case .out:
+            guard let pid = n.parentID, let parent = node(pid) else { return nil }
+            let at = children(of: parent.parentID).firstIndex { $0.id == parent.id } ?? 0
+            return (parent.parentID, at + 1)
+        case .into:
+            guard i > 0 else { return nil }
+            let target = sibs[i - 1]
+            return (target.id, children(of: target.id).count)
+        }
+    }
+    /// Takes one step of the Console's Move controls (see `stepTarget`). False when the step can't be taken.
+    @discardableResult
+    func step(_ n: Node, _ step: StepMove) -> Bool {
+        guard let t = stepTarget(n, step) else { return false }
+        do { try move(n, to: t.parent, position: t.position) } catch { return false }
+        return true
+    }
+    /// Moves an item to be the last item under `parentID` (nil: the top level). False for a move into itself or an
+    /// item under it.
+    @discardableResult
+    func moveToEnd(_ n: Node, under parentID: UUID?) -> Bool {
+        guard parentID != n.id, !descendants(of: n.id).contains(where: { $0.id == parentID }) else { return false }
+        let count = children(of: parentID).filter { $0.id != n.id }.count
+        do { try move(n, to: parentID, position: count) } catch { return false }
+        return true
+    }
+
     /// Deletes an item. `keepChildren`: its children first move up a level, into its place among its siblings.
     func delete(_ n: Node, keepChildren: Bool, actor: Actor = .human) {
         if keepChildren {
@@ -653,5 +689,16 @@ enum StoreError: LocalizedError {
         case .proposalClosed: "Proposal is not open"
         case .nothingToUndo: "Nothing to undo"
         }
+    }
+}
+
+/// One step of the Console's Move controls (Store.step).
+enum StepMove: CaseIterable {
+    case earlier, later, out, into
+    var label: String {
+        switch self { case .earlier: "Earlier"; case .later: "Later"; case .out: "Out a Level"; case .into: "Into the One Before" }
+    }
+    var symbol: String {
+        switch self { case .earlier: "arrow.left"; case .later: "arrow.right"; case .out: "arrow.turn.left.up"; case .into: "arrow.turn.right.down" }
     }
 }

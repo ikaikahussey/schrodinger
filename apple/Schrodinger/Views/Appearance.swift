@@ -12,10 +12,25 @@ enum PaletteKind: String, CaseIterable, Identifiable {
         case .console: "Console (sci-fi)"; case .custom: "Custom"
         }
     }
+    // Colors only: how the outline is laid out (list or Console grid) is `DisplayMode`, chosen apart from these.
     /// A whole theme, not only colors: the app is drawn dark whatever the system setting, and choosing it in Settings
     /// also picks its typeface (which can be changed after).
     var forcesDark: Bool { self == .console }
     var typeface: AppFontFamily? { self == .console ? .condensed : nil }
+}
+
+/// How the outline is laid out, apart from its colors: as a list (rows and ovals), or as the Console's grid of tiles
+/// (the items at the current level, tap to zoom; see ConsoleGrid.swift). Any color scheme works with either.
+enum DisplayMode: String, CaseIterable, Identifiable {
+    case list, console
+    var id: String { rawValue }
+    var label: String { switch self { case .list: "List"; case .console: "Console" } }
+    var symbol: String { switch self { case .list: "list.bullet.indent"; case .console: "square.grid.2x2" } }
+    /// The mode for a first launch after the split: Console for whoever had chosen the Console colors (which used to
+    /// bring the grid with them), a list for everyone else.
+    static func initial(stored: String?, palette: PaletteKind) -> DisplayMode {
+        stored.flatMap(DisplayMode.init(rawValue:)) ?? (palette == .console ? .console : .list)
+    }
 }
 
 struct Palette {
@@ -115,7 +130,9 @@ final class Appearance {
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
     /// Rows sit closer together, so more items fit on a screen.
     var compactRows: Bool { didSet { d.set(compactRows, forKey: "compactRows") } }
-    /// The Console theme's tiles: rounded, rectangles, or a tessellation (ConsoleGrid.swift).
+    /// List or Console grid. Independent of the color scheme.
+    var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
+    /// The Console grid's tiles: rounded, rectangles, or a tessellation (ConsoleGrid.swift).
     var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
     var rowPadding: CGFloat { compactRows ? 2 : 6 }
@@ -141,7 +158,9 @@ final class Appearance {
     private static let selectedKey = "customSelectedColor"
 
     private init() {
-        palette = PaletteKind(rawValue: d.string(forKey: "palette") ?? "") ?? .retro70s   // default scheme
+        let scheme = PaletteKind(rawValue: d.string(forKey: "palette") ?? "") ?? .retro70s   // default scheme
+        palette = scheme
+        displayMode = DisplayMode.initial(stored: d.string(forKey: "displayMode"), palette: scheme)
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         compactRows = d.bool(forKey: "compactRows")

@@ -26,6 +26,10 @@ struct OutlineView: View {
     /// History mode: the outline shows what changed lately, in place (added items marked, deleted items struck
     /// through where they were, with a button to bring each back). Off until chosen from the header menu.
     @State private var historyOn = false
+    /// Console grid: the Move controls are on each tile (earlier, later, out a level, into the tile before, move to…).
+    @State private var consoleMoving = false
+    /// The item the Move To sheet (the whole outline, pick a new place) is open for.
+    @State private var moveSheetID: UUID? = nil
     @AppStorage("historyPeriod") private var historyPeriod: HistoryPeriod = .week
     /// Header search: words match an item's text; `#tag` words match its tags.
     @State private var search = ""
@@ -290,6 +294,9 @@ struct OutlineView: View {
         .onChange(of: sel.quickNoteRequested, initial: true) { _, asked in
             if asked { sel.quickNoteRequested = false; addQuickNote() }
         }
+        .sheet(isPresented: moveSheetShown) {
+            if let id = moveSheetID { MovePicker(nodeID: id) }
+        }
         .sheet(isPresented: promptShown) {
             if let id = sel.promptID { PromptSheet(nodeID: id) }
         }
@@ -310,8 +317,8 @@ struct OutlineView: View {
     @ViewBuilder
     private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
-                // Console theme: the current level as a grid of tiles (ConsoleGrid.swift).
+            if Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
+                // Console display mode: the current level as a grid of tiles (ConsoleGrid.swift).
                 consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
             } else if let z = zoomed {
                 // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
@@ -909,6 +916,11 @@ struct OutlineView: View {
                 let notices = openProposals.filter { $0.type != .new_task && $0.type != .delete }.count
                 Label(notices == 0 ? "Inbox" : "Inbox (\(notices))", systemImage: "tray")
             }
+            // List or Console grid (Settings has the same choice, apart from the colors).
+            Button { finishTyping(); withAnimation(.snappy(duration: 0.3)) { look.displayMode = look.displayMode == .console ? .list : .console } } label: {
+                let other: DisplayMode = look.displayMode == .console ? .list : .console
+                Label("Show as \(other.label)", systemImage: other.symbol)
+            }
             // What was added and deleted lately, shown on the outline itself; deleted items can be brought back.
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
@@ -950,7 +962,7 @@ struct OutlineView: View {
     nonisolated static func backTarget(zoomedParent: UUID?) -> UUID? { zoomedParent }
 
     /// The grid is on screen (Console theme, no search, filter, History or xylophone).
-    private var gridShown: Bool { Self.usesGrid(palette: look.palette, searching: searching, filtering: filtering, history: historyOn, harp: harp) }
+    private var gridShown: Bool { Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) }
     /// Back and Forward through where the outline has been zoomed.
     private func historyBack() {
         if case .some(let place) = zoomHistory.goBack(from: zoomID, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
@@ -1431,10 +1443,18 @@ struct OutlineView: View {
         })
     }
 
-    /// The outline is a grid of tiles: in the Console theme, unless a search, a filter, History or xylophone mode is
-    /// on (those show matches at every level, as a list).
-    nonisolated static func usesGrid(palette: PaletteKind, searching: Bool, filtering: Bool, history: Bool, harp: Bool) -> Bool {
-        palette == .console && !searching && !filtering && !history && !harp
+    /// The outline is a grid of tiles: in the Console display mode (whatever the colors), unless a search, a filter,
+    /// History or xylophone mode is on (those show matches at every level, as a list).
+    nonisolated static func usesGrid(mode: DisplayMode, searching: Bool, filtering: Bool, history: Bool, harp: Bool) -> Bool {
+        mode == .console && !searching && !filtering && !history && !harp
+    }
+    private var moveSheetShown: Binding<Bool> {
+        Binding(get: { moveSheetID != nil }, set: { if !$0 { moveSheetID = nil } })
+    }
+    /// One step of the Move controls, animated, with the outline's sound for it.
+    private func stepMove(_ n: Node, _ step: StepMove) {
+        withAnimation(.snappy(duration: 0.28)) { if store.step(n, step) { store.save() } }
+        Xylophone.shared.play(OutlinePitch.depth(step == .out ? 0 : step == .into ? 2 : 1))
     }
     /// The item is being typed in, or is open: in the grid it shows as a full row so it can be edited.
     private func isBeingEdited(_ id: UUID) -> Bool { focused == id || editRequest == id || sel.infoID == id }
@@ -1460,6 +1480,7 @@ struct OutlineView: View {
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
             }
+            consoleMoveBar(count: items.count)
             // Sized by what is under each item: the item with the most under it here is the biggest tile.
             let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
             let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
@@ -1469,7 +1490,7 @@ struct OutlineView: View {
                 ForEach(tiles, id: \.element.id) { i, n in
                     let count = Self.childCount(of: n.id, kids: kids)
                     let span = TileMosaic.span(count: count, maxCount: most, columns: TileMosaic.maxSpan)
-                    consoleTile(n, index: i, kids: kids, span: span, shape: shape)
+                    consoleTile(n, index: i, kids: kids, span: span, shape: shape, first: i == 0, last: i == items.count - 1)
                         .layoutValue(key: TileSpanKey.self, value: span)
                         .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count))
                 }
@@ -1488,17 +1509,66 @@ struct OutlineView: View {
         .padding(.top, 6)
     }
 
+    /// Above the tiles: the Move switch. On, every tile carries its Move controls; off, tiles only open.
+    @ViewBuilder private func consoleMoveBar(count: Int) -> some View {
+        if count > 0 {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if consoleMoving {
+                    Text("Move items with the arrows on each tile")
+                        .font(Appearance.shared.font.font(.caption)).foregroundStyle(Color.ink.opacity(0.6))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Button { withAnimation(.snappy(duration: 0.22)) { consoleMoving.toggle() } } label: {
+                    Label(consoleMoving ? "DONE" : "MOVE", systemImage: consoleMoving ? "checkmark" : MovePicker.symbol)
+                        .font(.system(.caption, design: .default, weight: .heavy).width(.condensed))
+                        .foregroundStyle(PanelPalette.text(on: consoleMoving ? PanelPalette.selected : PanelPalette.orange))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(consoleMoving ? PanelPalette.selected : PanelPalette.orange, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(consoleMoving ? "Stop moving items" : "Move items within the outline")
+                .accessibilityLabel(consoleMoving ? "Done moving" : "Move items")
+            }
+            .padding(.leading, 16)
+        }
+    }
+
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
     /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded) -> some View {
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
         return Button { zoom(to: n.id) } label: {
             ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        // Move mode: the tile's own controls along its bottom edge. Tap to move it; the tile itself still opens.
+        .overlay(alignment: .bottomTrailing) {
+            if consoleMoving {
+                let atTop = n.parentID == nil
+                ConsoleMoveControls(fill: fill, can: { step in
+                    switch step {
+                    case .earlier, .into: return !first
+                    case .later: return !last
+                    case .out: return !atTop
+                    }
+                }, step: { stepMove(n, $0) }, moveTo: { finishTyping(); moveSheetID = n.id })
+                .padding(6)
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
+            }
+        }
         .contextMenu {
             Button { zoom(to: n.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
+            Menu {
+                ForEach(StepMove.allCases, id: \.self) { step in
+                    Button { stepMove(n, step) } label: { Label(step.label, systemImage: step.symbol) }
+                        .disabled(store.stepTarget(n, step) == nil)
+                }
+                Divider()
+                Button { finishTyping(); moveSheetID = n.id } label: { Label("Move To\u{2026}", systemImage: MovePicker.symbol) }
+            } label: { Label("Move", systemImage: MovePicker.symbol) }
             Button { beginEdit(n.id) } label: { Label("Edit", systemImage: "pencil") }
             Button { sel.promptID = n.id } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
                 .disabled(n.title.trimmingCharacters(in: .whitespaces).isEmpty || JobQueue.shared.isLive(n.id))

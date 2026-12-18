@@ -1,6 +1,9 @@
 import SwiftUI
+import SwiftData
 
-// The Console theme's outline: the items at the current level as a grid of tiles, not a list. Tap a tile to zoom
+// The Console display mode's outline (Settings → Appearance → Display; any color scheme): the items at the current
+// level as a grid of tiles, not a list. The MOVE switch above the tiles puts Move controls on each tile: earlier,
+// later, out a level, into the tile before, and Move To (the whole outline in a sheet). Tap a tile to zoom
 // into its item; the item then sits at the top as its own row (to read, edit, hand to the AI) and the items under it
 // are the tiles. Back out with the path in the top bar, a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
@@ -301,5 +304,179 @@ struct TreemapLayout: Layout {
             let inner = r.insetBy(dx: line / 2, dy: line / 2)
             v.place(at: inner.origin, proposal: ProposedViewSize(width: max(0, inner.width), height: max(0, inner.height)))
         }
+    }
+}
+
+// MARK: - Moving items
+
+/// A tile's Move controls (the grid's Move switch is on): earlier and later among the tiles, out a level, into the
+/// tile before, and Move To (the whole outline, pick a new place). All are taps; nothing needs a long press. Where
+/// the tile is too narrow for the row of buttons, one button opens them as a menu.
+struct ConsoleMoveControls: View {
+    let fill: Color
+    /// Whether a step can be taken from where the item is.
+    let can: (StepMove) -> Bool
+    let step: (StepMove) -> Void
+    let moveTo: () -> Void
+
+    var body: some View {
+        let ink = PanelPalette.text(on: fill)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) {
+                ForEach(StepMove.allCases, id: \.self) { s in
+                    button(s.symbol, s.label, ink: ink) { step(s) }.disabled(!can(s)).opacity(can(s) ? 1 : 0.35)
+                }
+                button(MovePicker.symbol, "Move To\u{2026}", ink: ink, action: moveTo)
+            }
+            Menu {
+                ForEach(StepMove.allCases, id: \.self) { s in
+                    Button { step(s) } label: { Label(s.label, systemImage: s.symbol) }.disabled(!can(s))
+                }
+                Divider()
+                Button(action: moveTo) { Label("Move To\u{2026}", systemImage: MovePicker.symbol) }
+            } label: {
+                glyph(MovePicker.symbol, ink: ink)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Move")
+        }
+    }
+
+    private func glyph(_ symbol: String, ink: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .heavy))
+            .foregroundStyle(fill)
+            .frame(width: 26, height: 26)
+            .background(ink, in: Circle())
+            .contentShape(Circle())
+    }
+    private func button(_ symbol: String, _ label: String, ink: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) { glyph(symbol, ink: ink) }
+            .buttonStyle(.plain)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+}
+
+/// Move To: the whole outline in a sheet, as the main view orders it. Tap an item to move the one being moved under
+/// it (as its last item), or "Top level". The item being moved and everything under it can't be picked; neither can
+/// where it already is.
+struct MovePicker: View {
+    static let symbol = "arrow.up.and.down.and.arrow.left.and.right"
+    /// The item being moved.
+    let nodeID: UUID
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: [SortDescriptor(\Node.position), SortDescriptor(\Node.createdAt)]) private var all: [Node]
+    @State private var search = ""
+
+    struct Row: Identifiable {
+        let node: Node
+        let depth: Int
+        let color: Color
+        /// The item being moved, or an item under it.
+        let isOwn: Bool
+        var id: UUID { node.id }
+    }
+
+    private var terms: [String] { search.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init) }
+
+    /// The outline, top to bottom. With a search: matching items and their ancestors.
+    private var rows: [Row] {
+        let look = Appearance.shared
+        let kids = Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } }
+        let terms = self.terms
+        func matches(_ n: Node) -> Bool { let t = n.title.lowercased(); return terms.allSatisfy { t.contains($0) } }
+        func subtreeMatches(_ n: Node) -> Bool { matches(n) || (kids[n.id] ?? []).contains { subtreeMatches($0) } }
+        var out: [Row] = []
+        func walk(_ n: Node, _ depth: Int, own: Bool) {
+            guard depth < 64 else { return }   // a parent loop in bad data must not hang the view
+            if !terms.isEmpty && !subtreeMatches(n) { return }
+            let isOwn = own || n.id == nodeID
+            out.append(Row(node: n, depth: depth, color: look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee), isOwn: isOwn))
+            for c in kids[n.id] ?? [] { walk(c, depth + 1, own: isOwn) }
+        }
+        for top in kids[nil] ?? [] { walk(top, 0, own: false) }
+        return out
+    }
+
+    var body: some View {
+        let rows = self.rows
+        let moving = all.first { $0.id == nodeID }
+        let name = moving.map { $0.title.isEmpty ? "New item" : $0.title } ?? ""
+        let current = moving?.parentID
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        Text("Tap the item to put \u{201C}\(name)\u{201D} under. It goes after the items already there.")
+                            .font(Appearance.shared.font.font(.caption)).foregroundStyle(Color.ink.opacity(0.55))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, StatusBar.margin).padding(.bottom, 8)
+                        if search.isEmpty {
+                            place(title: "Top level", depth: 0, color: Color.ink.opacity(0.5), pickable: current != nil, here: current == nil, bold: true) { pick(nil) }
+                        }
+                        ForEach(rows) { r in
+                            let untitled = r.node.title.trimmingCharacters(in: .whitespaces).isEmpty
+                            place(title: untitled ? "New item" : r.node.title, depth: r.depth, color: r.color,
+                                  pickable: !r.isOwn && r.id != current, here: r.id == current, own: r.id == nodeID, bold: r.node.isProject) { pick(r.id) }
+                                .id(r.id)
+                        }
+                        if rows.isEmpty {
+                            Text(search.isEmpty ? "No items" : "No matches").foregroundStyle(Color.ink.opacity(0.5))
+                                .frame(maxWidth: .infinity).padding(.top, 40)
+                        }
+                    }
+                    .padding(.trailing, 16).padding(.top, 8).padding(.bottom, 24)
+                }
+                .background(Color.canvas)
+                .onAppear { proxy.scrollTo(nodeID, anchor: .center) }
+            }
+            .searchable(text: $search, prompt: "Find an item")
+            .navigationTitle("Move To")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 560)
+        #endif
+    }
+
+    /// One place in the outline: its mark, indented by level, and its text.
+    private func place(title: String, depth: Int, color: Color, pickable: Bool, here: Bool, own: Bool = false, bold: Bool = false, action: @escaping () -> Void) -> some View {
+        let font = Appearance.shared.font.font(.body)
+        return HStack(spacing: 10) {
+            Capsule().fill(color).frame(width: 22, height: 12)
+                .overlay { if own { Capsule().strokeBorder(Color.ink, lineWidth: 1.5).padding(-3) } }
+            Text(title)
+                .font(bold ? font.weight(.semibold) : font)
+                .foregroundStyle(Color.ink.opacity(pickable ? 1 : 0.4))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if here {
+                Text("HERE NOW").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.55))
+            } else if own {
+                Text("MOVING").font(PanelPalette.label(.caption2)).foregroundStyle(Color.ink.opacity(0.55))
+            }
+        }
+        .padding(.leading, StatusBar.margin + CGFloat(depth) * 18)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { if pickable { action() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title + (here ? ", where it is now" : own ? ", the item being moved" : ""))
+        .accessibilityAddTraits(pickable ? .isButton : [])
+        .accessibilityAction { if pickable { action() } }
+    }
+
+    private func pick(_ parentID: UUID?) {
+        let store = Store(ctx)
+        guard let n = store.node(nodeID) else { dismiss(); return }
+        withAnimation(.snappy(duration: 0.25)) { if store.moveToEnd(n, under: parentID) { store.save() } }
+        dismiss()
     }
 }
