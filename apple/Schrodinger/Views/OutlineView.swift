@@ -257,6 +257,9 @@ struct OutlineView: View {
         // A two-finger trackpad swipe left goes up one level, as the swipe left does on iPhone/iPad.
         .modifier(TrackpadSwipeUp(enabled: zoomID != nil && drag.id == nil && !harp, up: { backOneLevel() }))
         #endif
+        // Files, photos and links dropped on the page (not on a row) go on the zoomed item; with nothing zoomed, each
+        // becomes a quick note with it attached, which opens.
+        .modifier(FileDrop(nodeID: zoomID, onQuickNote: { id in sel.open(id) }))
         .background(Color.canvas)
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
@@ -1544,6 +1547,7 @@ struct OutlineView: View {
             ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        .modifier(FileDrop(nodeID: n.id))   // files, photos and links dropped on a tile go on its item
         // Move mode: the tile's own controls along its bottom edge. Tap to move it; the tile itself still opens.
         .overlay(alignment: .bottomTrailing) {
             if consoleMoving {
@@ -2447,7 +2451,8 @@ struct NodeRow: View {
     private var gone: Bool { node.isDeleted || node.modelContext == nil }
 
     var body: some View {
-        if gone { EmptyView() } else { content }
+        // Files, photos and links dragged onto the row are attached to its item.
+        if gone { EmptyView() } else { content.modifier(FileDrop(nodeID: node.id)) }
     }
 
     private var content: some View {
