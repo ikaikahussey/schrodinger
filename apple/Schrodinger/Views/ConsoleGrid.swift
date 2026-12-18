@@ -466,8 +466,8 @@ struct BackSwipe: ViewModifier {
 /// A tile's weight, read by `TreemapLayout`.
 struct TileWeightKey: LayoutValueKey { static let defaultValue: Double = 1 }
 
-/// Lays tiles out as a tessellation: the whole width, no gaps, areas by weight. A hairline of the page shows between
-/// tiles.
+/// Lays tiles out as a tessellation: the whole width, no gaps, areas by weight, in even rows (every tile in a row as
+/// tall as the row, so row lines run straight across; `Treemap.rows`). A hairline of the page shows between tiles.
 struct TreemapLayout: Layout {
     var line: CGFloat = 2
 
@@ -477,7 +477,7 @@ struct TreemapLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rects = Treemap.layout(subviews.map { $0[TileWeightKey.self] }, in: bounds)
+        let rects = Treemap.rows(subviews.map { $0[TileWeightKey.self] }, in: bounds)
         for (v, r) in zip(subviews, rects) {
             let inner = r.insetBy(dx: line / 2, dy: line / 2)
             v.place(at: inner.origin, proposal: ProposedViewSize(width: max(0, inner.width), height: max(0, inner.height)))
