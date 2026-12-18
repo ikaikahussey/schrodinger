@@ -74,6 +74,9 @@ struct ConsoleTile: View {
     var info = ConsoleTileInfo()
     @Environment(\.colorScheme) private var scheme
 
+    /// The glyph beside the number of items under an item: a stack of cards.
+    static let childrenSymbol = "rectangle.stack"
+
     /// The count as the tile shows it: two digits, or a pair of dots for an item with nothing under it.
     static func countLabel(_ count: Int) -> String { count > 0 ? String(format: "%02d", count) : "\u{00B7}\u{00B7}" }
 
@@ -89,9 +92,9 @@ struct ConsoleTile: View {
                     if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
                     if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
                     if done { Image(systemName: "checkmark").accessibilityHidden(true) }
-            }
-            .font(.system(span >= 2 ? .title3 : .caption, design: .default, weight: .heavy).width(.condensed))
-            .layoutPriority(1)   // short of room, the title gives way first
+                }
+                .font(.system(span >= 2 ? .title3 : .caption, design: .default, weight: .heavy).width(.condensed))
+                .layoutPriority(1)   // short of room, the title gives way first
             }
             Spacer(minLength: 0)
             Text(title.isEmpty ? "Untitled" : title)
@@ -107,7 +110,13 @@ struct ConsoleTile: View {
                     }
                     Spacer(minLength: 0)
                     // The number of items under it, beside the attachments.
-                    if count > 0 { Text(Self.countLabel(count)).monospacedDigit().fontWeight(.heavy).accessibilityHidden(true) }
+                    if count > 0 {
+                        HStack(spacing: 1) {
+                            Image(systemName: Self.childrenSymbol)
+                            Text("\(count)").monospacedDigit()
+                        }
+                        .accessibilityHidden(true)
+                    }
                     badge("paperclip", info.attachments)
                     badge(ItemLink.symbol, info.links)
                     if info.notes { Image(systemName: "text.alignleft").accessibilityHidden(true) }
