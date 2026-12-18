@@ -28,6 +28,15 @@ struct OutlineView: View {
     @State private var historyOn = false
     /// Console grid: the Move controls are on each tile (earlier, later, out a level, into the tile before, move to…).
     @State private var consoleMoving = false
+    /// Console grid: each tile's place in the grid (for dragging tiles over one another).
+    @State private var tileFrames: [UUID: CGRect] = [:]
+    /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
+    @State private var tileDrag: TileDragState? = nil
+    @State private var tileResize: TileResizeState? = nil
+    /// The tile the pointer is over (its resize handle shows).
+    @State private var hoveredTile: UUID? = nil
+    /// When the last tile drag or resize ended: the tap and the page's swipe that the same drag made are ignored.
+    @State private var tileGestureEnded = Date.distantPast
     /// The item the Move To sheet (the whole outline, pick a new place) is open for.
     @State private var moveSheetID: UUID? = nil
     @AppStorage("historyPeriod") private var historyPeriod: HistoryPeriod = .week
@@ -255,7 +264,7 @@ struct OutlineView: View {
         .modifier(HistoryNavigation(canGoBack: zoomHistory.canGoBack, canGoForward: zoomHistory.canGoForward, typing: typingText,
                                     back: { historyBack() }, forward: { historyForward() }))
         // A two-finger trackpad swipe left goes up one level, as the swipe left does on iPhone/iPad.
-        .modifier(TrackpadSwipeUp(enabled: zoomID != nil && drag.id == nil && !harp, up: { backOneLevel() }))
+        .modifier(TrackpadSwipeUp(enabled: zoomID != nil && drag.id == nil && tileDrag == nil && tileResize == nil && !harp, up: { backOneLevel() }))
         #endif
         // Files, photos and links dropped on the page (not on a row) go on the zoomed item; with nothing zoomed, each
         // becomes a quick note with it attached, which opens.
@@ -1023,12 +1032,12 @@ struct OutlineView: View {
     }
     private func backSwipeChanged(_ t: CGSize) {
         // The arrow shows in the grid only: in the list a slow drag left on a row outdents it (its own arrow shows).
-        guard gridShown, zoomID != nil, drag.id == nil, !harp, t.width < 0, abs(t.width) > abs(t.height) * 1.2 else { if backPull != 0 { backPull = 0 }; return }
+        guard gridShown, zoomID != nil, drag.id == nil, !tileGestureActive, !harp, t.width < 0, abs(t.width) > abs(t.height) * 1.2 else { if backPull != 0 { backPull = 0 }; return }
         backPull = -t.width
     }
     private func backSwipeEnded(_ isBack: Bool) {
         withAnimation(.snappy(duration: 0.2)) { backPull = 0 }
-        if isBack && zoomID != nil && drag.id == nil && !harp { backOneLevel() }
+        if isBack && zoomID != nil && drag.id == nil && !tileGestureActive && !harp { backOneLevel() }
     }
     /// At the right edge while swiping left (up a level): an arrow that slides in with the finger and fills in once far enough.
     @ViewBuilder private var backArrow: some View {
@@ -1523,22 +1532,43 @@ struct OutlineView: View {
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
             }
-            // Sized by what is under each item: the item with the most under it here is the biggest tile.
+            // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
+            // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
+            // the tile itself floats over the grid under the pointer.
             let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
             let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
             let shape = look.tileShape
             let layout = shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
+            let byID = Dictionary(tiles.map { ($0.element.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let baseOrder = tiles.map(\.element.id)
+            let order = tileDrag.map { d in d.order.filter { byID[$0] != nil } + baseOrder.filter { !d.order.contains($0) } } ?? baseOrder
+            let shown = order.compactMap { byID[$0] }
+            let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
             layout {
-                ForEach(tiles, id: \.element.id) { i, n in
+                ForEach(shown, id: \.element.id) { i, n in
                     let count = Self.childCount(of: n.id, kids: kids)
-                    let span = TileMosaic.span(count: count, maxCount: most, columns: TileMosaic.maxSpan)
-                    consoleTile(n, index: i, kids: kids, span: span, shape: shape, first: i == 0, last: i == items.count - 1)
-                        .layoutValue(key: TileSpanKey.self, value: span)
-                        .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count))
+                    let span = tileSpan(n.id, kids: kids, most: most)
+                    // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
+                    let lifted = tileDrag?.id == n.id
+                    consoleTile(n, index: i, kids: kids, span: span, shape: shape, first: i == 0, last: i == items.count - 1, order: baseOrder, most: most)
+                        .opacity(lifted ? 0 : 1)
+                        .overlay { if lifted { TileSlot(shape: shape) } }
+                    .layoutValue(key: TileSpanKey.self, value: span)
+                    .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count) * tileWeight(n.id))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
                 }
             }
-            .padding(.leading, 16)
             .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
+            .animation(TileMotion.reflow, value: order)
+            .animation(TileMotion.resize, value: sizing)
+            .animation(TileMotion.resize, value: tileResize?.weight)
+            .coordinateSpace(name: Self.tileSpace)
+            .overlay(alignment: .topLeading) {
+                if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, most: most, shape: shape) }
+            }
+            .sensoryFeedback(.selection, trigger: tileDrag?.order)
+            .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
+            .padding(.leading, 16)
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1553,13 +1583,29 @@ struct OutlineView: View {
 
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
     /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false) -> some View {
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false, order: [UUID] = [], most: Int = 0) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
-        return Button { zoom(to: n.id) } label: {
+        let grip = consoleMoving || hoveredTile == n.id || tileResize?.id == n.id
+        return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
             ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        // Drag a tile to put it somewhere else among the tiles: with the pointer any time, with a finger while Move is on.
+        .modifier(TilePan(touch: consoleMoving, began: { tileDragBegan(n.id, order: order) },
+                          changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
+        // Its bottom-right corner: drag to make it bigger or smaller.
+        .overlay(alignment: .bottomTrailing) {
+            if grip && tileDrag == nil {
+                TileResizeGrip(ink: PanelPalette.text(on: fill))
+                    .modifier(TilePan(touch: true, first: true, began: { tileResizeBegan(n.id, kids: kids, most: most) },
+                                      changed: { tileResizeChanged($0) }, ended: { _ in tileResizeEnded() }))
+                    .transition(.opacity)
+            }
+        }
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.15)) { hoveredTile = inside ? n.id : (hoveredTile == n.id ? nil : hoveredTile) }
+        }
         .modifier(FileDrop(nodeID: n.id))   // files, photos and links dropped on a tile go on its item
         // Move mode: the tile's own controls along its bottom edge. Tap to move it; the tile itself still opens.
         .overlay(alignment: .bottomTrailing) {
@@ -1572,7 +1618,7 @@ struct OutlineView: View {
                     case .out: return !atTop
                     }
                 }, step: { stepMove(n, $0) }, moveTo: { finishTyping(); moveSheetID = n.id })
-                .padding(6)
+                .padding(6).padding(.trailing, 24)   // clear of the resize handle in the corner
                 .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
             }
         }
@@ -1586,6 +1632,11 @@ struct OutlineView: View {
                 Divider()
                 Button { finishTyping(); moveSheetID = n.id } label: { Label("Move To\u{2026}", systemImage: MovePicker.symbol) }
             } label: { Label("Move", systemImage: MovePicker.symbol) }
+            if TileSizes.shared.hasSize(n.id) {
+                Button { withAnimation(TileMotion.resize) { TileSizes.shared.reset(n.id) } } label: {
+                    Label("Automatic Size", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
+                }
+            }
             Button { beginEdit(n.id) } label: { Label("Edit", systemImage: "pencil") }
             Button { sel.promptID = n.id } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
                 .disabled(n.title.trimmingCharacters(in: .whitespaces).isEmpty || JobQueue.shared.isLive(n.id))
@@ -1599,6 +1650,110 @@ struct OutlineView: View {
             } label: { Label("Delete", systemImage: "trash") }
         }
         .id(n.id)   // scroll target for reveal()
+    }
+
+    /// The coordinate space of the Console grid's tiles.
+    nonisolated static let tileSpace = "consoleTiles"
+    /// A tile drag or resize is going on, or just ended (its tap and the page's swipe are not acted on).
+    private var tileGestureActive: Bool {
+        tileDrag != nil || tileResize != nil || Date().timeIntervalSince(tileGestureEnded) < 0.35
+    }
+    /// A tile's span: as its corner is being dragged, as set by hand, or by what is under it.
+    private func tileSpan(_ id: UUID, kids: [UUID?: [Node]], most: Int) -> Int {
+        if let r = tileResize, r.id == id { return r.span }
+        return TileSizes.shared.span(id) ?? TileMosaic.span(count: Self.childCount(of: id, kids: kids), maxCount: most, columns: TileMosaic.maxSpan)
+    }
+    /// A tessellation tile's area scale: as its corner is being dragged, as set by hand, or 1.
+    private func tileWeight(_ id: UUID) -> Double {
+        if let r = tileResize, r.id == id { return r.weight }
+        return TileSizes.shared.weight(id) ?? 1
+    }
+
+    /// The dragged tile, over the grid: it follows the pointer, lifted (a little bigger, with a shadow), and settles
+    /// into its slot when let go.
+    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], most: Int, shape: ConsoleTileShape) -> some View {
+        let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+        let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
+        return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape)
+            .frame(width: frame.width, height: frame.height)
+            .scaleEffect(d.lifted ? 1.05 : 1)
+            .rotationEffect(.degrees(d.lifted ? min(2, max(-2, d.translation.width / 80)) : 0))
+            .shadow(color: .black.opacity(d.lifted ? 0.28 : 0), radius: d.lifted ? 18 : 0, y: d.lifted ? 10 : 0)
+            .offset(x: frame.minX, y: frame.minY)
+            .allowsHitTesting(false)
+    }
+
+    private func tileDragBegan(_ id: UUID, order: [UUID]) {
+        guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
+        finishTyping()
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { tileDrag = TileDragState(id: id, start: start, order: order) }
+        withAnimation(TileMotion.lift) { tileDrag?.lifted = true }
+        Xylophone.shared.play(OutlinePitch.depth(1))
+    }
+    private func tileDragChanged(_ translation: CGSize) {
+        guard var d = tileDrag, d.landing == nil else { return }
+        d.translation = translation
+        let center = CGPoint(x: d.start.midX + translation.width, y: d.start.midY + translation.height)
+        if let i = TileArrange.target(for: center, dragged: d.id, order: d.order, frames: tileFrames) {
+            d.order = TileArrange.moving(d.id, to: i, in: d.order)
+        }
+        var t = Transaction(); t.disablesAnimations = true   // the tile follows the pointer exactly; the others ease
+        withTransaction(t) { tileDrag = d }
+    }
+    /// Let go: the tile settles into its slot, then the item takes that place among its siblings (undoable).
+    private func tileDragEnded(_ n: Node, cancelled: Bool) {
+        guard let d = tileDrag, d.landing == nil else { return }
+        tileGestureEnded = Date()
+        let order = cancelled ? [] : d.order
+        let landing = cancelled ? d.start : (tileFrames[d.id] ?? d.start)
+        withAnimation(TileMotion.drop, completionCriteria: .logicallyComplete) {
+            tileDrag?.landing = landing
+            tileDrag?.lifted = false
+        } completion: {
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) {
+                if !order.isEmpty, let node = store.node(d.id) {
+                    let siblings = store.children(of: node.parentID).map(\.id)
+                    let position = TileArrange.siblingPosition(of: d.id, order: order, siblings: siblings)
+                    if position != siblings.firstIndex(of: d.id) {
+                        try? store.move(node, to: node.parentID, position: position)
+                        store.save()
+                    }
+                }
+                tileDrag = nil
+            }
+            tileGestureEnded = Date()
+        }
+    }
+
+    private func tileResizeBegan(_ id: UUID, kids: [UUID?: [Node]], most: Int) {
+        guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
+        let span = tileSpan(id, kids: kids, most: most), weight = tileWeight(id)
+        tileResize = TileResizeState(id: id, start: start, baseSpan: span, baseWeight: weight, span: span, weight: weight)
+    }
+    private func tileResizeChanged(_ translation: CGSize) {
+        guard var r = tileResize else { return }
+        if look.tileShape == .tessellation {
+            r.weight = TileArrange.weight(base: r.baseWeight, size: r.start.size, translation: translation)
+        } else {
+            r.span = TileArrange.span(base: r.baseSpan, size: r.start.size, translation: translation)
+        }
+        if r != tileResize { withAnimation(TileMotion.resize) { tileResize = r } }
+    }
+    /// Let go: the new size is kept (on this device) and the tile settles at it.
+    private func tileResizeEnded() {
+        guard let r = tileResize else { return }
+        tileGestureEnded = Date()
+        withAnimation(TileMotion.resize) {
+            if look.tileShape == .tessellation {
+                if r.weight != r.baseWeight { TileSizes.shared.setWeight(r.weight, for: r.id) }
+            } else if r.span != r.baseSpan {
+                TileSizes.shared.setSpan(r.span, for: r.id)
+            }
+            tileResize = nil
+        }
     }
 
     private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false) -> AnyView {

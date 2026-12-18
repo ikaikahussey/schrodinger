@@ -7,6 +7,9 @@ import SwiftData
 // into its item; the item then sits at the top as its own row (to read, edit, hand to the AI) and the items under it
 // are the tiles. Back out with the path in the top bar, a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
+// Drag a tile to put it somewhere else among the tiles (the others make room; it settles into place when let go),
+// and drag its bottom-right corner to make it bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
+// time; with a finger, while Move is on (otherwise a finger on a tile scrolls the page). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below). Its shape is chosen in Settings (Appearance
 // → Tile shape): rounded tiles with gaps, plain rectangles with gaps, or a tessellation, rectangles that fill the
@@ -478,5 +481,207 @@ struct MovePicker: View {
         guard let n = store.node(nodeID) else { dismiss(); return }
         withAnimation(.snappy(duration: 0.25)) { if store.moveToEnd(n, under: parentID) { store.save() } }
         dismiss()
+    }
+}
+
+// MARK: - Dragging and resizing tiles
+
+/// The arithmetic of dragging a tile to a new place among the tiles, and of dragging its corner to resize it.
+enum TileArrange {
+    /// Mosaic gap between tiles (MosaicLayout's spacing).
+    static let spacing: CGFloat = 8
+    /// The largest span a tile can be dragged to (MosaicLayout still keeps it within the grid's columns).
+    static let maxSpan = 4
+    /// The smallest and largest a tessellation tile's area can be scaled to by hand.
+    static let weightRange: ClosedRange<Double> = 0.25...10
+
+    /// `order` with `id` taken out and put back at `index` (clamped to the ends).
+    static func moving(_ id: UUID, to index: Int, in order: [UUID]) -> [UUID] {
+        var out = order.filter { $0 != id }
+        guard out.count < order.count else { return order }
+        out.insert(id, at: max(0, min(index, out.count)))
+        return out
+    }
+
+    /// Where the dragged tile goes when its center is at `point`: the place of the other tile under the point (in
+    /// its middle, not near its edges, so two tiles don't trade places back and forth), or nil when over none.
+    static func target(for point: CGPoint, dragged: UUID, order: [UUID], frames: [UUID: CGRect]) -> Int? {
+        for (i, id) in order.enumerated() where id != dragged {
+            guard let f = frames[id] else { continue }
+            if f.insetBy(dx: f.width * 0.15, dy: f.height * 0.15).contains(point) { return i }
+        }
+        return nil
+    }
+
+    /// The dragged item's new position among all its siblings (`siblings`, in outline order, which may include items
+    /// not shown as tiles), after the tiles were put in `order`: just before the tile that now follows it, or just
+    /// after the one before it. Positions count the siblings without the item itself (as Store.move does).
+    static func siblingPosition(of id: UUID, order: [UUID], siblings: [UUID]) -> Int {
+        let others = siblings.filter { $0 != id }
+        guard let at = order.firstIndex(of: id) else { return siblings.firstIndex(of: id) ?? others.count }
+        for next in order[(at + 1)...] { if let p = others.firstIndex(of: next) { return p } }
+        for prev in order[..<at].reversed() { if let p = others.firstIndex(of: prev) { return p + 1 } }
+        return siblings.firstIndex(of: id) ?? others.count
+    }
+
+    /// A mosaic tile's span after its corner was dragged by `translation`, from `base` cells across in a tile of
+    /// `size`: one cell more (or less) for each cell's width and height dragged out (or in), on average.
+    static func span(base: Int, size: CGSize, translation: CGSize) -> Int {
+        let b = max(1, base)
+        let stepW = (size.width + spacing) / CGFloat(b), stepH = (size.height + spacing) / CGFloat(b)
+        guard stepW > 0, stepH > 0 else { return b }
+        let grow = (translation.width / stepW + translation.height / stepH) / 2
+        return min(maxSpan, max(1, b + Int(grow.rounded())))
+    }
+
+    /// A tessellation tile's area scale after its corner was dragged by `translation`, from `base` in a tile of
+    /// `size`: scaled by how much the dragged corner grows (or shrinks) the tile's area.
+    static func weight(base: Double, size: CGSize, translation: CGSize) -> Double {
+        guard size.width > 0, size.height > 0 else { return base }
+        let w = max(1, size.width + translation.width), h = max(1, size.height + translation.height)
+        let scaled = base * Double(w * h / (size.width * size.height))
+        return min(weightRange.upperBound, max(weightRange.lowerBound, (scaled * 20).rounded() / 20))
+    }
+}
+
+/// Tile sizes set by hand (dragging a tile's corner), kept on this device. A mosaic tile keeps a span; a
+/// tessellation tile keeps a scale on its area. Items without one are sized by what is under them.
+@MainActor @Observable
+final class TileSizes {
+    static let shared = TileSizes()
+    private let defaults: UserDefaults
+    private(set) var spans: [UUID: Int] = [:]
+    private(set) var weights: [UUID: Double] = [:]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        spans = Self.read(defaults, "consoleTileSpans")
+        weights = Self.read(defaults, "consoleTileWeights")
+    }
+
+    func span(_ id: UUID) -> Int? { spans[id] }
+    func weight(_ id: UUID) -> Double? { weights[id] }
+    func hasSize(_ id: UUID) -> Bool { spans[id] != nil || weights[id] != nil }
+
+    func setSpan(_ span: Int?, for id: UUID) {
+        spans[id] = span.map { min(TileArrange.maxSpan, max(1, $0)) }
+        Self.write(defaults, "consoleTileSpans", spans)
+    }
+    func setWeight(_ weight: Double?, for id: UUID) {
+        weights[id] = weight.map { min(TileArrange.weightRange.upperBound, max(TileArrange.weightRange.lowerBound, $0)) }
+        Self.write(defaults, "consoleTileWeights", weights)
+    }
+    /// Back to sized by what is under it.
+    func reset(_ id: UUID) {
+        setSpan(nil, for: id)
+        setWeight(nil, for: id)
+    }
+
+    private static func read<V: Codable>(_ d: UserDefaults, _ key: String) -> [UUID: V] {
+        guard let data = d.data(forKey: key), let raw = try? JSONDecoder().decode([String: V].self, from: data) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
+    }
+    private static func write<V: Codable>(_ d: UserDefaults, _ key: String, _ values: [UUID: V]) {
+        let raw = Dictionary(uniqueKeysWithValues: values.map { ($0.key.uuidString, $0.value) })
+        d.set(try? JSONEncoder().encode(raw), forKey: key)
+    }
+}
+
+/// A tile being dragged to a new place: where it started (in the grid), how far it has moved, and the order the
+/// tiles would take if it were dropped now.
+struct TileDragState: Equatable {
+    let id: UUID
+    let start: CGRect
+    var translation: CGSize = .zero
+    var order: [UUID]
+    /// Picked up (scaled up, with a shadow); false while it is set down.
+    var lifted = false
+    /// Where it lands when dropped (its place in the grid), once let go.
+    var landing: CGRect? = nil
+}
+
+/// A tile whose corner is being dragged: its span or area scale before, and now.
+struct TileResizeState: Equatable {
+    let id: UUID
+    let start: CGRect
+    let baseSpan: Int
+    let baseWeight: Double
+    var span: Int
+    var weight: Double
+}
+
+/// The animations of moving and resizing tiles.
+enum TileMotion {
+    /// Picking a tile up: quick, a little give.
+    static let lift = Animation.spring(response: 0.26, dampingFraction: 0.68)
+    /// The other tiles making room as a tile is dragged over them.
+    static let reflow = Animation.spring(response: 0.38, dampingFraction: 0.82)
+    /// Setting a tile down in its new place.
+    static let drop = Animation.spring(response: 0.34, dampingFraction: 0.8)
+    /// A tile growing or shrinking as its corner is dragged, and settling when let go.
+    static let resize = Animation.spring(response: 0.32, dampingFraction: 0.78)
+}
+
+/// Where a dragged tile will land: an outline of the tile, dashed.
+struct TileSlot: View {
+    let shape: ConsoleTileShape
+    var body: some View {
+        shape.outline
+            .stroke(Color.ink.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            .background(Color.ink.opacity(0.05), in: shape.outline)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The handle in a tile's bottom-right corner: drag it to make the tile bigger or smaller.
+struct TileResizeGrip: View {
+    let ink: Color
+    var body: some View {
+        Canvas { ctx, size in
+            var p = Path()
+            for k in [0.35, 0.65, 0.95] {
+                p.move(to: CGPoint(x: size.width * k, y: size.height - 3))
+                p.addLine(to: CGPoint(x: size.width - 3, y: size.height * k))
+            }
+            ctx.stroke(p, with: .color(ink.opacity(0.75)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        .frame(width: 16, height: 16)
+        .padding(6)
+        .contentShape(Rectangle())
+        #if os(macOS)
+        .pointerStyle(.frameResize(position: .bottomTrailing))
+        #endif
+        .help("Drag to resize")
+        .accessibilityLabel("Resize")
+    }
+}
+
+/// A drag on a tile (or its resize handle) that starts as soon as it moves, with no press and hold. On the Mac and
+/// for an iPad's pointer it always works; for a finger, only while `touch` is true (the Move switch), so a finger
+/// on a tile otherwise scrolls the page. `first`: this drag goes ahead of any other drag on the views around it.
+struct TilePan: ViewModifier {
+    var touch: Bool
+    var first = false
+    let began: () -> Void
+    let changed: (CGSize) -> Void
+    let ended: (Bool) -> Void
+    #if os(macOS)
+    @State var active = false
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.gesture(TilePanGesture(touch: touch, first: first, onBegan: began, onChanged: changed, onEnded: ended))
+        #else
+        let drag = DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                if !active { active = true; began() }
+                changed(v.translation)
+            }
+            .onEnded { _ in
+                if active { active = false; ended(false) }
+            }
+        if first { content.highPriorityGesture(drag) } else { content.gesture(drag) }
+        #endif
     }
 }
