@@ -24,6 +24,34 @@ final class ConsoleTileNestTests: XCTestCase {
         XCTAssertTrue(boxes.contains { $0.depth == 1 && $0.done }, "a done item is kept, drawn as an outline")
     }
 
+    /// One gutter everywhere: tile edge to piece, piece to piece, and piece edge to the pieces inside it.
+    func testGuttersAreEven() {
+        let g = TileNest.gutter
+        let items = [TileNest.Item(weight: 2, children: [TileNest.Item(weight: 1), TileNest.Item(weight: 1)]), TileNest.Item(weight: 2)]
+        let boxes = TileNest.boxes(items, in: area)
+        let tops = boxes.filter { $0.depth == 1 }.map(\.rect)
+        XCTAssertEqual(tops.count, 2)
+        XCTAssertEqual(tops.map(\.minX).min()!, area.minX + g, accuracy: 0.01)
+        XCTAssertEqual(tops.map(\.minY).min()!, area.minY + g, accuracy: 0.01)
+        XCTAssertEqual(tops.map(\.maxX).max()!, area.maxX - g, accuracy: 0.01)
+        XCTAssertEqual(tops.map(\.maxY).max()!, area.maxY - g, accuracy: 0.01)
+        let (a, b) = (tops[0], tops[1])
+        let between = a.maxX <= b.minX ? b.minX - a.maxX : b.minY - a.maxY
+        XCTAssertEqual(between, g, accuracy: 0.01)
+        let inner = boxes.filter { $0.depth == 2 }.map(\.rect)
+        XCTAssertEqual(inner.map(\.minX).min()!, a.minX + g, accuracy: 0.01)
+        XCTAssertEqual(inner.map(\.minY).min()!, a.minY + g, accuracy: 0.01)
+    }
+
+    /// A piece in a corner of a rounded tile follows the tile's curve, one gutter in; other corners are small.
+    func testCornerPiecesFollowTheTile() {
+        let radii = ConsoleTileShape.rounded.radii
+        let boxes = TileNest.boxes([TileNest.Item(weight: 1), TileNest.Item(weight: 1)], in: area, radii: radii)
+        let first = boxes[0]
+        XCTAssertEqual(first.radii.topLeading, radii.topLeading - TileNest.gutter, accuracy: 0.01)
+        XCTAssertEqual(boxes[1].radii.topLeading, TileNest.pieceRadius, accuracy: 0.01)
+    }
+
     /// Bigger items (more under them) get bigger pieces.
     func testPiecesAreInProportion() {
         let boxes = TileNest.boxes([TileNest.Item(weight: 4), TileNest.Item(weight: 1)], in: area)

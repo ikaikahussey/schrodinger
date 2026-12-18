@@ -23,10 +23,18 @@ enum ConsoleTileShape: String, CaseIterable, Identifiable {
     var label: String {
         switch self { case .rounded: "Rounded"; case .rectangle: "Rectangle"; case .tessellation: "Tessellation" }
     }
+    /// The tile's corner radii.
+    var radii: TileNest.Radii {
+        switch self {
+        case .rounded: TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
+        case .rectangle, .tessellation: .zero
+        }
+    }
     /// The outline drawn for a tile.
     var outline: AnyShape {
-        switch self {
-        case .rounded: AnyShape(UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 4, bottomTrailingRadius: 22, topTrailingRadius: 4, style: .continuous))
+        let r = radii
+        return switch self {
+        case .rounded: AnyShape(UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading, bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing, style: .continuous))
         case .rectangle, .tessellation: AnyShape(Rectangle())
         }
     }
@@ -83,6 +91,7 @@ struct ConsoleTile: View {
                 if done { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
             .font(.system(span >= 2 ? .title3 : .caption, design: .default, weight: .heavy).width(.condensed))
+            .layoutPriority(1)   // short of room, the title gives way first
             Spacer(minLength: 0)
             Text(title.isEmpty ? "Untitled" : title)
                 .font(Appearance.shared.font.font(span >= 3 ? .title : span == 2 ? .title3 : .headline, weight: .bold))
@@ -102,17 +111,20 @@ struct ConsoleTile: View {
                 }
                 .font(.system(small ? .caption2 : .caption, design: .default, weight: .bold).width(.condensed))
                 .lineLimit(1)
+                .layoutPriority(1)
             }
             if count > 0 && info.doneKids > 0 { progress(ink: ink) }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
+        // text gives way (the title shrinks, then is cut), never the tile, which would run into the row below.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .background {
             // The tile, then the items under it inside it: the same color at the same opacity, layer on layer.
             ZStack {
                 shape.outline.fill(fill.opacity(TileNest.opacity))
-                if !info.nest.isEmpty { TileNestView(items: info.nest, fill: fill) }
+                if !info.nest.isEmpty { TileNestView(items: info.nest, fill: fill, radii: shape.radii) }
             }
         }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
@@ -189,8 +201,11 @@ enum TileNest {
     static let maxDepth = 2
     /// The most pieces drawn at one level inside one piece (the rest are left out; the count says how many).
     static let maxPerLevel = 24
-    /// Margin between the tile's edge and its pieces.
-    static let margin: CGFloat = 6
+    /// The one gutter used everywhere in a tile: from the tile's edge to its pieces, between pieces, and from a
+    /// piece's edge to the pieces inside it.
+    static let gutter: CGFloat = 5
+    /// The corner radius of a piece's corners that are not in a corner of the piece around it.
+    static let pieceRadius: CGFloat = 3
 
     struct Item: Equatable {
         var weight: Double
@@ -198,24 +213,46 @@ enum TileNest {
         var children: [Item] = []
     }
 
+    /// Corner radii, clockwise from the top left as SwiftUI names them.
+    struct Radii: Equatable {
+        var topLeading: CGFloat = 0, bottomLeading: CGFloat = 0, bottomTrailing: CGFloat = 0, topTrailing: CGFloat = 0
+        static let zero = Radii()
+    }
+
     struct Box: Equatable {
         var rect: CGRect
         /// 1 for an item directly under the tile, 2 for one under that.
         var depth: Int
         var done: Bool
+        /// A piece in a corner of the piece (or tile) around it follows that corner's curve, one gutter in, so the
+        /// gutter stays even around the bend.
+        var radii = Radii()
     }
 
-    /// The pieces for `items` in `rect`, each level inside the piece above it. Pieces too small to see are left out.
-    static func boxes(_ items: [Item], in rect: CGRect, depth: Int = 1, gap: CGFloat = 3, minSide: CGFloat = 5) -> [Box] {
-        guard depth <= maxDepth, !items.isEmpty, rect.width >= minSide, rect.height >= minSide else { return [] }
+    /// The pieces for `items` inside `container` (the tile, or the piece they are in, with its corner radii `radii`),
+    /// each level inside the piece above it, one `gutter` from the container's edge and from each other. Pieces too
+    /// small to see are left out.
+    static func boxes(_ items: [Item], in container: CGRect, radii: Radii = .zero, depth: Int = 1,
+                      gutter: CGFloat = gutter, minSide: CGFloat = 5) -> [Box] {
+        let area = container.insetBy(dx: gutter / 2, dy: gutter / 2)
+        guard depth <= maxDepth, !items.isEmpty, area.width >= minSide + gutter, area.height >= minSide + gutter else { return [] }
         let shown = Array(items.prefix(maxPerLevel))
+        let inside = container.insetBy(dx: gutter, dy: gutter)
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.5 }
+        func corner(_ outer: CGFloat, _ touches: Bool) -> CGFloat { touches ? max(pieceRadius, outer - gutter) : pieceRadius }
         var out: [Box] = []
-        for (item, r) in zip(shown, Treemap.layout(shown.map { max(0.01, $0.weight) }, in: rect)) {
-            let inner = r.insetBy(dx: gap / 2, dy: gap / 2)
-            guard inner.width >= minSide, inner.height >= minSide else { continue }
-            out.append(Box(rect: inner, depth: depth, done: item.done))
-            let pad = max(2, min(inner.width, inner.height) * 0.14)
-            out += boxes(item.children, in: inner.insetBy(dx: pad, dy: pad), depth: depth + 1, gap: gap, minSide: minSide)
+        for (item, r) in zip(shown, Treemap.layout(shown.map { max(0.01, $0.weight) }, in: area)) {
+            let piece = r.insetBy(dx: gutter / 2, dy: gutter / 2)
+            guard piece.width >= minSide, piece.height >= minSide else { continue }
+            let l = near(piece.minX, inside.minX), rt = near(piece.maxX, inside.maxX)
+            let t = near(piece.minY, inside.minY), bt = near(piece.maxY, inside.maxY)
+            let cap = min(piece.width, piece.height) / 2
+            let pr = Radii(topLeading: min(cap, corner(radii.topLeading, t && l)),
+                           bottomLeading: min(cap, corner(radii.bottomLeading, bt && l)),
+                           bottomTrailing: min(cap, corner(radii.bottomTrailing, bt && rt)),
+                           topTrailing: min(cap, corner(radii.topTrailing, t && rt)))
+            out.append(Box(rect: piece, depth: depth, done: item.done, radii: pr))
+            out += boxes(item.children, in: piece, radii: pr, depth: depth + 1, gutter: gutter, minSide: minSide)
         }
         return out
     }
@@ -245,14 +282,17 @@ enum TileNest {
 struct TileNestView: View {
     let items: [TileNest.Item]
     let fill: Color
+    /// The tile's corner radii, which the pieces in its corners follow.
+    var radii = TileNest.Radii.zero
 
     var body: some View {
         Canvas { ctx, size in
-            let area = CGRect(origin: .zero, size: size).insetBy(dx: TileNest.margin, dy: TileNest.margin)
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, in: area) {
-                let radius = min(4, min(b.rect.width, b.rect.height) / 4)
-                let path = Path(roundedRect: b.rect, cornerRadius: radius, style: .continuous)
+            for b in TileNest.boxes(items, in: CGRect(origin: .zero, size: size), radii: radii) {
+                let r = b.radii
+                let path = UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading,
+                                                  bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing,
+                                                  style: .continuous).path(in: b.rect)
                 if b.done {
                     ctx.stroke(path, with: .color(color), lineWidth: 1.5)
                 } else {
