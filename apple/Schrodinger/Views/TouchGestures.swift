@@ -111,4 +111,59 @@ struct PinchGesture: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
+/// A drag on a Console tile or its resize handle that starts as soon as the touch moves (no press and hold). A
+/// pointer (an iPad's trackpad or mouse) always drags; a finger only when `touch` is true (the Move switch is on).
+/// While it runs the page doesn't scroll under it. `first`: the drags of the views around it wait for this one.
+/// Reports the movement since it began, and on end whether it was cancelled.
+struct TilePanGesture: UIGestureRecognizerRepresentable {
+    var touch: Bool
+    var first = false
+    var onBegan: () -> Void
+    var onChanged: (CGSize) -> Void
+    var onEnded: (Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        g.cancelsTouchesInView = true   // a drag is not also a tap on the tile
+        update(g, context.coordinator)
+        return g
+    }
+
+    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) { update(g, context.coordinator) }
+
+    private func update(_ g: UIPanGestureRecognizer, _ c: Coordinator) {
+        c.first = first
+        let types: [UITouch.TouchType] = touch ? [.direct, .indirectPointer, .pencil] : [.indirectPointer]
+        g.allowedTouchTypes = types.map { NSNumber(value: $0.rawValue) }
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        let t = g.translation(in: nil)
+        switch g.state {
+        case .began: onBegan(); onChanged(CGSize(width: t.x, height: t.y))
+        case .changed: onChanged(CGSize(width: t.x, height: t.y))
+        case .ended: onEnded(false)
+        case .cancelled, .failed: onEnded(true)
+        default: break
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var first = false
+        /// The page's scrolling waits for this drag (it never starts while a tile is being dragged); so does the
+        /// tile's own drag, for the resize handle's.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            if other.view is UIScrollView && other is UIPanGestureRecognizer { return true }
+            return first && other is UIPanGestureRecognizer
+        }
+        /// The page's sideways swipe (up a level) still sees the touch; the outline ignores it while a tile moves.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other.view is UIScrollView) && !(other.delegate is TilePanGesture.Coordinator)
+        }
+    }
+}
 #endif
