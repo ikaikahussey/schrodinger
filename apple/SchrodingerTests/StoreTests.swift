@@ -837,6 +837,26 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(ConsoleTile.countLabel(0), "\u{00B7}\u{00B7}")
     }
 
+    /// Mac trackpad: a two-finger swipe left, long and level, goes up a level once per gesture; right, short, steep or
+    /// a new gesture after the end behave as they should.
+    func testTrackpadSwipeLeftGoesUpOnce() {
+        var t = TrackpadSwipeTracker()
+        XCTAssertFalse(t.feed(.began, dx: -20, dy: 1))
+        XCTAssertFalse(t.feed(.changed, dx: -40, dy: 2))
+        XCTAssertTrue(t.feed(.changed, dx: -40, dy: 0), "past the distance, level")
+        XCTAssertFalse(t.feed(.changed, dx: -100, dy: 0), "only once per gesture")
+        XCTAssertFalse(t.feed(.ended, dx: 0, dy: 0))
+        XCTAssertFalse(t.feed(.began, dx: 50, dy: 0))
+        XCTAssertFalse(t.feed(.changed, dx: 100, dy: 0), "rightward")
+        XCTAssertFalse(t.feed(.ended, dx: 0, dy: 0))
+        XCTAssertFalse(t.feed(.began, dx: -60, dy: -60))
+        XCTAssertFalse(t.feed(.changed, dx: -60, dy: -60), "too steep: a scroll")
+        XCTAssertFalse(t.feed(.ended, dx: 0, dy: 0))
+        XCTAssertTrue(t.feed(.began, dx: -95, dy: 10), "a new gesture can fire again")
+        XCTAssertTrue(TrackpadSwipeTracker.isUp(dx: -91, dy: 0))
+        XCTAssertFalse(TrackpadSwipeTracker.isUp(dx: -80, dy: 0), "short")
+    }
+
     /// Up-a-level swipe (leftward): quick and level anywhere; slow but long only where slow swipes count (the grid).
     /// It goes up one level, to the zoomed item's parent.
     func testBackSwipeGoesBackOneLevel() {

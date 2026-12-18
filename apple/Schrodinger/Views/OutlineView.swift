@@ -250,6 +250,8 @@ struct OutlineView: View {
         #if os(macOS)
         .modifier(HistoryNavigation(canGoBack: zoomHistory.canGoBack, canGoForward: zoomHistory.canGoForward, typing: typingText,
                                     back: { historyBack() }, forward: { historyForward() }))
+        // A two-finger trackpad swipe left goes up one level, as the swipe left does on iPhone/iPad.
+        .modifier(TrackpadSwipeUp(enabled: zoomID != nil && drag.id == nil && !harp, up: { backOneLevel() }))
         #endif
         .background(Color.canvas)
         #if os(macOS)
