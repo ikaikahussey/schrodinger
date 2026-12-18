@@ -41,6 +41,10 @@ enum WidgetPublisher {
         let store = Store(container.mainContext)
         applyPending(store)
         var next = snapshot(of: store, levelColors: levelColorHexes())
+        let look = Appearance.shared
+        next.display = look.displayMode.rawValue
+        next.tileShape = look.tileShape.rawValue
+        next.darkTheme = look.palette.forcesDark
         if var old = WidgetVault.snapshot() {
             old.generated = next.generated
             if old == next { return }

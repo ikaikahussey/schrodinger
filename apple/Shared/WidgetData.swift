@@ -38,6 +38,12 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var levelColors: [String] = []
     /// Items left out because the outline is longer than a widget can hold.
     var truncated: Int = 0
+    /// How the app lays the outline out: "list" or "console" (Settings ▸ Appearance ▸ Display). Nil from an older app.
+    var display: String? = nil
+    /// The app's Console tile shape: "rounded", "rectangle" or "tessellation".
+    var tileShape: String? = nil
+    /// The color scheme draws the app dark whatever the system setting (the Console scheme).
+    var darkTheme: Bool? = nil
 
     /// The id quick notes are kept under (`Node.quickNotesID`).
     static let quickNotesID = UUID(uuidString: "00000000-0000-0000-0000-0000514E4F54")!

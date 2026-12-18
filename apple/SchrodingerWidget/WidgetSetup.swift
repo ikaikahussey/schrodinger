@@ -12,6 +12,17 @@ enum WidgetViewKind: String, AppEnum {
     ]
 }
 
+/// How a widget draws: as the app is set (Settings ▸ Appearance ▸ Display), as a list, or as the Console's tiles.
+enum WidgetLook: String, AppEnum {
+    case app, list, console
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Look"
+    static let caseDisplayRepresentations: [WidgetLook: DisplayRepresentation] = [
+        .app: "Same as the app",
+        .list: "List",
+        .console: "Console",
+    ]
+}
+
 /// An item of the outline, to start a widget at (Edit Widget ▸ Start at).
 struct OutlineItemEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Item"
@@ -66,6 +77,8 @@ struct OutlineWidgetSetup: WidgetConfigurationIntent {
     var start: OutlineItemEntity?
     @Parameter(title: "Show completed items", default: false)
     var showDone: Bool
+    @Parameter(title: "Look", default: .app)
+    var look: WidgetLook
 
     init() {}
 }
@@ -75,14 +88,15 @@ struct WidgetSetupValues: Hashable, Sendable {
     var view: WidgetViewKind = .outline
     var start: UUID? = nil
     var showDone = false
+    var look: WidgetLook = .app
     /// Names the setup in the widget's saved place (see `WidgetPlace`).
     var key: String { "\(view.rawValue)|\(start?.uuidString ?? "all")|\(showDone ? 1 : 0)" }
 
-    init(view: WidgetViewKind = .outline, start: UUID? = nil, showDone: Bool = false) {
-        self.view = view; self.start = start; self.showDone = showDone
+    init(view: WidgetViewKind = .outline, start: UUID? = nil, showDone: Bool = false, look: WidgetLook = .app) {
+        self.view = view; self.start = start; self.showDone = showDone; self.look = look
     }
     init(_ intent: OutlineWidgetSetup) {
-        self.init(view: intent.view, start: intent.start?.id, showDone: intent.showDone)
+        self.init(view: intent.view, start: intent.start?.id, showDone: intent.showDone, look: intent.look)
     }
 }
 

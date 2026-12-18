@@ -1,0 +1,143 @@
+import SwiftUI
+import WidgetKit
+import AppIntents
+
+// The widget's Console look: the items at the level shown as tiles that fill the widget edge to edge, each tile's
+// area in proportion to the number of items under it (the app's tessellation, `Treemap`), on black, in the color
+// scheme's colors, with the Console's condensed capitals. Tap a tile with items under it to open it inside the
+// widget (back arrow to go out); tap one without to open it in the app; its corner check checks it off.
+
+struct ConsoleWidgetView: View {
+    let entry: OutlineEntry
+    let size: CGSize
+    let family: WidgetFamily
+
+    private var compact: Bool { family == .systemSmall }
+    /// Tiles on a page: enough to read, few enough that each has room for its title.
+    private var tilesPerPage: Int {
+        switch family {
+        case .systemSmall: 4
+        case .systemMedium: 6
+        case .systemLarge: 10
+        case .systemExtraLarge: 16
+        default: 4
+        }
+    }
+    private var headerHeight: CGFloat { compact ? 22 : 26 }
+    private var gap: CGFloat { entry.snapshot?.tileShape == "tessellation" ? 2 : 4 }
+
+    var body: some View {
+        let m = OutlineModel(entry: entry, rowsPerPage: tilesPerPage, flat: true)
+        VStack(alignment: .leading, spacing: 4) {
+            WidgetHeader(model: m, compact: compact, console: true).frame(height: headerHeight)
+            if entry.snapshot == nil {
+                note("OPEN SCHRODINGER ONCE TO SHOW YOUR OUTLINE HERE")
+            } else if m.rows.isEmpty {
+                note("NOTHING HERE")
+            } else {
+                tiles(m, area: CGSize(width: size.width, height: max(0, size.height - headerHeight - 4)))
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(.caption, design: .default, weight: .heavy).width(.condensed)).foregroundStyle(consoleAccent(entry.snapshot ?? WidgetSnapshot()))
+    }
+
+    private func tiles(_ m: OutlineModel, area: CGSize) -> some View {
+        let rows = m.rows
+        let rects = Treemap.layout(rows.map { Treemap.weight(count: $0.item.childCount) }, in: CGRect(origin: .zero, size: area))
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                let r = rects[i].insetBy(dx: gap / 2, dy: gap / 2)
+                ConsoleWidgetTile(row: row, model: m, size: r.size, compact: compact)
+                    .frame(width: max(0, r.width), height: max(0, r.height))
+                    .offset(x: r.minX, y: r.minY)
+            }
+        }
+        .frame(width: area.width, height: area.height, alignment: .topLeading)
+    }
+}
+
+/// One tile: the count of items under it, its title, its date; a check in the corner to check it off.
+struct ConsoleWidgetTile: View {
+    let row: WidgetSnapshot.Row
+    let model: OutlineModel
+    let size: CGSize
+    let compact: Bool
+
+    private var item: WidgetItem { row.item }
+    private var shape: AnyShape {
+        switch model.s.tileShape {
+        case "rectangle", "tessellation": AnyShape(Rectangle())
+        default: AnyShape(UnevenRoundedRectangle(topLeadingRadius: compact ? 12 : 16, bottomLeadingRadius: 3, bottomTrailingRadius: compact ? 12 : 16, topTrailingRadius: 3, style: .continuous))
+        }
+    }
+    /// Room for a bigger title.
+    private var big: Bool { size.width > 150 && size.height > 90 }
+
+    var body: some View {
+        let base = levelColor(row.level, in: model.s)
+        let fill = base.opacity(item.isDone ? 0.4 : item.state == "none" ? 0.75 : 1)
+        let ink = inkColor(on: base)
+        ZStack(alignment: .topLeading) {
+            shape.fill(fill)
+            // The tile itself: into its children inside the widget, or (nothing under it) open it in the app.
+            if model.setup.view == .outline && item.childCount > 0 {
+                Button(intent: ZoomWidgetIntent(setup: model.setup.key, target: item.id)) { label(ink) }.buttonStyle(.plain)
+            } else if compact {
+                label(ink)
+            } else {
+                Link(destination: WidgetLink.item(item.id)) { label(ink) }
+            }
+            // Check off, in the top right corner.
+            if size.width > 44 && size.height > 34 {
+                Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
+                    Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: compact ? 11 : 13, weight: .bold))
+                        .foregroundStyle(ink.opacity(item.isDone ? 1 : 0.7))
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+        }
+        .clipShape(shape)
+    }
+
+    private func label(_ ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.childCount > 0 ? String(format: "%02d", item.childCount) : "\u{00B7}\u{00B7}")
+                .font(.system(big ? .callout : .caption2, design: .default, weight: .heavy).width(.condensed).monospacedDigit())
+            Spacer(minLength: 0)
+            Text((item.title.isEmpty ? "Untitled" : item.title).uppercased())
+                .font(.system(big ? .headline : compact ? .caption2 : .caption, design: .default, weight: .heavy).width(.condensed))
+                .strikethrough(item.isDone)
+                .lineLimit(big ? 4 : 3)
+                .minimumScaleFactor(0.6)
+                .multilineTextAlignment(.leading)
+            if let due = item.due, size.height > 50 {
+                Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
+                    .font(.system(.caption2, design: .default, weight: .bold).width(.condensed))
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, compact ? 6 : 9).padding(.vertical, compact ? 5 : 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The Console's accent: the first level color, or amber when the scheme has none.
+func consoleAccent(_ s: WidgetSnapshot) -> Color {
+    s.levelColors.first.map { _ in levelColor(0, in: s) } ?? Color(red: 1, green: 0.55, blue: 0.1)
+}
+
+/// Black or white text, whichever reads on the fill (as the app's tiles do).
+func inkColor(on fill: Color) -> Color {
+    if fill == Color.primary { return .black }   // a gray scheme's tiles are white on the Console's black
+    let r = fill.resolve(in: EnvironmentValues())
+    let luminance = 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
+    return luminance > 0.30 ? .black : .white
+}

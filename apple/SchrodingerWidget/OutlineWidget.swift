@@ -12,6 +12,17 @@ struct OutlineEntry: TimelineEntry {
     let snapshot: WidgetSnapshot?
     let setup: WidgetSetupValues
     let place: WidgetPlace
+
+    /// Drawn as the Console's tiles (the setup's Look, or the app's Display when the Look is "Same as the app").
+    var console: Bool {
+        switch setup.look {
+        case .app: snapshot?.display == "console"
+        case .list: false
+        case .console: true
+        }
+    }
+    /// Drawn dark whatever the system setting: the Console look, or a scheme that is always dark.
+    var dark: Bool { console || snapshot?.darkTheme == true }
 }
 
 struct OutlineProvider: AppIntentTimelineProvider {
@@ -36,7 +47,7 @@ struct OutlineWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "OutlineWidget", intent: OutlineWidgetSetup.self, provider: OutlineProvider()) { entry in
             OutlineWidgetView(entry: entry)
-                .containerBackground(.background, for: .widget)
+                .modifier(DarkIf(on: entry.dark))
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
@@ -48,6 +59,8 @@ struct OutlineWidget: Widget {
 struct OutlineModel {
     let entry: OutlineEntry
     let rowsPerPage: Int
+    /// Only the items at the level shown, not what is under them (the Console's tiles).
+    var flat = false
 
     var s: WidgetSnapshot { entry.snapshot ?? WidgetSnapshot() }
     var setup: WidgetSetupValues { entry.setup }
@@ -61,7 +74,7 @@ struct OutlineModel {
     }
     var allRows: [WidgetSnapshot.Row] {
         switch setup.view {
-        case .outline: s.outlineRows(root: level, depth: level == nil && start == nil ? 2 : 3, showDone: setup.showDone)
+        case .outline: s.outlineRows(root: level, depth: flat ? 1 : level == nil && start == nil ? 2 : 3, showDone: setup.showDone)
         case .upcoming: s.upcomingRows()
         case .quickNotes: s.quickNoteRows(showDone: setup.showDone)
         }
@@ -88,39 +101,55 @@ struct OutlineModel {
     var counts: (open: Int, all: Int) { let r = allRows; return (r.filter { !$0.item.isDone }.count, r.count) }
 }
 
+/// The Console look and an always-dark scheme draw on black in dark mode; otherwise the system's background.
+struct DarkIf: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.environment(\.colorScheme, .dark).containerBackground(Color.black, for: .widget)
+        } else {
+            content.containerBackground(.background, for: .widget)
+        }
+    }
+}
+
 struct OutlineWidgetView: View {
     let entry: OutlineEntry
     @Environment(\.widgetFamily) private var family
 
-    private var rowsPerPage: Int {
-        switch family {
-        case .systemSmall: 4
-        case .systemMedium: 4
-        case .systemLarge: 11
-        case .systemExtraLarge: 11
-        default: 4
-        }
-    }
     private var compact: Bool { family == .systemSmall }
+    /// Height of a list row with the gap under it, and of the header: the list fills the widget's whole height with
+    /// as many rows as fit.
+    private var rowHeight: CGFloat { compact ? 22 : 27 }
+    private var headerHeight: CGFloat { compact ? 22 : 26 }
 
     var body: some View {
-        let m = OutlineModel(entry: entry, rowsPerPage: rowsPerPage)
-        VStack(alignment: .leading, spacing: compact ? 3 : 4) {
-            header(m)
+        GeometryReader { geo in
+            if entry.console {
+                ConsoleWidgetView(entry: entry, size: geo.size, family: family)
+            } else {
+                list(OutlineModel(entry: entry, rowsPerPage: max(1, Int((geo.size.height - headerHeight) / rowHeight))))
+            }
+        }
+        // A small widget is one tap target: it opens the level shown in the app.
+        .widgetURL(compact ? (OutlineModel(entry: entry, rowsPerPage: 1).level.map(WidgetLink.item) ?? WidgetLink.app) : nil)
+    }
+
+    private func list(_ m: OutlineModel) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header(m).frame(height: headerHeight)
             if entry.snapshot == nil {
                 emptyNote("Open Schrodinger once to show your outline here.")
             } else if m.rows.isEmpty {
                 emptyNote(m.setup.view == .upcoming ? "No dated items." : m.setup.view == .quickNotes ? "No quick notes." : "Nothing here yet.")
             } else {
                 ForEach(m.rows) { row in
-                    OutlineRowView(row: row, model: m, compact: compact)
+                    OutlineRowView(row: row, model: m, compact: compact).frame(height: rowHeight)
                 }
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // A small widget is one tap target: it opens the level shown in the app.
-        .widgetURL(compact ? (m.level.map(WidgetLink.item) ?? WidgetLink.app) : nil)
     }
 
     private func emptyNote(_ text: String) -> some View {
@@ -128,19 +157,31 @@ struct OutlineWidgetView: View {
     }
 
     @ViewBuilder private func header(_ m: OutlineModel) -> some View {
+        WidgetHeader(model: m, compact: compact, console: false)
+    }
+}
+
+/// The top line: back, the level's title (opens it in the app), the count, the page arrows, and +.
+struct WidgetHeader: View {
+    let model: OutlineModel
+    let compact: Bool
+    let console: Bool
+
+    var body: some View {
+        let m = model
         HStack(spacing: compact ? 4 : 8) {
             if let back = m.back {
                 Button(intent: ZoomWidgetIntent(setup: m.setup.key, target: back)) {
                     Image(systemName: "chevron.left").font(.caption.weight(.bold)).frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(console ? AnyShapeStyle(consoleAccent(m.s)) : AnyShapeStyle(.secondary))
             }
             if compact {
-                Text(m.title).font(.caption.weight(.bold)).lineLimit(1)
+                titleText(m.title).font(titleFont(.caption)).lineLimit(1)
             } else {
                 Link(destination: m.level.map(WidgetLink.item) ?? WidgetLink.app) {
-                    Text(m.title).font(.subheadline.weight(.bold)).lineLimit(1)
+                    titleText(m.title).font(titleFont(.subheadline)).lineLimit(1)
                 }
                 let c = m.counts
                 if c.all > 0 {
@@ -148,7 +189,12 @@ struct OutlineWidgetView: View {
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            Spacer(minLength: 0)
+            if console {
+                // The Console's rail: a bar in the first level color, running to the controls.
+                Capsule().fill(consoleAccent(m.s)).frame(height: compact ? 4 : 6).frame(maxWidth: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
             if m.pageCount > 1 {
                 pageButton("chevron.up", m, -1, enabled: m.page > 0)
                 if !compact { Text("\(m.page + 1)/\(m.pageCount)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
@@ -157,11 +203,17 @@ struct OutlineWidgetView: View {
             if !compact {
                 Link(destination: WidgetLink.newNote) {
                     Image(systemName: "plus").font(.caption.weight(.bold))
+                        .foregroundStyle(console ? Color.black : Color.accentColor)
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.accentColor.opacity(0.18)))
+                        .background(Circle().fill(console ? consoleAccent(m.s) : Color.accentColor.opacity(0.18)))
                 }
             }
         }
+    }
+
+    private func titleText(_ t: String) -> Text { Text(console ? t.uppercased() : t) }
+    private func titleFont(_ style: Font.TextStyle) -> Font {
+        console ? .system(style, design: .default, weight: .heavy).width(.condensed) : .system(style, weight: .bold)
     }
 
     private func pageButton(_ icon: String, _ m: OutlineModel, _ delta: Int, enabled: Bool) -> some View {
