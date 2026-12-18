@@ -365,16 +365,24 @@ struct RemindersSection: View {
     }
 }
 
-/// Color scheme, typeface and outline sounds.
+/// Display mode (list or Console grid), color scheme, typeface and outline sounds. The display mode and the colors
+/// are separate choices: any scheme works in either mode.
 struct AppearanceSection: View {
     @State private var look = Appearance.shared
     var body: some View {
         Section("Appearance") {
+            Picker("Display", selection: $look.displayMode) {
+                ForEach(DisplayMode.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if look.displayMode == .console {
+                Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
+                Text("Console shows the items at the current level as a grid of tiles; tap one to open it. MOVE, above the tiles, puts arrows on each tile to move it among the others, out a level, into the tile before, or anywhere in the outline. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
+            }
             Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
             swatches
             if look.palette.forcesDark {
-                Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
-                Text("A starship console: bright blocks on black and a condensed typeface. The app stays dark while this theme is on. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
+                Text("Bright blocks on black and a condensed typeface. The app stays dark while these colors are on.").font(.caption).foregroundStyle(.secondary)
             }
             if look.palette == .custom {
                 Menu("Start from preset") {

@@ -821,20 +821,74 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(PaletteKind(rawValue: "lcars"), .pastel, "a saved Pastel choice still loads")
     }
 
-    /// Console shows the outline as a grid, except while searching, filtering, in History or xylophone mode;
-    /// other themes never do. A tile's count is two digits, or dots for an item with nothing under it.
+    /// The Console display mode shows the outline as a grid, except while searching, filtering, in History or
+    /// xylophone mode; List never does. The grid depends on the mode only, never on the color scheme.
+    /// A tile's count is two digits, or dots for an item with nothing under it.
     func testConsoleOutlineIsAGrid() {
-        XCTAssertTrue(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: false, harp: false))
-        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: true, filtering: false, history: false, harp: false))
-        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: true, history: false, harp: false))
-        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: true, harp: false))
-        XCTAssertFalse(OutlineView.usesGrid(palette: .console, searching: false, filtering: false, history: false, harp: true))
-        for k in PaletteKind.allCases where k != .console {
-            XCTAssertFalse(OutlineView.usesGrid(palette: k, searching: false, filtering: false, history: false, harp: false), k.label)
-        }
+        XCTAssertTrue(OutlineView.usesGrid(mode: .console, searching: false, filtering: false, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(mode: .console, searching: true, filtering: false, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(mode: .console, searching: false, filtering: true, history: false, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(mode: .console, searching: false, filtering: false, history: true, harp: false))
+        XCTAssertFalse(OutlineView.usesGrid(mode: .console, searching: false, filtering: false, history: false, harp: true))
+        XCTAssertFalse(OutlineView.usesGrid(mode: .list, searching: false, filtering: false, history: false, harp: false))
         XCTAssertEqual(ConsoleTile.countLabel(3), "03")
         XCTAssertEqual(ConsoleTile.countLabel(120), "120")
         XCTAssertEqual(ConsoleTile.countLabel(0), "\u{00B7}\u{00B7}")
+    }
+
+    /// Display mode and colors are separate: choosing colors never changes the mode, and the reverse. Someone who had
+    /// the Console colors before the split starts in Console mode; a stored mode always wins.
+    func testDisplayModeIsSeparateFromColors() {
+        let look = Appearance.shared
+        let (palette, font, mode) = (look.palette, look.font, look.displayMode)
+        defer { look.palette = palette; look.font = font; look.displayMode = mode }
+        look.displayMode = .list
+        look.choose(.console)
+        XCTAssertEqual(look.displayMode, .list)
+        look.displayMode = .console
+        look.choose(.reef)
+        XCTAssertEqual(look.displayMode, .console)
+        XCTAssertEqual(look.palette, .reef)
+        XCTAssertNil(look.colorScheme)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "displayMode"), "console")
+        XCTAssertEqual(DisplayMode.initial(stored: nil, palette: .console), .console)
+        XCTAssertEqual(DisplayMode.initial(stored: nil, palette: .reef), .list)
+        XCTAssertEqual(DisplayMode.initial(stored: "list", palette: .console), .list)
+        XCTAssertEqual(DisplayMode.initial(stored: "console", palette: .mono), .console)
+        XCTAssertEqual(DisplayMode.initial(stored: "bogus", palette: .mono), .list)
+    }
+
+    /// Console's Move controls: earlier and later among siblings, out a level (just after the parent), into the
+    /// sibling before (as its last child); each refused where it can't go. Move To puts an item last under another,
+    /// or at the top level, and never under itself or an item under it.
+    func testConsoleMoveSteps() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "P")
+        let q = s.create(title: "Q")
+        let a = s.create(title: "A", parentID: p.id)
+        let b = s.create(title: "B", parentID: p.id)
+        let cc = s.create(title: "C", parentID: p.id)
+        let a1 = s.create(title: "A1", parentID: a.id)
+        func titles(_ id: UUID?) -> [String] { s.children(of: id).map(\.title) }
+
+        XCTAssertFalse(s.step(a, .earlier), "first item has nothing before it")
+        XCTAssertFalse(s.step(a, .into), "first item has no item before it to go into")
+        XCTAssertFalse(s.step(cc, .later), "last item has nothing after it")
+        XCTAssertFalse(s.step(p, .out), "top-level item has no level to go out to")
+
+        XCTAssertTrue(s.step(b, .earlier)); XCTAssertEqual(titles(p.id), ["B", "A", "C"])
+        XCTAssertTrue(s.step(b, .later)); XCTAssertEqual(titles(p.id), ["A", "B", "C"])
+        XCTAssertTrue(s.step(cc, .into)); XCTAssertEqual(titles(p.id), ["A", "B"]); XCTAssertEqual(titles(b.id), ["C"])
+        XCTAssertTrue(s.step(b, .into)); XCTAssertEqual(titles(a.id), ["A1", "B"])
+        XCTAssertTrue(s.step(b, .out)); XCTAssertEqual(titles(p.id), ["A", "B"]); XCTAssertEqual(titles(a.id), ["A1"])
+        XCTAssertTrue(s.step(a1, .out)); XCTAssertEqual(titles(p.id), ["A", "A1", "B"])
+        XCTAssertTrue(s.step(a, .out)); XCTAssertEqual(titles(nil), ["P", "A", "Q"])
+
+        XCTAssertTrue(s.moveToEnd(a, under: q.id)); XCTAssertEqual(titles(q.id), ["A"]); XCTAssertEqual(titles(nil), ["P", "Q"])
+        XCTAssertTrue(s.moveToEnd(b, under: nil)); XCTAssertEqual(titles(nil), ["P", "Q", "B"])
+        XCTAssertFalse(s.moveToEnd(b, under: b.id))
+        XCTAssertFalse(s.moveToEnd(b, under: cc.id), "C is under B")
+        XCTAssertEqual(titles(b.id), ["C"])
     }
 
     /// Mac trackpad: a two-finger swipe left, long and level, goes up a level once per gesture; right, short, steep or
