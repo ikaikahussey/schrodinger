@@ -983,8 +983,8 @@ struct OutlineView: View {
             Button { finishTyping(); sel.panel = .settings } label: { Label("Settings", systemImage: "gear") }
             #endif
         } label: {
-            // The header's right end: a circle (like the + button). It takes the "on" color while a filter is on.
-            Image(systemName: "line.3.horizontal.decrease")
+            // A circle in the nav with an ellipsis. It takes the "on" color while a filter is on.
+            Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? PanelPalette.selected : PanelPalette.orange))
                 .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
                 .background { Circle().fill(filtering ? PanelPalette.selected : PanelPalette.orange).panelBlink(31) }
