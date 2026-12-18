@@ -11,7 +11,8 @@ import SwiftData
 // and drag its bottom-right corner to make it bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
 // time; with a finger, while Move is on (otherwise a finger on a tile scrolls the page). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
-// A tile's size follows the number of items under it (TileMosaic, below). Its shape is chosen in Settings (Appearance
+// A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
+// pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
 // → Tile shape): rounded tiles with gaps, plain rectangles with gaps, or a tessellation, rectangles that fill the
 // page edge to edge with no gaps, areas in proportion (Treemap, below).
 
@@ -31,8 +32,27 @@ enum ConsoleTileShape: String, CaseIterable, Identifiable {
     }
 }
 
-/// One item as a tile: the number of items under it at the top, its title below, and its due date when it has one.
-/// Colored like the outline's marks (strength by status, darkness by holder); done items are struck through.
+/// What a tile shows about its item besides its title, count and due date: its attachments, links to other items and
+/// notes, its status, and the items under it (two levels) for the nest drawn inside it (see `TileNest`).
+struct ConsoleTileInfo: Equatable {
+    /// Photos, files, web links and results on the item (not links to other items).
+    var attachments = 0
+    /// Links to other items.
+    var links = 0
+    var notes = false
+    var state: TaskState = .unset
+    /// The AI handed it back and it is the user's turn.
+    var needsYou = false
+    /// How many of the items directly under it are done.
+    var doneKids = 0
+    /// The items under it, and theirs, as nested pieces.
+    var nest: [TileNest.Item] = []
+}
+
+/// One item as a tile: the number of items under it at the top, its title below, and its due date and what is on it
+/// (attachments, links, notes) along the bottom. Colored like the outline's marks (strength by status, darkness by
+/// holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
+/// level down reads as a deeper piece within the one above (`TileNest`). Done items are struck through.
 struct ConsoleTile: View {
     let title: String
     let count: Int
@@ -43,16 +63,22 @@ struct ConsoleTile: View {
     /// How big the tile is, 1 to 3 (see `TileMosaic`): a bigger tile has a bigger title.
     var span = 1
     var shape: ConsoleTileShape = .rounded
+    var info = ConsoleTileInfo()
+    @Environment(\.colorScheme) private var scheme
 
     /// The count as the tile shows it: two digits, or a pair of dots for an item with nothing under it.
     static func countLabel(_ count: Int) -> String { count > 0 ? String(format: "%02d", count) : "\u{00B7}\u{00B7}" }
 
     var body: some View {
-        let ink = PanelPalette.text(on: fill)
+        // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
+        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: info.nest.isEmpty ? 1 : 2, dark: scheme == .dark))
+        let small = span < 2
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
                 Text(Self.countLabel(count)).monospacedDigit()
                 Spacer(minLength: 0)
+                if info.needsYou { Text(AgentJob.needsYouMark).font(.caption) }
+                if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
                 if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
                 if done { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
@@ -64,15 +90,31 @@ struct ConsoleTile: View {
                 .lineLimit(span >= 2 ? 4 : 2)
                 .minimumScaleFactor(0.55)   // shrinks to fit the tile rather than running out of it
                 .multilineTextAlignment(.leading)
-            if let due {
-                Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
-                    .font(.system(.caption2, design: .default, weight: .bold).width(.condensed))
+            if due != nil || hasBadges {
+                HStack(spacing: small ? 5 : 8) {
+                    if let due {
+                        Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
+                    }
+                    Spacer(minLength: 0)
+                    badge("paperclip", info.attachments)
+                    badge(ItemLink.symbol, info.links)
+                    if info.notes { Image(systemName: "text.alignleft").accessibilityHidden(true) }
+                }
+                .font(.system(small ? .caption2 : .caption, design: .default, weight: .bold).width(.condensed))
+                .lineLimit(1)
             }
+            if count > 0 && info.doneKids > 0 { progress(ink: ink) }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(fill, in: shape.outline)
+        .background {
+            // The tile, then the items under it inside it: the same color at the same opacity, layer on layer.
+            ZStack {
+                shape.outline.fill(fill.opacity(TileNest.opacity))
+                if !info.nest.isEmpty { TileNestView(items: info.nest, fill: fill) }
+            }
+        }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
         .clipShape(shape.outline)
         .contentShape(shape.outline)
@@ -82,13 +124,144 @@ struct ConsoleTile: View {
         .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
 
+    private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes }
+
+    /// A status worth seeing from the grid: blocked, waiting for review, or under way.
+    private var statusSymbol: String? {
+        guard !done else { return nil }
+        switch info.state {
+        case .blocked: return "exclamationmark.octagon"
+        case .review: return "eye"
+        case .in_progress: return "circle.lefthalf.filled"
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private func badge(_ symbol: String, _ n: Int) -> some View {
+        if n > 0 {
+            HStack(spacing: 1) {
+                Image(systemName: symbol)
+                if n > 1 { Text("\(n)").monospacedDigit() }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// How many of the items directly under it are done: a hairline along the bottom.
+    private func progress(ink: Color) -> some View {
+        GeometryReader { g in
+            Capsule().fill(ink.opacity(0.2))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(ink.opacity(0.8)).frame(width: g.size.width * CGFloat(min(info.doneKids, count)) / CGFloat(max(count, 1)))
+                }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
+    }
+
     private var accessibilityText: String {
         var parts = [title.isEmpty ? "Untitled" : title]
-        if count > 0 { parts.append("\(count) \(count == 1 ? "item" : "items") under it") }
+        if count > 0 { parts.append("\(count) \(count == 1 ? "item" : "items") under it" + (info.doneKids > 0 ? ", \(info.doneKids) done" : "")) }
         if done { parts.append("done") }
+        else if info.state == .blocked { parts.append("blocked") }
+        else if info.state == .review { parts.append("ready for review") }
+        else if info.state == .in_progress { parts.append("in progress") }
+        if info.needsYou { parts.append("your turn") }
         if ai { parts.append("with the AI") }
         if let due { parts.append("due " + due.formatted(date: .abbreviated, time: .omitted)) }
+        if info.attachments > 0 { parts.append("\(info.attachments) \(info.attachments == 1 ? "attachment" : "attachments")") }
+        if info.links > 0 { parts.append("\(info.links) linked \(info.links == 1 ? "item" : "items")") }
+        if info.notes { parts.append("has notes") }
         return parts.joined(separator: ", ")
+    }
+}
+
+// MARK: - The items under a tile, inside it
+
+/// The items under a tile drawn inside it: each a piece of the tile's own color at the tile's own opacity, laid in
+/// proportion to what is under it (the tessellation's arithmetic), and the items under those inside them in turn.
+/// Because each piece is the same translucent color laid over the one it is in, every level down shows a little
+/// deeper than the level above. Done items are an outline only.
+enum TileNest {
+    /// The opacity of the tile and of every piece in it.
+    static let opacity = 0.7
+    /// Levels drawn inside a tile: the items under it, and the items under those.
+    static let maxDepth = 2
+    /// The most pieces drawn at one level inside one piece (the rest are left out; the count says how many).
+    static let maxPerLevel = 24
+    /// Margin between the tile's edge and its pieces.
+    static let margin: CGFloat = 6
+
+    struct Item: Equatable {
+        var weight: Double
+        var done = false
+        var children: [Item] = []
+    }
+
+    struct Box: Equatable {
+        var rect: CGRect
+        /// 1 for an item directly under the tile, 2 for one under that.
+        var depth: Int
+        var done: Bool
+    }
+
+    /// The pieces for `items` in `rect`, each level inside the piece above it. Pieces too small to see are left out.
+    static func boxes(_ items: [Item], in rect: CGRect, depth: Int = 1, gap: CGFloat = 3, minSide: CGFloat = 5) -> [Box] {
+        guard depth <= maxDepth, !items.isEmpty, rect.width >= minSide, rect.height >= minSide else { return [] }
+        let shown = Array(items.prefix(maxPerLevel))
+        var out: [Box] = []
+        for (item, r) in zip(shown, Treemap.layout(shown.map { max(0.01, $0.weight) }, in: rect)) {
+            let inner = r.insetBy(dx: gap / 2, dy: gap / 2)
+            guard inner.width >= minSide, inner.height >= minSide else { continue }
+            out.append(Box(rect: inner, depth: depth, done: item.done))
+            let pad = max(2, min(inner.width, inner.height) * 0.14)
+            out += boxes(item.children, in: inner.insetBy(dx: pad, dy: pad), depth: depth + 1, gap: gap, minSide: minSide)
+        }
+        return out
+    }
+
+    /// The items under `id`, `levels` deep, weighted like the tessellation's tiles (by what is under each).
+    static func items(under id: UUID, kids: [UUID?: [Node]], levels: Int = maxDepth) -> [Item] {
+        guard levels > 0 else { return [] }
+        return (kids[id] ?? []).prefix(maxPerLevel).map { c in
+            Item(weight: Treemap.weight(count: kids[c.id]?.count ?? 0), done: c.state == .done,
+                 children: items(under: c.id, kids: kids, levels: levels - 1))
+        }
+    }
+
+    /// The color `layers` of `fill` at `opacity` make laid over the page (white, or black in dark mode).
+    static func composite(_ fill: Color, layers: Int, dark: Bool) -> Color {
+        var env = EnvironmentValues()
+        env.colorScheme = dark ? .dark : .light
+        let r = fill.resolve(in: env)
+        let a = 1 - pow(1 - opacity * Double(r.opacity), Double(max(1, layers)))
+        let bg: Double = dark ? 0 : 1
+        func mix(_ c: Float) -> Double { Double(c) * a + bg * (1 - a) }
+        return Color(red: mix(r.red), green: mix(r.green), blue: mix(r.blue))
+    }
+}
+
+/// Draws a tile's nest of pieces (`TileNest`) in the tile's color.
+struct TileNestView: View {
+    let items: [TileNest.Item]
+    let fill: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            let area = CGRect(origin: .zero, size: size).insetBy(dx: TileNest.margin, dy: TileNest.margin)
+            let color = fill.opacity(TileNest.opacity)
+            for b in TileNest.boxes(items, in: area) {
+                let radius = min(4, min(b.rect.width, b.rect.height) / 4)
+                let path = Path(roundedRect: b.rect, cornerRadius: radius, style: .continuous)
+                if b.done {
+                    ctx.stroke(path, with: .color(color), lineWidth: 1.5)
+                } else {
+                    ctx.fill(path, with: .color(color))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

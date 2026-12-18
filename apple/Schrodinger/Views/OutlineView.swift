@@ -1550,7 +1550,7 @@ struct OutlineView: View {
                     let span = tileSpan(n.id, kids: kids, most: most)
                     // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
                     let lifted = tileDrag?.id == n.id
-                    consoleTile(n, index: i, kids: kids, span: span, shape: shape, first: i == 0, last: i == items.count - 1, order: baseOrder, most: most)
+                    consoleTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), span: span, shape: shape, first: i == 0, last: i == items.count - 1, order: baseOrder, most: most)
                         .opacity(lifted ? 0 : 1)
                         .overlay { if lifted { TileSlot(shape: shape) } }
                     .layoutValue(key: TileSpanKey.self, value: span)
@@ -1564,7 +1564,7 @@ struct OutlineView: View {
             .animation(TileMotion.resize, value: tileResize?.weight)
             .coordinateSpace(name: Self.tileSpace)
             .overlay(alignment: .topLeading) {
-                if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, most: most, shape: shape) }
+                if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape) }
             }
             .sensoryFeedback(.selection, trigger: tileDrag?.order)
             .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
@@ -1583,12 +1583,12 @@ struct OutlineView: View {
 
     /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
     /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false, order: [UUID] = [], most: Int = 0) -> some View {
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false, order: [UUID] = [], most: Int = 0) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
         let grip = consoleMoving || hoveredTile == n.id || tileResize?.id == n.id
         return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape)
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, info: info)
         }
         .buttonStyle(ConsoleTileButtonStyle())
         // Drag a tile to put it somewhere else among the tiles: with the pointer any time, with a finger while Move is on.
@@ -1652,6 +1652,16 @@ struct OutlineView: View {
         .id(n.id)   // scroll target for reveal()
     }
 
+    /// What a tile shows about its item: attachments, links, notes, status, and the items under it for its nest.
+    private func tileInfo(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> ConsoleTileInfo {
+        let under = kids[n.id] ?? []
+        return ConsoleTileInfo(attachments: files[n.id]?.count ?? 0, links: links[n.id]?.count ?? 0,
+                               notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                               state: n.isProject ? .unset : n.state, needsYou: n.isYourTurn,
+                               doneKids: under.filter { $0.state == .done }.count,
+                               nest: TileNest.items(under: n.id, kids: kids))
+    }
+
     /// The coordinate space of the Console grid's tiles.
     nonisolated static let tileSpace = "consoleTiles"
     /// A tile drag or resize is going on, or just ended (its tap and the page's swipe are not acted on).
@@ -1671,11 +1681,11 @@ struct OutlineView: View {
 
     /// The dragged tile, over the grid: it follows the pointer, lifted (a little bigger, with a shadow), and settles
     /// into its slot when let go.
-    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], most: Int, shape: ConsoleTileShape) -> some View {
+    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
         return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
-                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape)
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, info: info)
             .frame(width: frame.width, height: frame.height)
             .scaleEffect(d.lifted ? 1.05 : 1)
             .rotationEffect(.degrees(d.lifted ? min(2, max(-2, d.translation.width / 80)) : 0))
