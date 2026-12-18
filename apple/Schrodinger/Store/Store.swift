@@ -76,6 +76,27 @@ struct Store {
         return a
     }
     func deleteAttachment(_ a: Attachment) { ctx.delete(a) }
+    /// The activity action recorded when an attachment is moved from one item to another.
+    static let moveAttachmentAction = "move attachment"
+    /// Moves a photo, file or web link from its item to another item. Links between items are not attachments and
+    /// are not moved. Recorded in the activity of both items; the entry on the item it went to can be undone (it goes
+    /// back). Returns false, and changes nothing, when the item is the one it is already on or does not exist.
+    @discardableResult
+    func moveAttachment(_ a: Attachment, to nodeID: UUID, actor: Actor = .human) -> Bool {
+        guard a.kind != .item, a.nodeID != nodeID, let dest = node(nodeID) else { return false }
+        let fromID = a.nodeID
+        let name = AttachmentInfo.title(a.kind, name: a.urlString, site: a.displayTitle)
+        a.nodeID = nodeID
+        func label(_ n: Node) -> String { let t = n.title.trimmingCharacters(in: .whitespaces); return t.isEmpty ? "Untitled" : t }
+        if let from = node(fromID) {
+            log(from, actor, Store.moveAttachmentAction, "\(name) moved to \(label(dest))")
+            from.updatedAt = Date()
+        }
+        log(dest, actor, Store.moveAttachmentAction, "\(name) moved here" + (node(fromID).map { " from \(label($0))" } ?? ""),
+            undo: ["attachment_id": a.id.uuidString, "from_id": fromID.uuidString])
+        dest.updatedAt = Date()
+        return true
+    }
     /// When the item's woven piece was woven: the last weave in its activity, or else when the item last changed.
     func wovenDate(of n: Node) -> Date {
         activity(for: n.id).first { $0.detail.hasPrefix("woven from") }?.createdAt ?? n.updatedAt
@@ -188,6 +209,14 @@ struct Store {
 
     func applyUndo(_ a: ActivityEntry) throws {
         guard let n = node(a.nodeID), let u = a.undo else { throw StoreError.nothingToUndo }
+        if a.action == Store.moveAttachmentAction {
+            guard let aid = (u["attachment_id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let from = (u["from_id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let att = try? ctx.fetch(FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == aid })).first,
+                  att.nodeID == n.id, node(from) != nil else { throw StoreError.nothingToUndo }
+            moveAttachment(att, to: from)
+            return
+        }
         if a.action == "move" {
             let parent = (u["parent_id"] as? String).flatMap(UUID.init(uuidString:))
             try move(n, to: parent, position: u["position"] as? Int ?? 0)
