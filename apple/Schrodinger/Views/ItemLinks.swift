@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 // Links between two items: the list of an open item's linked items, and link mode (the whole outline in a modal,
-// where items are tapped to link or unlink them).
+// where items are tapped to link or unlink them). The same modal, in move mode, picks the item an attachment moves to.
 // A link has no direction. It is stored once (an `Attachment` of kind `item`) and shows on both items.
 
 /// One linked item, as seen from the item whose row shows it.
@@ -55,9 +55,13 @@ struct ItemLinkList: View {
 /// and rails; every item shown, collapsed or not). Tap an item to link it to the one being linked; tap a linked item
 /// to unlink it. The modal stays up until Done, so several items can be linked in one visit. It opens scrolled to the
 /// item being linked, which is ringed and cannot be picked.
+/// Move mode (`moving` set): the same outline, to move an attachment (photo, file or web link) from the item to
+/// another. Tap an item and the attachment goes there and the modal closes; Cancel leaves it where it is.
 struct LinkPicker: View {
-    /// The item being linked.
+    /// The item being linked (in move mode: the item the attachment is on).
     let nodeID: UUID
+    /// Move mode: the attachment to move to the item tapped.
+    var moving: Attachment? = nil
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Query(sort: [SortDescriptor(\Node.position), SortDescriptor(\Node.createdAt)]) private var all: [Node]
@@ -113,16 +117,18 @@ struct LinkPicker: View {
             if let other = l.linkedID { counts[other, default: 0] += 1 }
         }
         let name = all.first { $0.id == nodeID }?.title ?? ""
+        let movingName = moving.map { AttachmentInfo.title($0.kind, name: $0.urlString, site: $0.displayTitle) }
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        Text("Tap an item to link it to \u{201C}\(name)\u{201D}. Tap a linked item to unlink it.")
+                        Text(movingName.map { "Tap an item to move \u{201C}\($0)\u{201D} to it." }
+                             ?? "Tap an item to link it to \u{201C}\(name)\u{201D}. Tap a linked item to unlink it.")
                             .font(Appearance.shared.font.font(.caption)).foregroundStyle(Color.ink.opacity(0.55))
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, StatusBar.margin).padding(.bottom, 8)
                         ForEach(rows) { r in
-                            row(r, isLinked: linked.contains(r.id), files: files[r.id] ?? [], itemLinks: linkCounts[r.id] ?? 0)
+                            row(r, isLinked: moving == nil && linked.contains(r.id), files: files[r.id] ?? [], itemLinks: linkCounts[r.id] ?? 0)
                                 .id(r.id)
                         }
                         if rows.isEmpty {
@@ -137,9 +143,13 @@ struct LinkPicker: View {
                 .onAppear { proxy.scrollTo(nodeID, anchor: .center) }
             }
             .searchable(text: $search, prompt: "Find an item")
-            .navigationTitle(linked.isEmpty ? "Link to Item" : linked.count == 1 ? "1 Linked Item" : "\(linked.count) Linked Items")
+            .navigationTitle(moving != nil ? "Move to Item" : linked.isEmpty ? "Link to Item" : linked.count == 1 ? "1 Linked Item" : "\(linked.count) Linked Items")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
+                if moving != nil {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
+                }
             }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -167,10 +177,11 @@ struct LinkPicker: View {
                                                files: files.filter { $0.kind == .file }.count, checkable: checkable)
         let boxTint: Color = n.state == .todo || n.state == .in_progress || n.state == .done ? .canvas : r.color
         // The item being linked cannot be picked, and neither can an item with no text (it would have no name).
-        let pickable = !isSelf && !untitled
+        // In move mode an item with no text can take the attachment; the item it is on cannot.
+        let pickable = !isSelf && (moving != nil || !untitled)
         let font = Appearance.shared.font.font(.body)
         let spoken = (untitled ? "New item" : n.title) + (isSelf ? ", this item" : isLinked ? ", linked" : "")
-        let hint = !pickable ? "" : isLinked ? "Removes the link" : "Links the two items"
+        let hint = !pickable ? "" : moving != nil ? "Moves the attachment to this item" : isLinked ? "Removes the link" : "Links the two items"
         // Laid out as the outline lays out a row: the middle of the first line of text on the middle of the mark.
         return HStack(alignment: .rowLine, spacing: 0) {
             StatusBar(state: n.state, assignee: n.assignee, isProject: n.isProject, color: r.color, depth: r.depth,
@@ -205,12 +216,20 @@ struct LinkPicker: View {
         .background(isLinked ? PanelPalette.orange.opacity(0.14) : .clear)
         .opacity(isSelf ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if pickable { toggle(n.id, isLinked: isLinked) } }
+        .onTapGesture { if pickable { pick(n.id, isLinked: isLinked) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityHint(hint)
         .accessibilityAddTraits(pickable ? .isButton : [])
-        .accessibilityAction { if pickable { toggle(n.id, isLinked: isLinked) } }
+        .accessibilityAction { if pickable { pick(n.id, isLinked: isLinked) } }
+    }
+
+    /// A tap on an item: in move mode the attachment goes to it and the modal closes; otherwise it is linked or unlinked.
+    private func pick(_ other: UUID, isLinked: Bool) {
+        guard let moving else { toggle(other, isLinked: isLinked); return }
+        let store = Store(ctx)
+        if store.moveAttachment(moving, to: other) { store.save() }
+        dismiss()
     }
 
     private func toggle(_ other: UUID, isLinked: Bool) {

@@ -2125,6 +2125,8 @@ struct NodeRow: View {
     /// The prompt sheet is up: a prompt is being written to apply to this item.
     @State private var showPrompt = false
     @State private var viewing: Attachment? = nil
+    /// The attachment being moved to another item: the outline is up to pick where it goes.
+    @State private var movingAttachment: Attachment? = nil
     /// The file picker is up (a file of any kind is being attached), or the field for a link's address.
     @State private var showFiles = false
     @State private var showLinkEntry = false
@@ -2526,6 +2528,7 @@ struct NodeRow: View {
                                onDeleteResult: { store.removeResult(of: node); store.save() }, editing: open,
                                onOpen: { a in openAttachment(a) },
                                onDelete: { a in store.deleteAttachment(a); store.save() },
+                               onMove: { a in commit(); movingAttachment = a },
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true },
                                resultText: { ItemSheetBody(node: node) })
             }
@@ -2579,6 +2582,9 @@ struct NodeRow: View {
         .sheet(isPresented: $showLinkPicker) {
             LinkPicker(nodeID: node.id)   // link mode: the whole outline; tap items to link or unlink them
         }
+        .sheet(item: $movingAttachment) { a in
+            LinkPicker(nodeID: node.id, moving: a)   // move mode: tap the item the attachment goes to
+        }
         .sheet(isPresented: $showPrompt) {
             PromptSheet(nodeID: node.id)
         }
@@ -2598,7 +2604,7 @@ struct NodeRow: View {
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
                 if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
         }

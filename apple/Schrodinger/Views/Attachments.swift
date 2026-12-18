@@ -97,6 +97,8 @@ enum AttachmentInfo {
             return parts.joined(separator: " \u{00B7} ")
         }
     }
+    /// The glyph for moving an attachment to another item.
+    static let moveSymbol = "arrow.turn.up.right"
     static func size(_ bytes: Int) -> String {
         if bytes < 1_000 { return "\(bytes) bytes" }
         if bytes < 1_000_000 { return "\(Int((Double(bytes) / 1_000).rounded())) KB" }
@@ -138,7 +140,8 @@ enum AttachmentInfo {
 /// Everything attached to an item, in one list under its text: photos, files of any kind and links, each a row of the
 /// same shape (a thumbnail or a glyph, a name, a line of detail). Tap a row to open it: a photo full size, a file in
 /// Quick Look, a link in the browser. While the item is open (`editing`), each row has an x that removes it, and the
-/// list's header has a + with the three ways to attach (photos, files, a link). More than `limit` rows fold behind
+/// list's header has a + with the three ways to attach (photos, files, a link). Each row also has a move button (and
+/// Move to Item… in its menu) that opens the whole outline to pick the item the attachment moves to. More than `limit` rows fold behind
 /// "Show all". An item's result (what the AI brought back; a woven piece is one) is listed first, as a file (its
 /// Markdown, named for the item): tap it to read it full screen, where it is edited, shared and opened in other
 /// apps. Next to it is a chevron that shows the result's text here, under its row, and hides it again (hidden to
@@ -157,6 +160,8 @@ struct AttachmentList<ResultText: View>: View {
     var editing = false
     let onOpen: (Attachment) -> Void
     let onDelete: (Attachment) -> Void
+    /// Moves an attachment to another item (opens the outline to pick it). Shown while the item is open.
+    var onMove: ((Attachment) -> Void)? = nil
     var onAddPhotos: (() -> Void)? = nil
     var onAddFiles: (() -> Void)? = nil
     var onAddLink: (() -> Void)? = nil
@@ -251,7 +256,16 @@ struct AttachmentList<ResultText: View>: View {
             .accessibilityHint("Opens it")
             .contextMenu {
                 Button { onOpen(a) } label: { Label("Open", systemImage: "arrow.up.forward.square") }
+                if editing, let onMove { Button { onMove(a) } label: { Label("Move to Item\u{2026}", systemImage: AttachmentInfo.moveSymbol) } }
                 if editing { Button(role: .destructive) { onDelete(a) } label: { Label("Remove", systemImage: "trash") } }
+            }
+            if editing, let onMove {
+                Button { onMove(a) } label: {
+                    Image(systemName: AttachmentInfo.moveSymbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.ink.opacity(0.5))
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Move to another item").accessibilityLabel("Move " + title + " to another item")
             }
             if editing {
                 Button { onDelete(a) } label: {
