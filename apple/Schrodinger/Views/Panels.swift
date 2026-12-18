@@ -377,7 +377,7 @@ struct AppearanceSection: View {
             .pickerStyle(.segmented)
             if look.displayMode == .console {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
-                Text("Console shows the items at the current level as a grid of tiles; tap one to open it. MOVE, above the tiles, puts arrows on each tile to move it among the others, out a level, into the tile before, or anywhere in the outline. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
+                Text("Console shows the items at the current level as a grid of tiles; tap one to open it. The Move button in the nav puts arrows on each tile to move it among the others, out a level, into the tile before, or anywhere in the outline. Tiles: rounded or plain rectangles with gaps between, or a tessellation, rectangles that fill the page edge to edge.").font(.caption).foregroundStyle(.secondary)
             }
             Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
             swatches
