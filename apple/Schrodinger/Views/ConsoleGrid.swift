@@ -57,9 +57,9 @@ struct ConsoleTileInfo: Equatable {
     var nest: [TileNest.Item] = []
 }
 
-/// One item as a tile: the number of items under it at the top, its title below, and its due date and what is on it
-/// (attachments, links, notes) along the bottom. Colored like the outline's marks (strength by status, darkness by
-/// holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
+/// One item as a tile: its status marks at the top, its title below, and along the bottom its due date, the number
+/// of items under it and what is on it (attachments, links, notes). Colored like the outline's marks (strength by
+/// status, darkness by holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
 /// level down reads as a deeper piece within the one above (`TileNest`). Done items are struck through.
 struct ConsoleTile: View {
     let title: String
@@ -82,16 +82,17 @@ struct ConsoleTile: View {
         let ink = PanelPalette.text(on: TileNest.composite(fill, layers: info.nest.isEmpty ? 1 : 2, dark: scheme == .dark))
         let small = span < 2
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 6) {
-                Text(Self.countLabel(count)).monospacedDigit()
-                Spacer(minLength: 0)
-                if info.needsYou { Text(AgentJob.needsYouMark).font(.caption) }
-                if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
-                if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
-                if done { Image(systemName: "checkmark").accessibilityHidden(true) }
+            if hasMarks {
+                HStack(alignment: .top, spacing: 6) {
+                    Spacer(minLength: 0)
+                    if info.needsYou { Text(AgentJob.needsYouMark).font(.caption) }
+                    if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
+                    if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
+                    if done { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
             .font(.system(span >= 2 ? .title3 : .caption, design: .default, weight: .heavy).width(.condensed))
             .layoutPriority(1)   // short of room, the title gives way first
+            }
             Spacer(minLength: 0)
             Text(title.isEmpty ? "Untitled" : title)
                 .font(Appearance.shared.font.font(span >= 3 ? .title : span == 2 ? .title3 : .headline, weight: .bold))
@@ -99,12 +100,14 @@ struct ConsoleTile: View {
                 .lineLimit(span >= 2 ? 4 : 2)
                 .minimumScaleFactor(0.55)   // shrinks to fit the tile rather than running out of it
                 .multilineTextAlignment(.leading)
-            if due != nil || hasBadges {
+            if due != nil || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
                     if let due {
                         Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
                     }
                     Spacer(minLength: 0)
+                    // The number of items under it, beside the attachments.
+                    if count > 0 { Text(Self.countLabel(count)).monospacedDigit().fontWeight(.heavy).accessibilityHidden(true) }
                     badge("paperclip", info.attachments)
                     badge(ItemLink.symbol, info.links)
                     if info.notes { Image(systemName: "text.alignleft").accessibilityHidden(true) }
@@ -135,6 +138,9 @@ struct ConsoleTile: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
+
+    /// Anything for the top row: your turn, a status, the AI, done.
+    private var hasMarks: Bool { info.needsYou || statusSymbol != nil || ai || done }
 
     private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes }
 
