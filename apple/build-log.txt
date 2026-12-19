@@ -1,0 +1,211 @@
+=== Fri Dec 18 22:40:14 HST 2026 ===
+Xcode: /Applications/Xcode.app
+Xcode 27.3
+Build version 27C47
+ASC key: HCR695GXUA (present)  team: 3D52FT6PP7
+--- git pull
+Already up to date.
+--- xcodegen
+/opt/homebrew/bin/xcodegen
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/ikaika/Documents/VIBE/schrodinger/apple/Schrodinger.xcodeproj
+--- build macOS (compile check)
+** BUILD SUCCEEDED **
+2026-12-18 22:40:15.589 xcodebuild[25664:25459378]  iOSSimulator: [SimServiceContext sharedServiceContextForDeveloperDir:error:] returned nil (Error Domain=DVTCoreSimulatorAdditionsErrorDomain Code=3 "CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0)." UserInfo={NSLocalizedDescription=CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0).}). Simulator device support disabled.
+Details:  No locator class for device extension 'Xcode.Device.CoreDevice', error: Error Domain=DVTPlugInErrorDomain Code=2 "Loading a plug-in failed." UserInfo={DVTPlugInIdentifierErrorKey=com.apple.dt.DVTCoreDeviceCore, DVTPlugInExecutablePathErrorKey=/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, NSLocalizedRecoverySuggestion=The plug-in or one of its prerequisite plug-ins may be missing or damaged and may need to be reinstalled., DVTPlugInDYLDErrorMessageErrorKey=dlopen(/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, 0x0000): Symbol not found: _$s10CoreDevice0aB5ErrorV0aB9UtilitiesE14deviceNotFoundACvgZ
+--- build iOS (compile check)
+** BUILD SUCCEEDED **
+2026-12-18 22:40:37.217 xcodebuild[25722:25459931]  iOSSimulator: [SimServiceContext sharedServiceContextForDeveloperDir:error:] returned nil (Error Domain=DVTCoreSimulatorAdditionsErrorDomain Code=3 "CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0)." UserInfo={NSLocalizedDescription=CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0).}). Simulator device support disabled.
+Details:  No locator class for device extension 'Xcode.Device.CoreDevice', error: Error Domain=DVTPlugInErrorDomain Code=2 "Loading a plug-in failed." UserInfo={DVTPlugInIdentifierErrorKey=com.apple.dt.DVTCoreDeviceCore, DVTPlugInExecutablePathErrorKey=/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, NSLocalizedRecoverySuggestion=The plug-in or one of its prerequisite plug-ins may be missing or damaged and may need to be reinstalled., DVTPlugInDYLDErrorMessageErrorKey=dlopen(/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, 0x0000): Symbol not found: _$s10CoreDevice0aB5ErrorV0aB9UtilitiesE14deviceNotFoundACvgZ
+--- tests macOS
+Test Case '-[SchrodingerTests.WeaveTests testEditedTextIsSaved]' passed (0.002 seconds).
+Test Case '-[SchrodingerTests.WeaveTests testItemLinksResolve]' started.
+Test Case '-[SchrodingerTests.WeaveTests testItemLinksResolve]' passed (0.000 seconds).
+Test Case '-[SchrodingerTests.WeaveTests testPieceIsStoredWithLinksToItsThreads]' started.
+Test Case '-[SchrodingerTests.WeaveTests testPieceIsStoredWithLinksToItsThreads]' passed (0.004 seconds).
+Test Case '-[SchrodingerTests.WeaveTests testResultIsListedAsAFile]' started.
+Test Case '-[SchrodingerTests.WeaveTests testResultIsListedAsAFile]' passed (0.000 seconds).
+Test Case '-[SchrodingerTests.WeaveTests testThreadsAreGivenInOutlineOrder]' started.
+Test Case '-[SchrodingerTests.WeaveTests testThreadsAreGivenInOutlineOrder]' passed (0.005 seconds).
+Test Case '-[SchrodingerTests.WeaveTests testWovenPieceIsListedAsAFile]' started.
+Test Case '-[SchrodingerTests.WeaveTests testWovenPieceIsListedAsAFile]' passed (0.000 seconds).
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
+Test Case '-[SchrodingerTests.WidgetTests testApplyOpsChecksOffAndIsIdempotent]' started.
+Test Case '-[SchrodingerTests.WidgetTests testApplyOpsChecksOffAndIsIdempotent]' passed (0.003 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testOutlineRowsIndentDepthCollapseAndDone]' started.
+Test Case '-[SchrodingerTests.WidgetTests testOutlineRowsIndentDepthCollapseAndDone]' passed (0.003 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotEncodingRoundTripsAndToggles]' started.
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotEncodingRoundTripsAndToggles]' passed (0.002 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotFromAnOlderAppStillReads]' started.
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotFromAnOlderAppStillReads]' passed (0.000 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotKeepsOutlineOrderThenQuickNotes]' started.
+Test Case '-[SchrodingerTests.WidgetTests testSnapshotKeepsOutlineOrderThenQuickNotes]' passed (0.002 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testUpcomingAndQuickNotes]' started.
+Test Case '-[SchrodingerTests.WidgetTests testUpcomingAndQuickNotes]' passed (0.002 seconds).
+Test Case '-[SchrodingerTests.WidgetTests testWidgetLinks]' started.
+Test Case '-[SchrodingerTests.WidgetTests testWidgetLinks]' passed (0.000 seconds).
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.013 (0.014) seconds
+	 Executed 158 tests, with 0 failures (0 unexpected) in 0.342 (0.367) seconds
+	 Executed 158 tests, with 0 failures (0 unexpected) in 0.342 (0.367) seconds
+** TEST SUCCEEDED **
+--- signing prep (device registration + certificates via App Store Connect API)
+device: already registered (00008132-0002658111F9001C)
+cert: Apple Development present (build keychain)
+cert: Apple Distribution present (build keychain)
+cert: 3rd Party Mac Developer Installer present (build keychain)
+identities:
+  1) 8E16C7B29432509D88CACE80319506A7B305EEE7 "Apple Development: Created via API (9CLX5GTX69)"
+  2) EB7A9018A2BE699562FA250B64B2EDB1E74896DC "Apple Distribution: Ikaika Hussey (3D52FT6PP7)"
+  3) 2D8E0298E5DB60F72FE58D4DCED517535C743373 "3rd Party Mac Developer Installer: Ikaika Hussey (3D52FT6PP7)"
+profiles: reusing Schrodinger iOS App Store
+profiles: reusing Schrodinger macOS App Store
+profiles: reusing Schrodinger Widget iOS App Store
+--- archive iOS
+** ARCHIVE SUCCEEDED **
+2026-12-18 22:41:10.042 xcodebuild[25881:25461289]  iOSSimulator: [SimServiceContext sharedServiceContextForDeveloperDir:error:] returned nil (Error Domain=DVTCoreSimulatorAdditionsErrorDomain Code=3 "CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0)." UserInfo={NSLocalizedDescription=CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0).}). Simulator device support disabled.
+Details:  No locator class for device extension 'Xcode.Device.CoreDevice', error: Error Domain=DVTPlugInErrorDomain Code=2 "Loading a plug-in failed." UserInfo={DVTPlugInIdentifierErrorKey=com.apple.dt.DVTCoreDeviceCore, DVTPlugInExecutablePathErrorKey=/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, NSLocalizedRecoverySuggestion=The plug-in or one of its prerequisite plug-ins may be missing or damaged and may need to be reinstalled., DVTPlugInDYLDErrorMessageErrorKey=dlopen(/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, 0x0000): Symbol not found: _$s10CoreDevice0aB5ErrorV0aB9UtilitiesE14deviceNotFoundACvgZ
+--- upload iOS (profile: Schrodinger iOS App Store)
+** EXPORT SUCCEEDED **
+2026-12-18 22:42:10.930 xcodebuild[25933:25461992] Starting upload
+2026-12-18 22:42:12.472 xcodebuild[25933:25462018] Progress 0%: Preparing to upload ‘Schrodinger.ipa’…
+2026-12-18 22:44:03.062 xcodebuild[25933:25464255] Progress 0%: Requesting upload instructions from App Store Connect…
+2026-12-18 22:44:04.402 xcodebuild[25933:25464255] Progress 0%: Preparing file for upload to App Store Connect…
+2026-12-18 22:44:04.409 xcodebuild[25933:25464255] Progress 0%: Preparing file for upload to App Store Connect…
+2026-12-18 22:44:04.913 xcodebuild[25933:25464255] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:44:04.914 xcodebuild[25933:25464255] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:44:05.174 xcodebuild[25933:25464255] Progress 47%: Uploading to App Store Connect…
+2026-12-18 22:44:05.175 xcodebuild[25933:25464255] Progress 47%: Uploading to App Store Connect…
+2026-12-18 22:44:05.667 xcodebuild[25933:25464255] Progress 100%: Uploading to App Store Connect…
+2026-12-18 22:44:05.992 xcodebuild[25933:25464255] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:44:05.993 xcodebuild[25933:25464255] Progress 0%: Getting upload status…
+2026-12-18 22:44:06.447 xcodebuild[25933:25464255] Progress 0%: Completing upload…
+2026-12-18 22:44:07.983 xcodebuild[25933:25464255] Progress 0%: Uploading “Schrodinger.ipa” is complete.
+2026-12-18 22:44:07.983 xcodebuild[25933:25464255] Progress 100%: Uploading “Schrodinger.ipa” is complete.
+2026-12-18 22:44:07.984 xcodebuild[25933:25464255] Progress 100%: Uploading “Schrodinger.ipa” is complete.
+2026-12-18 22:44:08.243 xcodebuild[25933:25464255] Progress 100%: Uploaded package is processing.
+2026-12-18 22:44:08.249 xcodebuild[25933:25464255] Progress 100%: Upload succeeded.
+Uploaded Schrodinger_iOS
+--- archive macOS
+** ARCHIVE SUCCEEDED **
+2026-12-18 22:44:09.334 xcodebuild[26047:25464674]  iOSSimulator: [SimServiceContext sharedServiceContextForDeveloperDir:error:] returned nil (Error Domain=DVTCoreSimulatorAdditionsErrorDomain Code=3 "CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0)." UserInfo={NSLocalizedDescription=CoreSimulator is out of date. Current version (1207.0.0) is older than build version (1215.3.0).}). Simulator device support disabled.
+Details:  No locator class for device extension 'Xcode.Device.CoreDevice', error: Error Domain=DVTPlugInErrorDomain Code=2 "Loading a plug-in failed." UserInfo={DVTPlugInIdentifierErrorKey=com.apple.dt.DVTCoreDeviceCore, DVTPlugInExecutablePathErrorKey=/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, NSLocalizedRecoverySuggestion=The plug-in or one of its prerequisite plug-ins may be missing or damaged and may need to be reinstalled., DVTPlugInDYLDErrorMessageErrorKey=dlopen(/Applications/Xcode.app/Contents/SharedFrameworks/DVTCoreDeviceCore.framework/DVTCoreDeviceCore, 0x0000): Symbol not found: _$s10CoreDevice0aB5ErrorV0aB9UtilitiesE14deviceNotFoundACvgZ
+--- upload macOS (profile: Schrodinger macOS App Store)
+** EXPORT SUCCEEDED **
+2026-12-18 22:45:12.830 xcodebuild[26084:25465357] Starting upload
+2026-12-18 22:45:14.310 xcodebuild[26084:25465383] Progress 0%: Preparing to upload ‘Schrodinger.pkg’…
+2026-12-18 22:46:06.814 xcodebuild[26084:25465388] Progress 0%: Requesting upload instructions from App Store Connect…
+2026-12-18 22:46:07.792 xcodebuild[26084:25465388] Progress 0%: Preparing file for upload to App Store Connect…
+2026-12-18 22:46:07.799 xcodebuild[26084:25465388] Progress 0%: Preparing file for upload to App Store Connect…
+2026-12-18 22:46:08.305 xcodebuild[26084:25465388] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:46:08.306 xcodebuild[26084:25465388] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:46:08.683 xcodebuild[26084:25465388] Progress 25%: Uploading to App Store Connect…
+2026-12-18 22:46:09.273 xcodebuild[26084:25465388] Progress 100%: Uploading to App Store Connect…
+2026-12-18 22:46:09.274 xcodebuild[26084:25465388] Progress 100%: Uploading to App Store Connect…
+2026-12-18 22:46:09.630 xcodebuild[26084:25465388] Progress 0%: Getting upload status…
+2026-12-18 22:46:09.630 xcodebuild[26084:25465388] Progress 0%: Uploading to App Store Connect…
+2026-12-18 22:46:10.133 xcodebuild[26084:25465388] Progress 0%: Completing upload…
+2026-12-18 22:46:11.308 xcodebuild[26084:25465388] Progress 0%: Uploading “Schrodinger.pkg” is complete.
+2026-12-18 22:46:11.309 xcodebuild[26084:25465388] Progress 100%: Uploading “Schrodinger.pkg” is complete.
+2026-12-18 22:46:11.427 xcodebuild[26084:25465388] Progress 100%: Uploaded package is processing.
+2026-12-18 22:46:11.434 xcodebuild[26084:25465388] Progress 100%: Upload succeeded.
+Uploaded Schrodinger_macOS
+--- TestFlight status (waits up to 10 min for Apple to process)
+--- TestFlight builds for app 6834190372 (12 most recent)
+  IOS    1.0 (202612190839)  VALID       uploaded 2026-12-19T00:44
+  MAC_OS 1.0 (202612190752)  VALID       uploaded 2026-12-18T23:59
+  IOS    1.0 (202612190752)  VALID       uploaded 2026-12-18T23:57
+  MAC_OS 1.0 (202612190739)  VALID       uploaded 2026-12-18T23:45
+  IOS    1.0 (202612190739)  VALID       uploaded 2026-12-18T23:43
+  MAC_OS 1.0 (202612190731)  VALID       uploaded 2026-12-18T23:40
+  IOS    1.0 (202612190731)  VALID       uploaded 2026-12-18T23:38
+  MAC_OS 1.0 (202612190711)  VALID       uploaded 2026-12-18T23:19
+  IOS    1.0 (202612190711)  VALID       uploaded 2026-12-18T23:17
+  MAC_OS 1.0 (202612190045)  VALID       uploaded 2026-12-18T16:54
+  IOS    1.0 (202612190045)  VALID       uploaded 2026-12-18T16:52
+  MAC_OS 1.0 (202612190001)  VALID       uploaded 2026-12-18T16:09
+--- build 202612190839: 1 uploaded, 1 processed
+--- beta groups: 1
+  test (internal=True, allBuilds=True) testers: ikaikahussey@gmail.com, jtal04@gmail.com
+  team members eligible as internal testers: ikaikahussey@gmail.com, jtal04@gmail.com
+--- crash reports
+TestFlight crash submissions: 2
+== 2026-11-24T08:07:20  iPhone15_2 27.0  build ?  comment: L
+Hardware Model:      iPhone15,2
+Version:             1.0 (202611240552)
+OS Version:          iPhone OS 27.0 (24A5408d)
+Baseband Version:    6.00.01
+Report Version:      104
+Exception Type:  EXC_CRASH (SIGABRT)
+Exception Codes: 0x0000000000000000, 0x0000000000000000
+Termination Reason: SIGNAL 6 Abort trap: 6
+Triggered by Thread:  8
+2   Foundation                    	0x196900730 -[NSAssertionHandler handleFailureInMethod:object:file:lineNumber:description:] + 288 (:-1)
+10  Foundation                    	0x0000000196900730 -[NSAssertionHandler handleFailureInMethod:object:file:lineNumber:description:] + 288 (:-1)
+Thread 8 Crashed:
+0   libsystem_kernel.dylib        	0x000000024d7181fc __pthread_kill + 8 (:-1)
+1   libsystem_pthread.dylib       	0x0000000195f3d460 pthread_kill + 268 (:-1)
+2   libsystem_c.dylib             	0x000000019d96d838 abort + 148 (:-1)
+3   libc++abi.dylib               	0x00000002d5887d9c __abort_message + 132 (:-1)
+4   libc++abi.dylib               	0x00000002d588cfec demangling_terminate_handler() + 296 (:-1)
+5   libobjc.A.dylib               	0x0000000195e312dc _objc_terminate() + 156 (:-1)
+6   libc++abi.dylib               	0x00000002d5897c5c std::__terminate(void (*)()) + 16 (:-1)
+7   libc++abi.dylib               	0x00000002d58998bc __cxxabiv1::failed_throw(__cxxabiv1::__cxa_exception*) + 88 (:-1)
+8   libc++abi.dylib               	0x00000002d5885f74 __cxa_throw + 92 (:-1)
+9   libobjc.A.dylib               	0x0000000195e0c4c0 objc_exception_throw + 448 (:-1)
+10  Foundation                    	0x0000000196900730 -[NSAssertionHandler handleFailureInMethod:object:file:lineNumber:description:] + 288 (:-1)
+11  UIKitCore                     	0x000000019b4c7ba4 -[UIApplication _performBlockAfterCATransactionCommitSynchronizes:] + 276 (:-1)
+12  UIKitCore                     	0x000000019b4d4e50 -[UIApplication _updateStateRestorationArchiveForBackgroundEvent:saveState:exitIfCouldNotRestoreState:updateSnapshot:windowScene:] + 516 (:-1)
+13  UIKitCore                     	0x000000019b4d51e0 -[UIApplication _updateSnapshotAndStateRestorationWithAction:windowScene:] + 144 (:-1)
+14  Schrodinger                   	0x0000000103074e70 @objc closure #1 in ReminderDelegate.userNotificationCenter(_:didReceive:) + 76 (/<compiler-generated>:0)
+15  Schrodinger                   	0x0000000102f087f1 <deduplicated_symbol> + 1
+16  Schrodinger                   	0x0000000102f2a83d <deduplicated_symbol> + 1
+17  Schrodinger                   	0x0000000102f087f1 <deduplicated_symbol> + 1
+18  Schrodinger                   	0x0000000102f2a83d <deduplicated_symbol> + 1
+19  Schrodinger                   	0x00000001030751e9 <deduplicated_symbol> + 1
+20  Schrodinger                   	0x0000000102f2a83d <deduplicated_symbol> + 1
+21  libswift_Concurrency.dylib    	0x000000019761788d completeTaskWithClosure(swift::AsyncContext*, swift::SwiftError*) + 1 (:-1)
+Thread 9:
+Thread 10 name:
+Thread 10:
+0   libsystem_kernel.dylib        	0x000000024d70dc68 semaphore_timedwait_trap + 8
+1   libdispatch.dylib             	0x00000001c42b68f8 _dispatch_sema4_timedwait + 88 (:-1)
+== 2026-11-16T03:45:47  iPhone15_2 27.0  build ?  comment: Crashed 
+Hardware Model:      iPhone15,2
+Version:             1.1.0 (202611151638)
+OS Version:          iPhone OS 27.0 (24A5408d)
+Baseband Version:    6.00.01
+Report Version:      104
+Exception Type:  EXC_BREAKPOINT (SIGTRAP)
+Exception Codes: 0x0000000000000001, 0x00000001b78b062c
+Termination Reason: SIGNAL 5 Trace/BPT trap: 5
+Triggered by Thread:  9
+Thread 9 Crashed:
+0   libdispatch.dylib             	0x00000001b78b062c _dispatch_assert_queue_fail + 120 (:-1)
+1   libdispatch.dylib             	0x00000001b787c728 dispatch_assert_queue + 196 (:-1)
+2   libswift_Concurrency.dylib    	0x000000018ac0008c _swift_task_checkIsolatedSwift + 48 (:-1)
+3   libswift_Concurrency.dylib    	0x000000018abd6d6c swift_task_isCurrentExecutorWithFlagsImpl(swift::SerialExecutorRef, swift::swift_task_is_current_executor_flag) + 356 (:-1)
+4   Schrodinger                   	0x00000001047926c4 closure #1 in SchrodingerApp.init() + 160 (<stdin>:0)
+5   Schrodinger                   	0x00000001046fbab0 <deduplicated_symbol> + 44
+6   BackgroundTasks               	0x00000001b8a3839c __41-[BGTaskScheduler _runTask:registration:]_block_invoke_3.107 + 204 (:-1)
+7   libdispatch.dylib             	0x00000001b7878ccc _dispatch_call_block_and_release + 32 (:-1)
+8   libdispatch.dylib             	0x00000001b7892fc0 _dispatch_client_callout + 16 (:-1)
+9   libdispatch.dylib             	0x00000001b788187c _dispatch_continuation_invoke_inline + 240 (:-1)
+10  libdispatch.dylib             	0x00000001b788187c _dispatch_continuation_pop_inline + 276 (:-1)
+11  libdispatch.dylib             	0x00000001b788187c _dispatch_lane_drain + 604 (:-1)
+12  libdispatch.dylib             	0x00000001b788187c _dispatch_lane_serial_drain + 644 (:-1)
+13  libdispatch.dylib             	0x00000001b7882470 _dispatch_lane_invoke2 + 56 (:-1)
+14  libdispatch.dylib             	0x00000001b7882470 _dispatch_queue_class_invoke + 264 (:-1)
+15  libdispatch.dylib             	0x00000001b7882470 _dispatch_lane_invoke + 312 (:-1)
+16  libdispatch.dylib             	0x00000001b788cc98 _dispatch_root_queue_drain_deferred_wlh + 248 (:-1)
+17  libdispatch.dylib             	0x00000001b788c6bc _dispatch_wlh_worker_thread + 28 (:-1)
+18  libdispatch.dylib             	0x00000001b788c6bc _dispatch_workloop_worker_thread + 640 (:-1)
+19  libsystem_pthread.dylib       	0x00000001894fb238 _pthread_wqthread + 292 (:-1)
+20  libsystem_pthread.dylib       	0x00000001894fa910 start_wqthread + 8 (:-1)
+Thread 10:
+Thread 11:
+Thread 12:
+Thread 13:
+macOS crash reports on this Mac: 0
+=== done Fri Dec 18 22:47:17 HST 2026 ===
