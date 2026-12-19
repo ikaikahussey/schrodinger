@@ -31,6 +31,8 @@ struct OutlineView: View {
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
     @State private var tileDrag: TileDragState? = nil
     @State private var tileResize: TileResizeState? = nil
+    /// The wait, while a dragged tile rests on another tile's edge, before the tiles make room.
+    @State private var tileBesideWait: Task<Void, Never>? = nil
     /// The tile the pointer is over (its resize handle shows).
     @State private var hoveredTile: UUID? = nil
     /// When the last tile drag or resize ended: the tap and the page's swipe that the same drag made are ignored.
@@ -1568,6 +1570,7 @@ struct OutlineView: View {
                 if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape) }
             }
             .sensoryFeedback(.selection, trigger: tileDrag?.order)
+            .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
             .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
             .padding(.leading, 16)
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
@@ -1593,6 +1596,10 @@ struct OutlineView: View {
                         people: peopleDirectory.people(on: n))
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        // The tile a dragged tile would go into if let go now: ringed, a little bigger.
+        .overlay { if intoTarget == n.id { TileIntoMark(shape: shape, ink: PanelPalette.text(on: fill)).transition(.opacity) } }
+        .scaleEffect(intoTarget == n.id ? 1.04 : 1)
+        .animation(TileMotion.lift, value: intoTarget == n.id)
         // Drag a tile with the pointer to put it somewhere else among the tiles (on touch, Move is in the tile's menu).
         .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, order: order) },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
@@ -1655,6 +1662,8 @@ struct OutlineView: View {
     private var tileGestureActive: Bool {
         tileDrag != nil || tileResize != nil || Date().timeIntervalSince(tileGestureEnded) < 0.35
     }
+    /// The tile the dragged tile would go into if let go now (none once it has been let go).
+    private var intoTarget: UUID? { tileDrag.flatMap { $0.landing == nil ? $0.into : nil } }
     /// A tile's span: as its corner is being dragged, as set by hand, or by what is under it.
     private func tileSpan(_ id: UUID, kids: [UUID?: [Node]], most: Int) -> Int {
         if let r = tileResize, r.id == id { return r.span }
@@ -1678,6 +1687,7 @@ struct OutlineView: View {
             .scaleEffect(d.lifted ? 1.05 : 1)
             .rotationEffect(.degrees(d.lifted ? min(2, max(-2, d.translation.width / 80)) : 0))
             .shadow(color: .black.opacity(d.lifted ? 0.28 : 0), radius: d.lifted ? 18 : 0, y: d.lifted ? 10 : 0)
+            .opacity(d.landing != nil && d.into != nil ? 0 : 1)   // dropped into a tile: it shrinks into it and fades
             .offset(x: frame.minX, y: frame.minY)
             .allowsHitTesting(false)
     }
@@ -1694,16 +1704,59 @@ struct OutlineView: View {
         guard var d = tileDrag, d.landing == nil else { return }
         d.translation = translation
         let center = CGPoint(x: d.start.midX + translation.width, y: d.start.midY + translation.height)
-        if let i = TileArrange.target(for: center, dragged: d.id, order: d.order, frames: tileFrames) {
-            d.order = TileArrange.moving(d.id, to: i, in: d.order)
+        // Over another tile's middle: it would go into that tile. Resting on another tile's edge: after a moment
+        // the tiles make room for it there (a drag passing over on its way elsewhere moves nothing).
+        switch TileArrange.drop(for: center, dragged: d.id, order: d.order, frames: tileFrames) {
+        case .into(let id):
+            d.into = id; d.beside = nil
+        case .beside(let id):
+            d.into = nil
+            if d.beside != id { d.beside = id; waitToMakeRoom(beside: id) }
+        case nil:
+            d.into = nil; d.beside = nil
         }
+        if d.beside == nil { tileBesideWait?.cancel(); tileBesideWait = nil }
         var t = Transaction(); t.disablesAnimations = true   // the tile follows the pointer exactly; the others ease
         withTransaction(t) { tileDrag = d }
+    }
+    /// After the dragged tile has rested on tile `id`'s edge a moment, it takes that tile's place (the others ease
+    /// over to make room), unless it has moved off by then.
+    private func waitToMakeRoom(beside id: UUID) {
+        tileBesideWait?.cancel()
+        tileBesideWait = Task { @MainActor in
+            try? await Task.sleep(for: TileArrange.besideDelay)
+            guard !Task.isCancelled, var d = tileDrag, d.landing == nil, d.beside == id,
+                  let i = d.order.firstIndex(of: id) else { return }
+            // `beside` stays this tile, so the two don't trade back while the pointer is still over it.
+            d.order = TileArrange.moving(d.id, to: i, in: d.order)
+            tileDrag = d
+        }
     }
     /// Let go: the tile settles into its slot, then the item takes that place among its siblings (undoable).
     private func tileDragEnded(_ n: Node, cancelled: Bool) {
         guard let d = tileDrag, d.landing == nil else { return }
         tileGestureEnded = Date()
+        tileBesideWait?.cancel(); tileBesideWait = nil
+        let into = cancelled ? nil : d.into.flatMap { id in tileFrames[id].map { (id, $0) } }
+        if case let (target, frame)? = into {
+            // Into another tile: it shrinks into that tile's middle, then the item becomes that item's last child.
+            let landing = frame.insetBy(dx: frame.width * 0.4, dy: frame.height * 0.4)
+            withAnimation(TileMotion.drop, completionCriteria: .logicallyComplete) {
+                tileDrag?.landing = landing
+                tileDrag?.lifted = false
+            } completion: {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) {
+                    if let node = store.node(d.id) {
+                        try? store.move(node, to: target, position: store.children(of: target).count)
+                        store.save()
+                    }
+                    tileDrag = nil
+                }
+                tileGestureEnded = Date()
+            }
+            return
+        }
         let order = cancelled ? [] : d.order
         let landing = cancelled ? d.start : (tileFrames[d.id] ?? d.start)
         withAnimation(TileMotion.drop, completionCriteria: .logicallyComplete) {

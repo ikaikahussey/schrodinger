@@ -29,6 +29,42 @@ final class ConsoleTileDragTests: XCTestCase {
         XCTAssertNil(TileArrange.target(for: CGPoint(x: 112, y: 50), dragged: a, order: order, frames: frames), "at the edge")
     }
 
+    /// Over another tile's middle the dragged tile goes into it; off the middle (but not at the very edge) it takes
+    /// that tile's place; in the gap or over itself, nothing.
+    func testDropIntoOrBesideATile() {
+        let frames: [UUID: CGRect] = [a: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                      b: CGRect(x: 110, y: 0, width: 100, height: 100),
+                                      c: CGRect(x: 220, y: 0, width: 100, height: 100)]
+        let order = [a, b, c]
+        func drop(_ x: CGFloat, _ y: CGFloat) -> TileArrange.Drop? {
+            TileArrange.drop(for: CGPoint(x: x, y: y), dragged: a, order: order, frames: frames)
+        }
+        XCTAssertEqual(drop(160, 50), .into(b), "middle of b")
+        XCTAssertEqual(drop(270, 50), .into(c), "middle of c")
+        XCTAssertEqual(drop(135, 50), .beside(b), "b's leading side")
+        XCTAssertEqual(drop(160, 80), .beside(b), "b's lower side")
+        XCTAssertEqual(drop(300, 25), .beside(c), "c's upper trailing corner")
+        XCTAssertNil(drop(112, 50), "at b's very edge")
+        XCTAssertNil(drop(105, 50), "in the gap")
+        XCTAssertNil(drop(50, 50), "over itself")
+    }
+
+    /// Dropped into another tile, the item becomes that item's last child and leaves its siblings in order.
+    func testDroppedIntoATileNestsTheItem() throws {
+        let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let store = Store(container.mainContext)
+        let parent = store.create(title: "Parent")
+        let x = store.create(title: "X", parentID: parent.id)
+        let y = store.create(title: "Y", parentID: parent.id)
+        let z = store.create(title: "Z", parentID: parent.id)
+        _ = store.create(title: "Y1", parentID: y.id)
+        try store.move(x, to: y.id, position: store.children(of: y.id).count)
+        XCTAssertEqual(store.children(of: parent.id).map(\.title), ["Y", "Z"])
+        XCTAssertEqual(store.children(of: y.id).map(\.title), ["Y1", "X"])
+        XCTAssertEqual(z.parentID, parent.id)
+    }
+
     /// The new order of the tiles becomes a position among all the siblings (some of which may not be tiles).
     func testSiblingPositionFollowsTheTiles() {
         // b moved to the end of the tiles: after c.
