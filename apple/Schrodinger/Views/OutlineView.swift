@@ -2665,7 +2665,8 @@ struct NodeRow: View {
             // Closed: plain text. Tap: open the item. Hold: zoom in, as on the oval. Hold and move: drag.
             // Open: the text is a field, inside the item field.
             if !open {
-                Text(title.isEmpty ? "New item" : title)
+                // An empty quick note shows only its blinking mark, with no placeholder text beside it.
+                Text(title.isEmpty ? (node.isQuickNote ? " " : "New item") : title)
                     .font(showcase ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
                     .lineSpacing(showcase ? 2 : 0)
                     .fixedSize(horizontal: false, vertical: showcase)
