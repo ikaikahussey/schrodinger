@@ -92,7 +92,14 @@ enum WidgetPublisher {
         let itemKind = Attachment.Kind.item.rawValue
         let files = (try? store.ctx.fetch(FetchDescriptor<Attachment>(predicate: #Predicate { $0.kindRaw != itemKind }))) ?? []
         var fileCount: [UUID: Int] = [:]
+        var linkCount: [UUID: Int] = [:]
         for f in files { fileCount[f.nodeID, default: 0] += 1 }
+        let itemKind2 = Attachment.Kind.item.rawValue
+        let links = (try? store.ctx.fetch(FetchDescriptor<Attachment>(predicate: #Predicate { $0.kindRaw == itemKind2 }))) ?? []
+        for l in links {
+            linkCount[l.nodeID, default: 0] += 1
+            if let other = l.linkedID { linkCount[other, default: 0] += 1 }
+        }
 
         var items: [WidgetItem] = []
         var seen: Set<UUID> = []
@@ -106,7 +113,8 @@ enum WidgetPublisher {
                     state: n.stateRaw, due: n.due, holder: n.assigneeRaw, collapsed: n.collapsed,
                     childCount: byParent[n.id]?.count ?? 0,
                     hasNotes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    attachmentCount: (fileCount[n.id] ?? 0) + ((n.artifact ?? "").isEmpty ? 0 : 1)))
+                    attachmentCount: (fileCount[n.id] ?? 0) + ((n.artifact ?? "").isEmpty ? 0 : 1),
+                    linkCount: linkCount[n.id] ?? 0))
                 walk(n.id)
             }
         }
