@@ -5,7 +5,7 @@ import CoreSpotlight
 #endif
 
 enum Panel: String, CaseIterable, Identifiable {
-    case outline, batch, inbox, results, calendar, digest, activity, settings
+    case outline, batch, inbox, results, people, calendar, digest, activity, settings
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
     // The outline is the app; the others open as a sheet over it (from the header's menu: Inbox, and Settings on
@@ -13,7 +13,7 @@ enum Panel: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .outline: "list.bullet.indent"; case .batch: "square.stack.3d.up"
-        case .inbox: "tray"; case .results: "sparkles"; case .calendar: "calendar"; case .digest: "doc.text"; case .activity: "clock"; case .settings: "gear"
+        case .inbox: "tray"; case .results: "sparkles"; case .people: "person.2"; case .calendar: "calendar"; case .digest: "doc.text"; case .activity: "clock"; case .settings: "gear"
         }
     }
 }
@@ -40,6 +40,10 @@ final class Selection {
     /// Set when something outside the outline (the widget's +) asks for a new quick note: the outline makes one, opens
     /// it for typing (as its own + does) and clears this. Seen also when the app was launched by the request.
     var quickNoteRequested = false
+    /// A person to show when the People sheet opens (a person's chip on an item was tapped). The sheet clears it.
+    var personHandle: String? = nil
+    /// Opens the People sheet at a person.
+    func openPerson(_ handle: String) { personHandle = handle; panel = .people }
     /// Show an item from anywhere in the app: switch to the outline and open its info.
     func open(_ id: UUID) { panel = .outline; nodeID = id; infoID = id; revealID = id }
     /// Set by a breadcrumb: the outline zooms into this item, so it is the top item on screen whatever was zoomed
@@ -138,6 +142,7 @@ struct ContentView: View {
         case .batch: BatchView(sel: sel)
         case .inbox: InboxView(sel: sel)
         case .results: ResultsView(sel: sel)
+        case .people: PeopleView(sel: sel)
         case .calendar: CalendarView(sel: sel)
         case .digest: DigestView(sel: sel)
         case .activity: ActivityView()
