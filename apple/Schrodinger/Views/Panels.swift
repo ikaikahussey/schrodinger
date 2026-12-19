@@ -419,7 +419,8 @@ struct AppearanceSection: View {
         } header: {
             Text("Appearance")
         } footer: {
-            if look.palette.forcesDark { Text("These colors keep the app dark.") }
+            if look.palette.forcedScheme == .dark { Text("These colors keep the app dark.") }
+            else if look.palette.forcedScheme == .light { Text("These colors keep the app light.") }
         }
     }
     private var swatches: some View {

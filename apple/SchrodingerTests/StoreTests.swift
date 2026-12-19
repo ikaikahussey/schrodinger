@@ -805,7 +805,10 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(Palette.console.modes.count, Palette.modeCount)
         XCTAssertTrue(PaletteKind.console.forcesDark)
         XCTAssertEqual(PaletteKind.console.typeface, .condensed)
-        for k in PaletteKind.allCases where k != .console { XCTAssertFalse(k.forcesDark, k.label); XCTAssertNil(k.typeface, k.label) }
+        for k in PaletteKind.allCases where k != .console {
+            XCTAssertNil(k.typeface, k.label)
+            if !k.varied { XCTAssertFalse(k.forcesDark, k.label) }
+        }
         let look = Appearance.shared
         let (palette, font) = (look.palette, look.font)
         defer { look.palette = palette; look.font = font }
@@ -819,6 +822,34 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(look.colorScheme)
         XCTAssertEqual(PaletteKind(rawValue: "console"), .console)
         XCTAssertEqual(PaletteKind(rawValue: "lcars"), .pastel, "a saved Pastel choice still loads")
+    }
+
+    /// The widget's schemes in the app: eight hues each, a page color, a fixed light or dark appearance, and siblings
+    /// in different colors (the others stay one color per level).
+    func testVariedSchemesGiveSiblingsDifferentColors() {
+        let varied: [PaletteKind] = [.sunset, .ocean, .aurora, .neon, .forest, .candy, .ember, .paper]
+        XCTAssertEqual(PaletteKind.allCases.filter(\.varied), varied)
+        for k in varied {
+            XCTAssertEqual(Palette.preset(k).contexts.count, 8, k.label)
+            XCTAssertNotNil(k.canvasHex, k.label)
+            XCTAssertNotNil(k.forcedScheme, k.label)
+        }
+        XCTAssertEqual(PaletteKind.paper.forcedScheme, .light)
+        XCTAssertEqual(PaletteKind.neon.forcedScheme, .dark)
+        XCTAssertNil(PaletteKind.reef.canvasHex)
+        let look = Appearance.shared
+        let palette = look.palette
+        defer { look.palette = palette }
+        func hex(_ c: Color) -> String { let r = c.resolve(in: EnvironmentValues()); return "\(r.red),\(r.green),\(r.blue)" }
+        look.palette = .neon
+        let a = hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 0))
+        let b = hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 1))
+        XCTAssertNotEqual(a, b)
+        XCTAssertNotNil(Color.canvasOverride)
+        look.palette = .reef
+        XCTAssertEqual(hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 0)),
+                       hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 1)))
+        XCTAssertNil(Color.canvasOverride)
     }
 
     /// The Console display mode shows the outline as a grid, except while searching, filtering, in History or

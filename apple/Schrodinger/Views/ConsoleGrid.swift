@@ -507,7 +507,8 @@ struct MovePicker: View {
             guard depth < 64 else { return }   // a parent loop in bad data must not hang the view
             if !terms.isEmpty && !subtreeMatches(n) { return }
             let isOwn = own || n.id == nodeID
-            out.append(Row(node: n, depth: depth, color: look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee), isOwn: isOwn))
+            let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
+            out.append(Row(node: n, depth: depth, color: look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling), isOwn: isOwn))
             for c in kids[n.id] ?? [] { walk(c, depth + 1, own: isOwn) }
         }
         for top in kids[nil] ?? [] { walk(top, 0, own: false) }

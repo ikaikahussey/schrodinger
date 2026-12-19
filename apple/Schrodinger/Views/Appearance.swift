@@ -4,18 +4,47 @@ import SwiftUI
 /// (top level first). "Retro 70s" is the default; "Mono" keeps the original black-on-white look.
 enum PaletteKind: String, CaseIterable, Identifiable {
     // "pastel" keeps its original stored value so a saved choice of this scheme still loads.
-    case retro70s, swiss, mono, pastel = "lcars", okabeIto, reef, console, custom
+    case retro70s, swiss, mono, pastel = "lcars", okabeIto, reef, console
+    // The widget's schemes (SchrodingerWidget/WidgetColors.swift): eight hues each, a tinted background, and every
+    // item a different color from its neighbors rather than one color per level.
+    case sunset, ocean, aurora, neon, forest, candy, ember, paper
+    case custom
     var id: String { rawValue }
     var label: String {
         switch self {
         case .retro70s: "Retro 70s"; case .swiss: "Swiss"; case .mono: "Mono"; case .pastel: "Pastel"; case .okabeIto: "Color-blind safe"; case .reef: "Reef"
         case .console: "Console (sci-fi)"; case .custom: "Custom"
+        case .sunset: "Sunset"; case .ocean: "Ocean"; case .aurora: "Aurora"; case .neon: "Neon"; case .forest: "Forest"
+        case .candy: "Candy"; case .ember: "Ember"; case .paper: "Paper"
+        }
+    }
+    /// Each item takes the next of the scheme's colors among its siblings (shifted by level), so neighbors differ.
+    var varied: Bool {
+        switch self {
+        case .sunset, .ocean, .aurora, .neon, .forest, .candy, .ember, .paper: true
+        default: false
+        }
+    }
+    /// The page's background color (6-digit hex), for a scheme that has one of its own; nil: the system's.
+    var canvasHex: String? {
+        switch self {
+        case .sunset: "2B1640"; case .ocean: "061A40"; case .aurora: "0B1026"; case .neon: "07000F"
+        case .forest: "12261A"; case .candy: "FFF4EC"; case .ember: "1C1210"; case .paper: "FBF6EC"
+        default: nil
+        }
+    }
+    /// The light or dark appearance the scheme always draws in; nil: the system's.
+    var forcedScheme: ColorScheme? {
+        switch self {
+        case .console, .sunset, .ocean, .aurora, .neon, .forest, .ember: .dark
+        case .candy, .paper: .light
+        default: nil
         }
     }
     // Colors only: how the outline is laid out (list or Console grid) is `DisplayMode`, chosen apart from these.
     /// A whole theme, not only colors: the app is drawn dark whatever the system setting, and choosing it in Settings
     /// also picks its typeface (which can be changed after).
-    var forcesDark: Bool { self == .console }
+    var forcesDark: Bool { forcedScheme == .dark }
     var typeface: AppFontFamily? { self == .console ? .condensed : nil }
 }
 
@@ -69,8 +98,25 @@ struct Palette {
         modes: ["FF8C1A", "B48EF0", "5EC8E5", "E8B04A", "E06C75", "7FA6F5", "F2D7A0", "8A8FA3"].map(Color.init(hex:)),
         contexts: ["FF8C1A", "B48EF0", "5EC8E5", "E8B04A", "E06C75", "7FA6F5"].map(Color.init(hex:)))
 
+    static func eight(_ hexes: [String]) -> Palette {
+        let c = hexes.map(Color.init(hex:))
+        return Palette(modes: c, contexts: c)
+    }
+    static let sunset = eight(["FF6B6B", "FFD93D", "C77DFF", "4ECDC4", "FF9F1C", "F15BB5", "9BF6FF", "FFADAD"])
+    static let ocean = eight(["2EC4B6", "FFBF69", "4CC9F0", "F72585", "90E0EF", "06D6A0", "B5179E", "FFD166"])
+    static let aurora = eight(["39FF88", "B388FF", "FFD60A", "00E5FF", "FF5CA8", "A3E635", "7C83FD", "FF9E00"])
+    static let neon = eight(["FF2E97", "00F0FF", "FFE600", "7CFF00", "B026FF", "FF7A00", "00FFB2", "FF4D4D"])
+    static let forest = eight(["A7C957", "F2CC8F", "E76F51", "8ECAE6", "E9C46A", "C9ADA7", "2A9D8F", "FFB4A2"])
+    static let candy = eight(["FF5D8F", "4CC9F0", "F9A826", "8E7DFF", "2EC4B6", "FF7B54", "8CC63F", "D16BA5"])
+    static let ember = eight(["FF7B00", "4CC9F0", "FFD166", "EF476F", "06D6A0", "FF3D00", "C77DFF", "FFB703"])
+    static let paper = eight(["B23A48", "1D4E89", "2D6A4F", "C77700", "7B2CBF", "0F7C8C", "D1495B", "37474F"])
+
     static func preset(_ k: PaletteKind) -> Palette {
-        switch k { case .retro70s: .retro70s; case .swiss: .swiss; case .mono: .mono; case .pastel: .pastel; case .okabeIto: .okabeIto; case .reef: .reef; case .console: .console; case .custom: .retro70s }
+        switch k {
+        case .retro70s: .retro70s; case .swiss: .swiss; case .mono: .mono; case .pastel: .pastel; case .okabeIto: .okabeIto; case .reef: .reef; case .console: .console; case .custom: .retro70s
+        case .sunset: .sunset; case .ocean: .ocean; case .aurora: .aurora; case .neon: .neon; case .forest: .forest
+        case .candy: .candy; case .ember: .ember; case .paper: .paper
+        }
     }
 }
 
@@ -125,7 +171,9 @@ final class Appearance {
     static let shared = Appearance()
     private let d = UserDefaults.standard
 
-    var palette: PaletteKind { didSet { d.set(palette.rawValue, forKey: "palette") } }
+    var palette: PaletteKind {
+        didSet { d.set(palette.rawValue, forKey: "palette"); Color.canvasOverride = palette.canvasHex.map(Color.init(hex:)) }
+    }
     var font: AppFontFamily { didSet { d.set(font.rawValue, forKey: "fontFamily") } }
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
     /// Rows sit closer together, so more items fit on a screen.
@@ -160,6 +208,7 @@ final class Appearance {
     private init() {
         let scheme = PaletteKind(rawValue: d.string(forKey: "palette") ?? "") ?? .retro70s   // default scheme
         palette = scheme
+        Color.canvasOverride = scheme.canvasHex.map(Color.init(hex:))
         displayMode = DisplayMode.initial(stored: d.string(forKey: "displayMode"), palette: scheme)
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
@@ -173,7 +222,7 @@ final class Appearance {
     }
 
     /// The light or dark appearance the theme asks for: dark for Console, otherwise the system's (nil).
-    var colorScheme: ColorScheme? { palette.forcesDark ? .dark : nil }
+    var colorScheme: ColorScheme? { palette.forcedScheme }
     /// Picks a scheme from Settings: a whole theme (Console) also brings its typeface.
     func choose(_ k: PaletteKind) {
         palette = k
@@ -200,8 +249,10 @@ final class Appearance {
     ///   holder → darkness: the AI's items are a darker shade (shared, a little darker).
     /// (Date, notes, links and photos are glyphs inside the mark; review / blocked are an outline / dashed outline. See StatusBar.)
     /// A gray scheme (Mono, Swiss black) keeps status and holder as strength, so it still follows light and dark mode.
-    func itemColor(depth: Int, state: TaskState, assignee: Assignee) -> Color {
-        let base = contextColor(max(depth, 0))
+    /// A varied scheme (Sunset, Ocean…) moves the hue along by the item's place among its siblings too (`sibling`),
+    /// so items side by side differ.
+    func itemColor(depth: Int, state: TaskState, assignee: Assignee, sibling: Int = 0) -> Color {
+        let base = contextColor(palette.varied ? max(depth, 0) * 5 + max(sibling, 0) : max(depth, 0))
         let darker: Double = switch assignee { case .ai: 0.66; case .shared: 0.83; case .human, .unassigned: 1 }
         let pale: Double = switch state { case .unset: 0.3; case .done: 0.6; default: 0 }
         let r = base.resolve(in: EnvironmentValues())
