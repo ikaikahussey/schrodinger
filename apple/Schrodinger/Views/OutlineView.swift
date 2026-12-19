@@ -218,6 +218,10 @@ struct OutlineView: View {
         .scrollDisabled(drag.id != nil || harp)
         // The nav: a column of round buttons at the right edge, low on the screen, the logo at its foot (see `navColumn`).
         .overlay(alignment: .bottomTrailing) { navColumnPlaced }
+        // The system strip down the right edge, if any, measured here, where the safe area is still seen: the nav
+        // column ignores it to reach the edge, so it reads 0 there. With a strip the nav sits in it and the outline
+        // runs to the strip (the full width it has); without one the outline leaves room for the nav.
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideStrip = $0 }
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
@@ -441,14 +445,14 @@ struct OutlineView: View {
     /// The nav column, placed: at the right edge, justified to the bottom (just above the bottom bar), in the
     /// system strip down the right edge where there is one.
     private var navColumnPlaced: some View {
-        GeometryReader { g in
-            let strip = Self.hasSideStrip(g.safeAreaInsets.trailing)
+        GeometryReader { _ in
+            // `sideStrip` is measured on the outline: inside this reader, which ignores the trailing safe area, the
+            // strip always reads 0.
+            let strip = Self.hasSideStrip(sideStrip)
             navColumn(zoomed: zoomID.flatMap { store.node($0) })
-                .frame(width: strip ? g.safeAreaInsets.trailing : Self.navColumnWidth)
+                .frame(width: strip ? sideStrip : Self.navColumnWidth)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                // The outline leaves room for the column only where there is no strip to put it in.
-                .onChange(of: g.safeAreaInsets.trailing, initial: true) { _, v in sideStrip = v }
         }
         .ignoresSafeArea(.container, edges: .trailing)
     }
