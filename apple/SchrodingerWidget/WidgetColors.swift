@@ -9,13 +9,13 @@ enum WidgetColors: String, AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Colors"
     static let caseDisplayRepresentations: [WidgetColors: DisplayRepresentation] = [
         .app: DisplayRepresentation(title: "Same as the app", image: .init(systemName: "app")),
-        .sunset: DisplayRepresentation(title: "Sunset", subtitle: "Coral, gold and violet on dusk", image: .init(systemName: "sun.horizon.fill")),
-        .ocean: DisplayRepresentation(title: "Ocean", subtitle: "Teal and aqua on deep blue", image: .init(systemName: "water.waves")),
-        .aurora: DisplayRepresentation(title: "Aurora", subtitle: "Green and violet on night sky", image: .init(systemName: "sparkles")),
-        .neon: DisplayRepresentation(title: "Neon", subtitle: "Hot pink and cyan on black", image: .init(systemName: "bolt.fill")),
-        .forest: DisplayRepresentation(title: "Forest", subtitle: "Moss and amber on pine", image: .init(systemName: "leaf.fill")),
+        .sunset: DisplayRepresentation(title: "Sunset", subtitle: "Coral, gold, violet and teal on dusk", image: .init(systemName: "sun.horizon.fill")),
+        .ocean: DisplayRepresentation(title: "Ocean", subtitle: "Aqua, peach and magenta on deep blue", image: .init(systemName: "water.waves")),
+        .aurora: DisplayRepresentation(title: "Aurora", subtitle: "Green, violet and gold on night sky", image: .init(systemName: "sparkles")),
+        .neon: DisplayRepresentation(title: "Neon", subtitle: "Pink, cyan, yellow and lime on black", image: .init(systemName: "bolt.fill")),
+        .forest: DisplayRepresentation(title: "Forest", subtitle: "Moss, terracotta and sky on pine", image: .init(systemName: "leaf.fill")),
         .candy: DisplayRepresentation(title: "Candy", subtitle: "Bright pastels on cream", image: .init(systemName: "birthday.cake.fill")),
-        .ember: DisplayRepresentation(title: "Ember", subtitle: "Orange and red on charcoal", image: .init(systemName: "flame.fill")),
+        .ember: DisplayRepresentation(title: "Ember", subtitle: "Orange, sky and rose on charcoal", image: .init(systemName: "flame.fill")),
         .paper: DisplayRepresentation(title: "Paper", subtitle: "Ink colors on warm paper", image: .init(systemName: "doc.plaintext")),
     ]
 
@@ -23,14 +23,14 @@ enum WidgetColors: String, AppEnum {
     var levels: [String]? {
         switch self {
         case .app: nil
-        case .sunset: ["FF6B6B", "FFB347", "FFD93D", "C77DFF", "FF8FAB", "F4A261"]
-        case .ocean: ["2EC4B6", "48CAE4", "90E0EF", "06D6A0", "4CC9F0", "A8DADC"]
-        case .aurora: ["39FF88", "7CF5D0", "B388FF", "5EEAD4", "E879F9", "A3E635"]
-        case .neon: ["FF2E97", "00F0FF", "FFE600", "7CFF00", "B026FF", "FF7A00"]
-        case .forest: ["A7C957", "F2CC8F", "6A994E", "E9C46A", "BC6C25", "DDA15E"]
-        case .candy: ["FF5D8F", "4CC9F0", "F9A826", "8E7DFF", "2EC4B6", "FF7AA2"]
-        case .ember: ["FF7B00", "FF3D00", "FFB703", "E85D04", "FFD166", "D00000"]
-        case .paper: ["B23A48", "1D4E89", "2D6A4F", "7B2CBF", "BC6C25", "37474F"]
+        case .sunset: ["FF6B6B", "FFD93D", "C77DFF", "4ECDC4", "FF9F1C", "F15BB5", "9BF6FF", "FFADAD"]
+        case .ocean: ["2EC4B6", "FFBF69", "4CC9F0", "F72585", "90E0EF", "06D6A0", "B5179E", "FFD166"]
+        case .aurora: ["39FF88", "B388FF", "FFD60A", "00E5FF", "FF5CA8", "A3E635", "7C83FD", "FF9E00"]
+        case .neon: ["FF2E97", "00F0FF", "FFE600", "7CFF00", "B026FF", "FF7A00", "00FFB2", "FF4D4D"]
+        case .forest: ["A7C957", "F2CC8F", "E76F51", "8ECAE6", "E9C46A", "C9ADA7", "2A9D8F", "FFB4A2"]
+        case .candy: ["FF5D8F", "4CC9F0", "F9A826", "8E7DFF", "2EC4B6", "FF7B54", "B5E48C", "D16BA5"]
+        case .ember: ["FF7B00", "4CC9F0", "FFD166", "EF476F", "06D6A0", "FF3D00", "C77DFF", "FFB703"]
+        case .paper: ["B23A48", "1D4E89", "2D6A4F", "C77700", "7B2CBF", "0F7C8C", "D1495B", "37474F"]
         }
     }
     /// Drawn on a dark background (light text) whatever the system setting.

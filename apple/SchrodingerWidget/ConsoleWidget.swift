@@ -66,7 +66,7 @@ struct ConsoleWidgetView: View {
         return ZStack(alignment: .topLeading) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                 let r = rects[i].insetBy(dx: gap / 2, dy: gap / 2)
-                ConsoleWidgetTile(row: row, model: m, size: r.size, compact: compact)
+                ConsoleWidgetTile(row: row, model: m, size: r.size, compact: compact, index: i)
                     .frame(width: max(0, r.width), height: max(0, r.height))
                     .offset(x: r.minX, y: r.minY)
             }
@@ -84,6 +84,8 @@ struct ConsoleWidgetTile: View {
     let model: OutlineModel
     let size: CGSize
     let compact: Bool
+    /// Its place among the tiles on the page (the widget's own Colors give each a different color).
+    var index = 0
 
     private var item: WidgetItem { row.item }
     private var radii: TileNest.Radii {
@@ -111,7 +113,7 @@ struct ConsoleWidgetTile: View {
     }
 
     var body: some View {
-        let fill = levelColor(row.level, in: model.s)
+        let fill = model.color(for: row, at: index)
         let pieces = nest
         // Ink for the color most of the tile shows: one layer over black, or two where the pieces sit.
         let ink = inkColor(on: consoleComposite(fill, layers: pieces.isEmpty ? 1 : 2))
