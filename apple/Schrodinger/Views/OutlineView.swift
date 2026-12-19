@@ -1777,7 +1777,8 @@ struct OutlineView: View {
     private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false) -> AnyView {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
-        let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+        let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
+        let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling)
         // Filters hide non-matching items below the top level; a search hides non-matching top-level items too.
         let hidden = ((filter != .all || tagFilter != nil) && depth > 0 && n.id != zoomID || searching) && !subtreeMatches(n, kids: kids) && !pinnedNote(n)
         if hidden { return AnyView(EmptyView()) }
@@ -3478,10 +3479,12 @@ struct Chip: View {
 extension Color {
     /// Ink and canvas follow the system appearance: black on white in light mode, white on black in dark mode.
     static var ink: Color { .primary }
+    /// The color scheme's own page color, when it has one (Appearance.palette sets it).
+    nonisolated(unsafe) static var canvasOverride: Color?
     #if os(macOS)
-    static var canvas: Color { Color(nsColor: .textBackgroundColor) }
+    static var canvas: Color { canvasOverride ?? Color(nsColor: .textBackgroundColor) }
     #else
-    static var canvas: Color { Color(uiColor: .systemBackground) }
+    static var canvas: Color { canvasOverride ?? Color(uiColor: .systemBackground) }
     #endif
 }
 
