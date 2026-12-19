@@ -26,6 +26,8 @@ struct WidgetItem: Codable, Hashable, Identifiable, Sendable {
     var childCount: Int
     var hasNotes: Bool
     var attachmentCount: Int
+    /// Links to other items. Nil from an older app.
+    var linkCount: Int? = nil
 
     var isDone: Bool { state == "done" }
 }
