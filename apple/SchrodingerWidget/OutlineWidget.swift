@@ -51,7 +51,14 @@ struct OutlineWidget: Widget {
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .supportedFamilies(OutlineWidget.families)
+    }
+
+    /// Every Home Screen size, including iOS 27's full-page extra-large portrait on iPhone.
+    static var families: [WidgetFamily] {
+        var all: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+        if #available(iOS 27.0, *) { all.append(.systemExtraLargePortrait) }
+        return all
     }
 }
 
