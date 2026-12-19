@@ -143,7 +143,7 @@ struct LeftEdgePanGesture: UIGestureRecognizerRepresentable {
 }
 
 /// A drag on a Console tile or its resize handle that starts as soon as the touch moves (no press and hold). A
-/// pointer (an iPad's trackpad or mouse) always drags; a finger only when `touch` is true (the Move switch is on).
+/// pointer (an iPad's trackpad or mouse) always drags; a finger only when `touch` is true.
 /// While it runs the page doesn't scroll under it. `first`: the drags of the views around it wait for this one.
 /// Reports the movement since it began, and on end whether it was cancelled.
 struct TilePanGesture: UIGestureRecognizerRepresentable {

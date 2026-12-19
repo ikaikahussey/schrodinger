@@ -26,8 +26,6 @@ struct OutlineView: View {
     /// History mode: the outline shows what changed lately, in place (added items marked, deleted items struck
     /// through where they were, with a button to bring each back). Off until chosen from the header menu.
     @State private var historyOn = false
-    /// Console grid: the Move controls are on each tile (earlier, later, out a level, into the tile before, move to…).
-    @State private var consoleMoving = false
     /// Console grid: each tile's place in the grid (for dragging tiles over one another).
     @State private var tileFrames: [UUID: CGRect] = [:]
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
@@ -553,24 +551,12 @@ struct OutlineView: View {
             }
             foldAllButton
             if !searchShown { filterMenu }
-            if gridShown { moveNavButton }
             navPlace(z)
         }
         .padding(4)
         .background { Capsule().fill(Color.canvas) }
         .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-    }
-
-    /// Console grid: the Move switch. On (filled in the "on" color), every tile carries its Move controls; off, tiles
-    /// only open.
-    private var moveNavButton: some View {
-        smallNavButton(consoleMoving ? "checkmark" : MovePicker.symbol,
-                       fill: consoleMoving ? PanelPalette.selected : Color.primary.opacity(0.1),
-                       label: consoleMoving ? "Done moving" : "Move items",
-                       help: consoleMoving ? "Stop moving items" : "Move items within the outline") {
-            withAnimation(.snappy(duration: 0.22)) { consoleMoving.toggle() }
-        }
     }
 
     /// Zoomed in: an up arrow (up one level; from a top-level item, the whole outline).
@@ -1601,14 +1587,14 @@ struct OutlineView: View {
     private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false, order: [UUID] = [], most: Int = 0) -> some View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let done = !n.isProject && n.state == .done
-        let grip = consoleMoving || hoveredTile == n.id || tileResize?.id == n.id
+        let grip = hoveredTile == n.id || tileResize?.id == n.id
         return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
             ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, info: info,
                         people: peopleDirectory.people(on: n))
         }
         .buttonStyle(ConsoleTileButtonStyle())
-        // Drag a tile to put it somewhere else among the tiles: with the pointer any time, with a finger while Move is on.
-        .modifier(TilePan(touch: consoleMoving, began: { tileDragBegan(n.id, order: order) },
+        // Drag a tile with the pointer to put it somewhere else among the tiles (on touch, Move is in the tile's menu).
+        .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, order: order) },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
         // Its bottom-right corner: drag to make it bigger or smaller.
         .overlay(alignment: .bottomTrailing) {
@@ -1623,21 +1609,6 @@ struct OutlineView: View {
             withAnimation(.easeOut(duration: 0.15)) { hoveredTile = inside ? n.id : (hoveredTile == n.id ? nil : hoveredTile) }
         }
         .modifier(FileDrop(nodeID: n.id))   // files, photos and links dropped on a tile go on its item
-        // Move mode: the tile's own controls along its bottom edge. Tap to move it; the tile itself still opens.
-        .overlay(alignment: .bottomTrailing) {
-            if consoleMoving {
-                let atTop = n.parentID == nil
-                ConsoleMoveControls(fill: fill, can: { step in
-                    switch step {
-                    case .earlier, .into: return !first
-                    case .later: return !last
-                    case .out: return !atTop
-                    }
-                }, step: { stepMove(n, $0) }, moveTo: { finishTyping(); moveSheetID = n.id })
-                .padding(6).padding(.trailing, 24)   // clear of the resize handle in the corner
-                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
-            }
-        }
         .contextMenu {
             Button { zoom(to: n.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
             Menu {

@@ -9,7 +9,7 @@ import SwiftData
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
 // Drag a tile to put it somewhere else among the tiles (the others make room; it settles into place when let go),
 // and drag its bottom-right corner to make it bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
-// time; with a finger, while Move is on (otherwise a finger on a tile scrolls the page). See TileArrange, below.
+// time; a finger on a tile scrolls the page (Move is in the tile's menu). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
 // pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
@@ -426,55 +426,6 @@ struct TreemapLayout: Layout {
 
 // MARK: - Moving items
 
-/// A tile's Move controls (the grid's Move switch is on): earlier and later among the tiles, out a level, into the
-/// tile before, and Move To (the whole outline, pick a new place). All are taps; nothing needs a long press. Where
-/// the tile is too narrow for the row of buttons, one button opens them as a menu.
-struct ConsoleMoveControls: View {
-    let fill: Color
-    /// Whether a step can be taken from where the item is.
-    let can: (StepMove) -> Bool
-    let step: (StepMove) -> Void
-    let moveTo: () -> Void
-
-    var body: some View {
-        let ink = PanelPalette.text(on: fill)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) {
-                ForEach(StepMove.allCases, id: \.self) { s in
-                    button(s.symbol, s.label, ink: ink) { step(s) }.disabled(!can(s)).opacity(can(s) ? 1 : 0.35)
-                }
-                button(MovePicker.symbol, "Move To\u{2026}", ink: ink, action: moveTo)
-            }
-            Menu {
-                ForEach(StepMove.allCases, id: \.self) { s in
-                    Button { step(s) } label: { Label(s.label, systemImage: s.symbol) }.disabled(!can(s))
-                }
-                Divider()
-                Button(action: moveTo) { Label("Move To\u{2026}", systemImage: MovePicker.symbol) }
-            } label: {
-                glyph(MovePicker.symbol, ink: ink)
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Move")
-        }
-    }
-
-    private func glyph(_ symbol: String, ink: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .heavy))
-            .foregroundStyle(fill)
-            .frame(width: 26, height: 26)
-            .background(ink, in: Circle())
-            .contentShape(Circle())
-    }
-    private func button(_ symbol: String, _ label: String, ink: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) { glyph(symbol, ink: ink) }
-            .buttonStyle(.plain)
-            .help(label)
-            .accessibilityLabel(label)
-    }
-}
-
 /// Move To: the whole outline in a sheet, as the main view orders it. Tap an item to move the one being moved under
 /// it (as its last item), or "Top level". The item being moved and everything under it can't be picked; neither can
 /// where it already is.
@@ -772,7 +723,7 @@ struct TileResizeGrip: View {
 }
 
 /// A drag on a tile (or its resize handle) that starts as soon as it moves, with no press and hold. On the Mac and
-/// for an iPad's pointer it always works; for a finger, only while `touch` is true (the Move switch), so a finger
+/// for an iPad's pointer it always works; for a finger, only while `touch` is true (resize handles), so a finger
 /// on a tile otherwise scrolls the page. `first`: this drag goes ahead of any other drag on the views around it.
 struct TilePan: ViewModifier {
     var touch: Bool
