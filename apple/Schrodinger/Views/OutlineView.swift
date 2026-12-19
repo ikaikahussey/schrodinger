@@ -615,7 +615,7 @@ struct OutlineView: View {
     /// been crowded out of its row.
     @ViewBuilder
     private func cornerControl(barShown: Bool) -> some View {
-        if Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+        if Self.navShowsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
             okButton { finishItem() }
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
@@ -1188,6 +1188,11 @@ struct OutlineView: View {
     /// An item is open (its field is showing) or being typed in: the corner "OK" is there to finish with it.
     nonisolated static func showsOK(focused: UUID?, editRequest: UUID?, open: UUID?) -> Bool {
         focused != nil || editRequest != nil || open != nil
+    }
+    /// The nav's own checkmark: only while something is typed in with no item open. An open item has its OK at the
+    /// end of its controls (the nav column can be pushed up under a system strip by the keyboard).
+    nonisolated static func navShowsOK(focused: UUID?, editRequest: UUID?, open: UUID?) -> Bool {
+        open == nil && (focused != nil || editRequest != nil)
     }
     /// A checkmark ("OK"), bottom right: saves what was typed and closes the open item. Same place and size as the + button.
     private func okButton(_ action: @escaping () -> Void) -> some View {
@@ -3049,7 +3054,9 @@ struct NodeRow: View {
     /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
     /// item has some); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
-    /// to Redo and Approve, and its prompt and weave are in "more". Closing the item is the corner checkmark (or Esc).
+    /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Esc).
+    /// Side of the OK checkmark at the end of the controls.
+    static let okSize: CGFloat = 26
     @ViewBuilder private var controlRow: some View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
         let reviewing = node.state == .review
@@ -3128,10 +3135,20 @@ struct NodeRow: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("More").accessibilityLabel("More")
             Spacer(minLength: 0)
-            // Esc closes the item's field, as the corner checkmark does. No glyph of its own.
-            Button("") { doneItem() }
-                .keyboardShortcut(.escape, modifiers: [])
-                .buttonStyle(.plain).frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+            // OK: saves what was typed and closes the item. At the end of the item's own controls, so it travels
+            // with the field (above the keyboard) and is never pushed off screen or under a system strip. Esc too.
+            Button { doneItem(); store.save() } label: {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
+                    .frame(width: Self.okSize, height: Self.okSize)
+                    .background { Circle().fill(PanelPalette.peach) }
+                    .contentShape(Circle().inset(by: -6))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .help("Done: finish editing the item")
+            .accessibilityLabel("Done").accessibilityHint("Finishes editing the item")
         }
         .frame(maxWidth: .infinity)
         // The first glyph lines up with the text's left edge.

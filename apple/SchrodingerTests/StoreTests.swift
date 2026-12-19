@@ -1073,6 +1073,16 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(OutlineView.showsOK(focused: nil, editRequest: nil, open: id))    // open: notes, or just its controls
     }
 
+    /// An open item has its OK at the end of its own controls; the nav's checkmark is only for typing with no item open.
+    func testNavOKOnlyWhenNoItemIsOpen() {
+        let id = UUID()
+        XCTAssertFalse(OutlineView.navShowsOK(focused: nil, editRequest: nil, open: nil))
+        XCTAssertTrue(OutlineView.navShowsOK(focused: id, editRequest: nil, open: nil))
+        XCTAssertTrue(OutlineView.navShowsOK(focused: nil, editRequest: id, open: nil))
+        XCTAssertFalse(OutlineView.navShowsOK(focused: id, editRequest: nil, open: id))
+        XCTAssertFalse(OutlineView.navShowsOK(focused: nil, editRequest: nil, open: id))
+    }
+
     func testChildCountIsDirectChildrenOnly() throws {
         let c = try makeContainer(); let s = Store(c.mainContext)
         let p = s.create(title: "P")
