@@ -20,7 +20,9 @@ struct ConsoleWidgetView: View {
         case .systemMedium: 6
         case .systemLarge: 10
         case .systemExtraLarge: 16
-        default: 4
+        default:
+            // Newer sizes (iOS 27's full-page extra-large portrait): scale with the area.
+            max(4, min(28, Int((size.width * size.height) / 9_000)))
         }
     }
     private var headerHeight: CGFloat { compact ? 22 : 26 }
