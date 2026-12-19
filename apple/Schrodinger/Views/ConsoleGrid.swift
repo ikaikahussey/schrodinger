@@ -7,8 +7,10 @@ import SwiftData
 // into its item; the item then sits at the top as its own row (to read, edit, hand to the AI) and the items under it
 // are the tiles. Back out with the path in the top bar, a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
-// Drag a tile to put it somewhere else among the tiles (the others make room; it settles into place when let go),
-// and drag its bottom-right corner to make it bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
+// Drag a tile to put it somewhere else among the tiles (rest it on another tile's edge: the others make room; it
+// settles into place when let go), or onto the middle of another tile to put it inside that tile's item (the tile
+// shows a ring; let go and the item becomes that item's last child), and drag its bottom-right corner to make it
+// bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
 // time; a finger on a tile scrolls the page (Move is in the tile's menu). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
@@ -579,6 +581,32 @@ enum TileArrange {
         return nil
     }
 
+    /// How far in from each side (as a share of the tile's width and height) the middle of a tile starts: the
+    /// dragged tile's center there drops it into that tile.
+    static let intoInset: CGFloat = 0.28
+    /// How long the dragged tile's center rests on another tile's edge before the tiles make room, so a drag
+    /// passing over a tile (on its way to the middle of another) doesn't push tiles around.
+    static let besideDelay: Duration = .milliseconds(250)
+
+    /// What dropping a tile would do, by where its center is over another tile.
+    enum Drop: Equatable {
+        /// Into that tile's item, as its last child (the center is in the tile's middle).
+        case into(UUID)
+        /// Into that tile's place among the tiles (the center is in the tile, off its middle and its very edge).
+        case beside(UUID)
+    }
+
+    /// What dropping the dragged tile with its center at `point` would do, or nil when over no other tile (or in
+    /// the gap, or at a tile's very edge, so two tiles don't trade places back and forth).
+    static func drop(for point: CGPoint, dragged: UUID, order: [UUID], frames: [UUID: CGRect]) -> Drop? {
+        for id in order where id != dragged {
+            guard let f = frames[id] else { continue }
+            if f.insetBy(dx: f.width * intoInset, dy: f.height * intoInset).contains(point) { return .into(id) }
+            if f.insetBy(dx: f.width * 0.15, dy: f.height * 0.15).contains(point) { return .beside(id) }
+        }
+        return nil
+    }
+
     /// The dragged item's new position among all its siblings (`siblings`, in outline order, which may include items
     /// not shown as tiles), after the tiles were put in `order`: just before the tile that now follows it, or just
     /// after the one before it. Positions count the siblings without the item itself (as Store.move does).
@@ -662,8 +690,12 @@ struct TileDragState: Equatable {
     var order: [UUID]
     /// Picked up (scaled up, with a shadow); false while it is set down.
     var lifted = false
-    /// Where it lands when dropped (its place in the grid), once let go.
+    /// Where it lands when dropped (its place in the grid, or the middle of the tile it goes into), once let go.
     var landing: CGRect? = nil
+    /// The tile it would go into if dropped now (its center is over that tile's middle).
+    var into: UUID? = nil
+    /// The tile whose edge its center is resting on: the tiles make room once it has rested there a moment.
+    var beside: UUID? = nil
 }
 
 /// A tile whose corner is being dragged: its span or area scale before, and now.
@@ -695,6 +727,26 @@ struct TileSlot: View {
         shape.outline
             .stroke(Color.ink.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
             .background(Color.ink.opacity(0.05), in: shape.outline)
+            .accessibilityHidden(true)
+    }
+}
+
+/// On the tile a dragged tile would go into: a ring just inside its edge and a mark in its middle.
+struct TileIntoMark: View {
+    let shape: ConsoleTileShape
+    let ink: Color
+    var body: some View {
+        shape.outline
+            .stroke(ink.opacity(0.85), lineWidth: 3)
+            .padding(1.5)
+            .overlay {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(ink.opacity(0.85))
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
