@@ -22,7 +22,7 @@ struct OutlineEntry: TimelineEntry {
         }
     }
     /// Drawn dark whatever the system setting: the Console look, or a scheme that is always dark.
-    var dark: Bool { console || snapshot?.darkTheme == true }
+    var dark: Bool { setup.colors == .app ? (console || snapshot?.darkTheme == true) : setup.colors.dark }
 }
 
 struct OutlineProvider: AppIntentTimelineProvider {
@@ -38,7 +38,9 @@ struct OutlineProvider: AppIntentTimelineProvider {
     }
     private func entry(for configuration: OutlineWidgetSetup, preview: Bool) -> OutlineEntry {
         let setup = WidgetSetupValues(configuration)
-        let snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
+        var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
+        // The widget's own Colors replace the app's level colors.
+        if let levels = setup.colors.levels { snap?.levelColors = levels }
         return OutlineEntry(date: Date(), snapshot: snap, setup: setup, place: WidgetVault.place(for: setup.key))
     }
 }
@@ -47,7 +49,7 @@ struct OutlineWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "OutlineWidget", intent: OutlineWidgetSetup.self, provider: OutlineProvider()) { entry in
             OutlineWidgetView(entry: entry)
-                .modifier(DarkIf(on: entry.dark))
+                .modifier(DarkIf(on: entry.dark, background: entry.setup.colors.background))
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
@@ -111,8 +113,12 @@ struct OutlineModel {
 /// The Console look and an always-dark scheme draw on black in dark mode; otherwise the system's background.
 struct DarkIf: ViewModifier {
     let on: Bool
+    /// The widget's own Colors' background, in place of black or the system's.
+    var background: LinearGradient? = nil
     func body(content: Content) -> some View {
-        if on {
+        if let background {
+            content.environment(\.colorScheme, on ? .dark : .light).containerBackground(background, for: .widget)
+        } else if on {
             content.environment(\.colorScheme, .dark).containerBackground(Color.black, for: .widget)
         } else {
             content.containerBackground(.background, for: .widget)
