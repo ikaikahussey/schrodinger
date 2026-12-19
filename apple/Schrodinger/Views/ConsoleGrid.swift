@@ -72,6 +72,8 @@ struct ConsoleTile: View {
     var span = 1
     var shape: ConsoleTileShape = .rounded
     var info = ConsoleTileInfo()
+    /// The people tagged on the item: their avatars at the start of the bottom row.
+    var people: [Person] = []
     @Environment(\.colorScheme) private var scheme
 
     /// The glyph beside the number of items under an item: a stack of cards.
@@ -105,6 +107,7 @@ struct ConsoleTile: View {
                 .multilineTextAlignment(.leading)
             if due != nil || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
+                    if !people.isEmpty { AvatarStack(people: people, size: small ? 14 : 18, limit: small ? 2 : 3) }
                     if let due {
                         Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
                     }
@@ -151,7 +154,7 @@ struct ConsoleTile: View {
     /// Anything for the top row: your turn, a status, the AI, done.
     private var hasMarks: Bool { info.needsYou || statusSymbol != nil || ai || done }
 
-    private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes }
+    private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes || !people.isEmpty }
 
     /// A status worth seeing from the grid: blocked, waiting for review, or under way.
     private var statusSymbol: String? {

@@ -273,6 +273,8 @@ struct OutlineView: View {
         // Files, photos and links dropped on the page (not on a row) go on the zoomed item; with nothing zoomed, each
         // becomes a quick note with it attached, which opens.
         .modifier(FileDrop(nodeID: zoomID, onQuickNote: { id in sel.open(id) }))
+        // The people on file, for the avatars on the rows (people only tagged so far get initials from their tag).
+        .environment(\.peopleDirectory, peopleDirectory)
         .background(Color.canvas)
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
@@ -968,6 +970,8 @@ struct OutlineView: View {
                 Label(JobQueue.shared.suggesting ? "Recommending tasks\u{2026}" : "Recommend tasks", systemImage: "lightbulb")
             }
             .disabled(JobQueue.shared.suggesting)
+            // Everyone tagged on items, with their details and avatars; people are attached to items from an open item.
+            Button { finishTyping(); sel.panel = .people } label: { Label("People", systemImage: "person.2") }
             Button { finishTyping(); sel.panel = .inbox } label: {
                 let notices = openProposals.filter { $0.type != .new_task && $0.type != .delete }.count
                 Label(notices == 0 ? "Inbox" : "Inbox (\(notices))", systemImage: "tray")
@@ -1393,6 +1397,9 @@ struct OutlineView: View {
     // MARK: Saved views
 
     private var savedViews: [SavedView] { SavedView.all(in: workspaceFiles) }
+    /// The people on file (avatars on rows and tiles). People only tagged so far are filled in from their tag.
+    private var peopleDirectory: PeopleDirectory { peopleCache.directory(files: workspaceFiles) }
+    @State private var peopleCache = PeopleCache()
     /// There is something to save: a search, a filter, a tag, or a zoom.
     private var canSaveView: Bool { !SavedView.isPlain(search: search, filter: filter.rawValue, tag: tagFilter, zoomID: zoomID) }
     /// The outline is showing exactly this saved view. A view whose zoomed item is gone counts as not zoomed.
@@ -1596,7 +1603,8 @@ struct OutlineView: View {
         let done = !n.isProject && n.state == .done
         let grip = consoleMoving || hoveredTile == n.id || tileResize?.id == n.id
         return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, info: info)
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, info: info,
+                        people: peopleDirectory.people(on: n))
         }
         .buttonStyle(ConsoleTileButtonStyle())
         // Drag a tile to put it somewhere else among the tiles: with the pointer any time, with a finger while Move is on.
@@ -1693,7 +1701,8 @@ struct OutlineView: View {
         let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
         return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
-                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, info: info)
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, info: info,
+                           people: peopleDirectory.people(on: n))
             .frame(width: frame.width, height: frame.height)
             .scaleEffect(d.lifted ? 1.05 : 1)
             .rotationEffect(.degrees(d.lifted ? min(2, max(-2, d.translation.width / 80)) : 0))
@@ -2385,6 +2394,10 @@ struct NodeRow: View {
     @State private var showLinkPicker = false
     /// The prompt sheet is up: a prompt is being written to apply to this item.
     @State private var showPrompt = false
+    /// The people picker is up: people are being attached to this item, or taken off it.
+    @State private var showPeople = false
+    /// The people on file, for the avatars (see `PeopleDirectory`).
+    @Environment(\.peopleDirectory) private var peopleDirectory
     @State private var viewing: Attachment? = nil
     /// The attachment being moved to another item: the outline is up to pick where it goes.
     @State private var movingAttachment: Attachment? = nil
@@ -2795,6 +2808,7 @@ struct NodeRow: View {
                                onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { showLinkEntry = true },
                                resultText: { ItemSheetBody(node: node) })
             }
+            peopleChips
             if (open || showcase) && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
                 ItemLinkList(links: links,
@@ -2819,6 +2833,7 @@ struct NodeRow: View {
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : showcase ? ItemField.top + 4 : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
             Spacer(minLength: 6)
+            rowAvatars.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] }
             marker.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] }
             if showsAIControl { aiControl.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] } }
         }
@@ -2851,6 +2866,9 @@ struct NodeRow: View {
         .sheet(isPresented: $showPrompt) {
             PromptSheet(nodeID: node.id)
         }
+        .sheet(isPresented: $showPeople) {
+            PeoplePicker(nodeID: node.id)
+        }
         .sheet(item: $viewing) { a in
             AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }
         }
@@ -2867,7 +2885,7 @@ struct NodeRow: View {
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
                 if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
         }
@@ -2994,6 +3012,42 @@ struct NodeRow: View {
             .allowsHitTesting(false)
     }
 
+    /// The people tagged on the item, with their avatars.
+    private var taggedPeople: [Person] { peopleDirectory.people(on: node) }
+
+    /// A closed row: the avatars of the people on it, at its right.
+    @ViewBuilder private var rowAvatars: some View {
+        if !open && !showcase {
+            let people = taggedPeople
+            if !people.isEmpty { AvatarStack(people: people).padding(.trailing, 6) }
+        }
+    }
+
+    /// The open item (and the focus card): the people on it, each an avatar and name.
+    @ViewBuilder private var peopleChips: some View {
+        if open || showcase {
+            let people = taggedPeople
+            if !people.isEmpty {
+                ItemPeopleRow(people: people,
+                              onOpen: { p in commit(); sel.openPerson(p.handle) },
+                              onRemove: { p in removePerson(p.handle) },
+                              onAdd: { openPeople() })
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private func openPeople() {
+        commit(); commitNote(convertLists: false)
+        showPeople = true
+    }
+    private func removePerson(_ handle: String) {
+        commit(); commitNote(convertLists: false)
+        store.detach(handle, from: node); store.save()
+        note = noteSource
+        title = node.title
+    }
+
     private var summary: String {
         if node.isProject { return "Project" }
         var parts = [node.state.label, node.assignee.label]
@@ -3056,6 +3110,10 @@ struct NodeRow: View {
             // Notes: shows the notes under the title and puts the cursor there. Lit while the item has notes.
             FieldIcon(systemImage: "text.alignleft", on: !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, width: ItemField.compact) { openNote() }
                 .help(showNote ? "Edit the notes" : "Add notes").accessibilityLabel("Notes")
+            // People: attach people to the item, or take them off. Lit while someone is on it.
+            FieldIcon(systemImage: "person.crop.circle.badge.plus", on: !node.people.isEmpty, width: ItemField.compact) { openPeople() }
+                .help(node.people.isEmpty ? "Attach people" : "People on this item")
+                .accessibilityLabel("People")
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
