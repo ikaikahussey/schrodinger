@@ -106,6 +106,11 @@ struct OutlineModel {
         case .quickNotes: "Quick notes"
         }
     }
+    /// An item's color: by level with the app's colors; with the widget's own Colors, each item on screen takes the
+    /// next color of the scheme, so neighbors differ.
+    func color(for row: WidgetSnapshot.Row, at index: Int) -> Color {
+        setup.colors.levels == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
+    }
     /// Open items in the list, and all of them.
     var counts: (open: Int, all: Int) { let r = allRows; return (r.filter { !$0.item.isDone }.count, r.count) }
 }
@@ -156,8 +161,8 @@ struct OutlineWidgetView: View {
             } else if m.rows.isEmpty {
                 emptyNote(m.setup.view == .upcoming ? "No dated items." : m.setup.view == .quickNotes ? "No quick notes." : "Nothing here yet.")
             } else {
-                ForEach(m.rows) { row in
-                    OutlineRowView(row: row, model: m, compact: compact).frame(height: rowHeight)
+                ForEach(Array(m.rows.enumerated()), id: \.element.id) { i, row in
+                    OutlineRowView(row: row, model: m, compact: compact, index: i).frame(height: rowHeight)
                 }
             }
             Spacer(minLength: 0)
@@ -244,6 +249,8 @@ struct OutlineRowView: View {
     let row: WidgetSnapshot.Row
     let model: OutlineModel
     let compact: Bool
+    /// Its place in the list on screen (the widget's own Colors give each row a different color).
+    var index = 0
 
     private var item: WidgetItem { row.item }
 
@@ -251,7 +258,7 @@ struct OutlineRowView: View {
         HStack(spacing: compact ? 4 : 6) {
             if row.indent > 0 { Color.clear.frame(width: CGFloat(row.indent) * (compact ? 8 : 14), height: 1) }
             Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
-                WidgetMark(item: item, color: levelColor(row.level, in: model.s), compact: compact)
+                WidgetMark(item: item, color: model.color(for: row, at: index), compact: compact)
             }
             .buttonStyle(.plain)
             if compact {
