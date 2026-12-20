@@ -50,6 +50,9 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertEqual(keys[1].frame.midY, 125)
         XCTAssertEqual(keys[1].frame.height, 16)
         XCTAssertEqual(keys[1].frame.width, 174, accuracy: 0.001)
+        // Sharps sit at the right end of the naturals.
+        XCTAssertEqual(keys[1].frame.maxX, keys[0].frame.maxX, accuracy: 0.001)
+        XCTAssertEqual(keys[1].frame.minX, 138, accuracy: 0.001)
         // E and F are neighbours, with no sharp between them.
         XCTAssertEqual(keys[5].frame.minY, 178)
         XCTAssertTrue(XyloKeyboard.keys(count: 0, origin: .zero, length: 300).isEmpty)
@@ -66,10 +69,10 @@ final class OutlinePitchTests: XCTestCase {
     func testTouchFindsSharpOverNaturals() {
         let keys = XyloKeyboard.keys(count: 5, origin: CGPoint(x: 12, y: 100), length: 300)
         XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 105), in: keys), 0)     // C
-        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 125), in: keys), 1)     // on C sharp
-        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 250, y: 124.5), in: keys), 0)  // past C sharp's end: still C
-        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 250, y: 125.5), in: keys), 2)  // D
-        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 2, y: 130), in: keys), 1)      // left of the keys: the sharp's band
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 250, y: 125), in: keys), 1)    // on C sharp
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 124.5), in: keys), 0)   // left of C sharp's start: still C
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 50, y: 125.5), in: keys), 2)   // D
+        XCTAssertEqual(XyloKeyboard.hit(CGPoint(x: 330, y: 130), in: keys), 1)    // right of the keys: the sharp's band
         XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 90), in: keys))
         XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 300), in: keys))
     }

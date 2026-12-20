@@ -784,6 +784,7 @@ struct OutlineView: View {
             harpTop = balloon.scrollY
             harpOpen = false
             harp = true
+            Xylophone.shared.warmUp()
             Task { @MainActor in
                 // Hidden items unfold first, so their ovals are in place to leave from.
                 try? await Task.sleep(for: .milliseconds(unfolding ? 320 : 30))
