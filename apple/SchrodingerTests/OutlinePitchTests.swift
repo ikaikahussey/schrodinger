@@ -58,6 +58,15 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertTrue(XyloKeyboard.keys(count: 0, origin: .zero, length: 300).isEmpty)
     }
 
+    /// Xylophone keys: naturals take the scheme's lightest color, sharps its darkest; a one-color scheme has no pick.
+    func testKeyColorsAreLightestAndDarkestOfTheScheme() {
+        let pick = Appearance.xyloPick([(0.8, 0.3, 0.1), (0.95, 0.9, 0.7), (0.1, 0.2, 0.4)])
+        XCTAssertEqual(pick?.natural, 1)
+        XCTAssertEqual(pick?.sharp, 2)
+        XCTAssertNil(Appearance.xyloPick([(0.5, 0.5, 0.5), (0.5, 0.5, 0.5)]))
+        XCTAssertNil(Appearance.xyloPick([]))
+    }
+
     func testKeyboardStartsAgainAfterFourOctaves() {
         XCTAssertEqual(XyloKeyboard.note(47), 107)
         XCTAssertEqual(XyloKeyboard.note(48), 60)

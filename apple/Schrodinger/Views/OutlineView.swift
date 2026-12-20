@@ -847,14 +847,17 @@ struct OutlineView: View {
     }
 
     /// A key is the item's oval. In the outline it is the oval as the row draws it (same place, size and color). In
-    /// the keyboard a natural is a long oval in the item's color; a sharp or flat is a short dark one lying over the
-    /// gap between two naturals, as on a keyboard. The key being played lights up.
+    /// the keyboard a natural is a long oval in the scheme's light key color; a sharp or flat is a short one in its dark
+    /// key color lying over the gap between two naturals, as on a keyboard. The key being played lights up.
     private func harpKey(_ k: HarpKey) -> some View {
         let f = harpOpen ? k.key : k.oval
         let dark = harpOpen && k.sharp
         let lit = k.id == plucked
+        // In the keyboard every key takes one of two colors from the scheme: one for naturals, one for sharps.
+        let keyColors = look.xyloColors
+        let fill = !harpOpen ? k.color : k.sharp ? keyColors.sharp : keyColors.natural
         return Capsule()
-            .fill(dark ? Color.ink : k.color)
+            .fill(fill)
             .overlay { Capsule().strokeBorder(Color.canvas, lineWidth: dark ? 1.5 : 0) }
             .overlay { Capsule().fill(Color.canvas.opacity(lit ? 0.5 : 0)) }
             .frame(width: f.width, height: f.height)
