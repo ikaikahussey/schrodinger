@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // UIKit gesture recognizers for the outline on iPhone/iPad.
 //
@@ -198,50 +199,31 @@ struct TilePanGesture: UIGestureRecognizerRepresentable {
     }
 }
 
-/// A finger's drag on a Console tile: press and hold a moment, then move. Holding still a little longer instead
-/// opens the tile's menu (the menu's own press, which this lets run alongside it, takes over and this ends without
-/// starting); a quick swipe scrolls the page (this fails once the finger moves before the hold). The drag only
-/// starts once the finger moves after the hold, and reports the movement since the finger came down, so the tile
-/// stays under it. On end, whether it was cancelled.
+/// A finger's drag on a Console tile: press and hold a moment, then move. A quick swipe (moving before the hold)
+/// scrolls the page; holding still a while longer opens the tile's menu instead. The tile's menu (and its lift
+/// preview) waits for this to fail, so moving after the hold always drags rather than being taken by the menu.
+/// Reports the movement since the finger came down, so the tile stays under it; on end, whether it was cancelled.
 struct TileHoldGesture: UIGestureRecognizerRepresentable {
-    /// How long the finger rests before moving drags the tile (the menu opens at about twice this).
-    static let hold: TimeInterval = 0.22
-    /// How far the finger moves after the hold before the drag starts.
-    static let slop: CGFloat = 6
     var onBegan: () -> Void
     var onChanged: (CGSize) -> Void
     var onEnded: (Bool) -> Void
 
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-        let g = UILongPressGestureRecognizer()
-        g.minimumPressDuration = Self.hold
-        g.allowableMovement = 10           // moving sooner is a swipe: the page scrolls
-        g.numberOfTouchesRequired = 1
+    func makeUIGestureRecognizer(context: Context) -> HoldDragRecognizer {
+        let g = HoldDragRecognizer()
         g.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
         g.delegate = context.coordinator
         g.cancelsTouchesInView = true      // a drag is not also a tap on the tile
         return g
     }
 
-    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
-        let c = context.coordinator
-        let p = g.location(in: nil)
+    func handleUIGestureRecognizerAction(_ g: HoldDragRecognizer, context: Context) {
         switch g.state {
         case .began:
-            c.start = p; c.dragging = false
-        case .changed:
-            let t = CGSize(width: p.x - c.start.x, height: p.y - c.start.y)
-            if !c.dragging {
-                guard hypot(t.width, t.height) >= Self.slop else { return }
-                c.dragging = true
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                onBegan()
-            }
-            onChanged(t)
-        case .ended:
-            if c.dragging { c.dragging = false; onEnded(false) }
-        case .cancelled, .failed:
-            if c.dragging { c.dragging = false; onEnded(true) }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onBegan(); onChanged(g.translation)
+        case .changed: onChanged(g.translation)
+        case .ended: onEnded(false)
+        case .cancelled: onEnded(true)
         default: break
         }
     }
@@ -249,17 +231,85 @@ struct TileHoldGesture: UIGestureRecognizerRepresentable {
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var start = CGPoint.zero
-        var dragging = false
-        /// The page's scrolling waits for this to fail (a quick swipe fails it), and never runs during a drag.
+        /// The page's scrolling and the tile's menu (a press of its own) wait for this to fail: a quick swipe fails
+        /// it at once, holding still fails it at `HoldDragRecognizer.menuAfter`.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other.view is UIScrollView && other is UIPanGestureRecognizer
+            if other.delegate is TilePanGesture.Coordinator || other.delegate is Coordinator { return false }
+            if other.view is UIScrollView && other is UIPanGestureRecognizer { return true }
+            if other is UILongPressGestureRecognizer { return true }
+            let name = String(describing: type(of: other))
+            return name.contains("ContextMenu") || name.contains("Preview") || name.contains("LongPress")
         }
-        /// Runs alongside the rest (the tile's menu press above all, so holding still still opens the menu), but
-        /// not the scroll view's pan or another tile drag.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             !(other.view is UIScrollView) && !(other.delegate is TilePanGesture.Coordinator) && !(other.delegate is Coordinator)
         }
+    }
+}
+
+/// Press and hold `hold`, then move `slop`: begins. Moving more than `swipe` before the hold, lifting the finger,
+/// or holding still until `menuAfter` without moving: fails (so the scroll, the tap or the menu goes ahead).
+final class HoldDragRecognizer: UIGestureRecognizer {
+    static let hold: TimeInterval = 0.2
+    static let menuAfter: TimeInterval = 0.6
+    static let slop: CGFloat = 5
+    static let swipe: CGFloat = 10
+
+    private var start = CGPoint.zero
+    private var armed = false
+    private var timers: [Timer] = []
+    /// The movement since the finger came down.
+    private(set) var translation = CGSize.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, let t = touches.first, state == .possible, timers.isEmpty else {
+            if state == .possible { state = .failed }
+            return
+        }
+        start = t.location(in: nil)
+        armed = false
+        timers = [
+            Timer.scheduledTimer(withTimeInterval: Self.hold, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.state == .possible { self?.armed = true } }
+            },
+            Timer.scheduledTimer(withTimeInterval: Self.menuAfter, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.state == .possible { self?.state = .failed } }
+            },
+        ]
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let t = touches.first else { return }
+        let p = t.location(in: nil)
+        translation = CGSize(width: p.x - start.x, height: p.y - start.y)
+        let d = hypot(translation.width, translation.height)
+        switch state {
+        case .possible:
+            if !armed { if d > Self.swipe { state = .failed } }
+            else if d >= Self.slop { stopTimers(); state = .began }
+        case .began, .changed:
+            state = .changed
+        default: break
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = (state == .began || state == .changed) ? .ended : .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = (state == .began || state == .changed) ? .cancelled : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        stopTimers()
+        armed = false
+        translation = .zero
+    }
+
+    private func stopTimers() {
+        timers.forEach { $0.invalidate() }
+        timers = []
     }
 }
 #endif
