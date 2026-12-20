@@ -10,8 +10,8 @@ import SwiftData
 // Drag a tile to put it somewhere else among the tiles (rest it on another tile's edge: the others make room; it
 // settles into place when let go), or onto the middle of another tile to put it inside that tile's item (the tile
 // shows a ring; let go and the item becomes that item's last child), and drag its bottom-right corner to make it
-// bigger or smaller. With a pointer (Mac, iPad trackpad) this works any
-// time; a finger on a tile scrolls the page (Move is in the tile's menu). See TileArrange, below.
+// bigger or smaller. With a pointer (Mac, iPad trackpad) a tile drags at once; with a finger, press and hold a
+// moment, then move (a quick swipe scrolls the page; holding still opens the tile's menu). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
 // pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
@@ -775,8 +775,8 @@ struct TileResizeGrip: View {
 }
 
 /// A drag on a tile (or its resize handle) that starts as soon as it moves, with no press and hold. On the Mac and
-/// for an iPad's pointer it always works; for a finger, only while `touch` is true (resize handles), so a finger
-/// on a tile otherwise scrolls the page. `first`: this drag goes ahead of any other drag on the views around it.
+/// for an iPad's pointer it always works; a finger drags a resize handle (`touch`) at once, and a tile after
+/// pressing and holding a moment (TileHoldGesture), so a quick swipe on a tile still scrolls the page. `first`: this drag goes ahead of any other drag on the views around it.
 struct TilePan: ViewModifier {
     var touch: Bool
     var first = false
@@ -789,7 +789,14 @@ struct TilePan: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        content.gesture(TilePanGesture(touch: touch, first: first, onBegan: began, onChanged: changed, onEnded: ended))
+        if touch {
+            content.gesture(TilePanGesture(touch: true, first: first, onBegan: began, onChanged: changed, onEnded: ended))
+        } else {
+            // A pointer drags at once; a finger presses and holds a moment first (a swipe scrolls the page).
+            content
+                .gesture(TilePanGesture(touch: false, first: first, onBegan: began, onChanged: changed, onEnded: ended))
+                .gesture(TileHoldGesture(onBegan: began, onChanged: changed, onEnded: ended))
+        }
         #else
         let drag = DragGesture(minimumDistance: 6)
             .onChanged { v in

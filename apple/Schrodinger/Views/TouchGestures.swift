@@ -197,4 +197,69 @@ struct TilePanGesture: UIGestureRecognizerRepresentable {
         }
     }
 }
+
+/// A finger's drag on a Console tile: press and hold a moment, then move. Holding still a little longer instead
+/// opens the tile's menu (the menu's own press, which this lets run alongside it, takes over and this ends without
+/// starting); a quick swipe scrolls the page (this fails once the finger moves before the hold). The drag only
+/// starts once the finger moves after the hold, and reports the movement since the finger came down, so the tile
+/// stays under it. On end, whether it was cancelled.
+struct TileHoldGesture: UIGestureRecognizerRepresentable {
+    /// How long the finger rests before moving drags the tile (the menu opens at about twice this).
+    static let hold: TimeInterval = 0.22
+    /// How far the finger moves after the hold before the drag starts.
+    static let slop: CGFloat = 6
+    var onBegan: () -> Void
+    var onChanged: (CGSize) -> Void
+    var onEnded: (Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let g = UILongPressGestureRecognizer()
+        g.minimumPressDuration = Self.hold
+        g.allowableMovement = 10           // moving sooner is a swipe: the page scrolls
+        g.numberOfTouchesRequired = 1
+        g.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue), NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        g.delegate = context.coordinator
+        g.cancelsTouchesInView = true      // a drag is not also a tap on the tile
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
+        let c = context.coordinator
+        let p = g.location(in: nil)
+        switch g.state {
+        case .began:
+            c.start = p; c.dragging = false
+        case .changed:
+            let t = CGSize(width: p.x - c.start.x, height: p.y - c.start.y)
+            if !c.dragging {
+                guard hypot(t.width, t.height) >= Self.slop else { return }
+                c.dragging = true
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                onBegan()
+            }
+            onChanged(t)
+        case .ended:
+            if c.dragging { c.dragging = false; onEnded(false) }
+        case .cancelled, .failed:
+            if c.dragging { c.dragging = false; onEnded(true) }
+        default: break
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var start = CGPoint.zero
+        var dragging = false
+        /// The page's scrolling waits for this to fail (a quick swipe fails it), and never runs during a drag.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView && other is UIPanGestureRecognizer
+        }
+        /// Runs alongside the rest (the tile's menu press above all, so holding still still opens the menu), but
+        /// not the scroll view's pan or another tile drag.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other.view is UIScrollView) && !(other.delegate is TilePanGesture.Coordinator) && !(other.delegate is Coordinator)
+        }
+    }
+}
 #endif
