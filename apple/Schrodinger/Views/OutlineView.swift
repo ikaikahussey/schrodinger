@@ -1605,7 +1605,7 @@ struct OutlineView: View {
         .overlay { if intoTarget == n.id { TileIntoMark(shape: shape, ink: PanelPalette.text(on: fill)).transition(.opacity) } }
         .scaleEffect(intoTarget == n.id ? 1.04 : 1)
         .animation(TileMotion.lift, value: intoTarget == n.id)
-        // Drag a tile with the pointer to put it somewhere else among the tiles (on touch, Move is in the tile's menu).
+        // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
         .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, order: order) },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
         // Its bottom-right corner: drag to make it bigger or smaller.
