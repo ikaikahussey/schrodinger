@@ -26,7 +26,8 @@ enum OutlinePitch {
 
 /// Xylophone mode's keyboard: a MIDI keyboard laid on its side, one key per outline item, top to bottom. Naturals
 /// are long keys stacked down the page; a sharp or flat is a shorter key lying over the gap between the two naturals
-/// around it. Both start at the left edge.
+/// around it. Naturals start at the left edge; sharps and flats sit at the right end, as on a piano seen from the
+/// player's left side.
 enum XyloKeyboard {
     struct Key: Equatable { let note: Int; let sharp: Bool; let frame: CGRect }
     static let firstNote = 60                  // C4
@@ -53,7 +54,7 @@ enum XyloKeyboard {
             if isSharp(n) {
                 // Centered on the gap above the next natural.
                 let mid = origin.y + CGFloat(naturals) * pitch - (pitch - naturalHeight) / 2
-                out.append(Key(note: n, sharp: true, frame: CGRect(x: origin.x, y: mid - sharpHeight / 2, width: length * sharpLength, height: sharpHeight)))
+                out.append(Key(note: n, sharp: true, frame: CGRect(x: origin.x + length * (1 - sharpLength), y: mid - sharpHeight / 2, width: length * sharpLength, height: sharpHeight)))
             } else {
                 out.append(Key(note: n, sharp: false, frame: CGRect(x: origin.x, y: origin.y + CGFloat(naturals) * pitch, width: length, height: naturalHeight)))
                 naturals += 1
@@ -62,18 +63,21 @@ enum XyloKeyboard {
         return out
     }
 
-    /// The key under a touch: a sharp where the touch is on one (they lie on top), else the natural whose band the
+    /// The key under a touch: a sharp where the touch is on one or right of it (they lie on top), else the natural whose band the
     /// touch is in (a natural's band takes half the gap on each side, and runs the full width).
     static func hit(_ p: CGPoint, in keys: [Key]) -> Int? {
-        if let i = keys.firstIndex(where: { $0.sharp && p.x <= $0.frame.maxX && p.y >= $0.frame.minY && p.y < $0.frame.maxY }) { return i }
+        if let i = keys.firstIndex(where: { $0.sharp && p.x >= $0.frame.minX && p.y >= $0.frame.minY && p.y < $0.frame.maxY }) { return i }
         let half = (pitch - naturalHeight) / 2
         return keys.firstIndex { !$0.sharp && p.y >= $0.frame.minY - half && p.y < $0.frame.maxY + half }
     }
 }
 
 /// Synthesized xylophone: a mallet click plus the bar's fundamental and its tuned overtones (3× and ~6×), each
-/// decaying quickly. Buffers are rendered once per note and cached. Plays through the ambient audio session, so the
-/// ring/silent switch and other audio are respected.
+/// decaying quickly. Plays through the ambient audio session, so the ring/silent switch and other audio are respected.
+///
+/// Built for low latency: `warmUp()` (called when xylophone mode opens) starts the engine, asks for a short I/O
+/// buffer and renders every note off the main thread ahead of time; the player nodes keep running, so a strike only
+/// schedules a cached buffer (interrupting whatever that node was ringing) instead of stopping and restarting a node.
 @MainActor
 final class Xylophone {
     static let shared = Xylophone()
@@ -81,12 +85,31 @@ final class Xylophone {
     private var players: [AVAudioPlayerNode] = []
     private var next = 0
     private var cache: [Int: AVAudioPCMBuffer] = [:]
-    private let sampleRate = 44_100.0
-    private lazy var format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
+    private var rendering = false
+    nonisolated static let sampleRate = 44_100.0
+    /// Seconds of sound per note.
+    nonisolated static let length = 0.9
+    private lazy var format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: 1)
     private var lastNote: Int? = nil
     private var lastTime = Date.distantPast
 
     private init() {}
+
+    /// Get ready to play at once: engine running, every note rendered (in the background).
+    func warmUp() {
+        _ = prepare()
+        guard !rendering else { return }
+        let missing = (OutlinePitch.lowest...OutlinePitch.highest).filter { cache[$0] == nil }
+        guard !missing.isEmpty else { return }
+        rendering = true
+        Task.detached(priority: .userInitiated) {
+            let samples = missing.map { ($0, Xylophone.render($0)) }
+            await MainActor.run {
+                for (m, s) in samples where Xylophone.shared.cache[m] == nil { Xylophone.shared.cache[m] = Xylophone.shared.makeBuffer(s) }
+                Xylophone.shared.rendering = false
+            }
+        }
+    }
 
     /// `force`: play even with the sounds setting off (xylophone mode, where the sound is the point).
     func play(_ midi: Int, force: Bool = false) {
@@ -97,41 +120,61 @@ final class Xylophone {
         lastNote = midi; lastTime = now
         guard prepare(), let buf = buffer(midi) else { return }
         let p = players[next]; next = (next + 1) % players.count
-        p.stop()
-        p.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
-        p.play()
+        // The node keeps running; the new note cuts off whatever it was still ringing.
+        p.scheduleBuffer(buf, at: nil, options: .interrupts, completionHandler: nil)
+        if !p.isPlaying { p.play() }
     }
 
     private func prepare() -> Bool {
         if engine.isRunning { return true }
         guard let format else { return false }
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, options: [.mixWithOthers])
+        // A short hardware buffer: the note reaches the speaker in ~5 ms instead of ~20.
+        try? session.setPreferredIOBufferDuration(0.005)
+        try? session.setActive(true)
         #endif
         if players.isEmpty {
-            for _ in 0..<6 {
+            for _ in 0..<8 {
                 let p = AVAudioPlayerNode()
                 engine.attach(p)
                 engine.connect(p, to: engine.mainMixerNode, format: format)
                 players.append(p)
             }
         }
-        do { try engine.start(); return true } catch { return false }
+        engine.prepare()
+        do {
+            try engine.start()
+            for p in players { p.play() }
+            return true
+        } catch { return false }
     }
 
     private func buffer(_ midi: Int) -> AVAudioPCMBuffer? {
         if let b = cache[midi] { return b }
-        guard let format else { return nil }
-        let seconds = 0.9
-        let n = AVAudioFrameCount(sampleRate * seconds)
-        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: n), let out = buf.floatChannelData?[0] else { return nil }
-        buf.frameLength = n
+        guard let b = makeBuffer(Self.render(midi)) else { return nil }
+        cache[midi] = b
+        return b
+    }
+
+    private func makeBuffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
+        guard let format, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let out = buf.floatChannelData?[0] else { return nil }
+        buf.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { out.update(from: $0.baseAddress!, count: samples.count) }
+        return buf
+    }
+
+    /// One note's samples. Pure, so it can run off the main thread.
+    nonisolated static func render(_ midi: Int) -> [Float] {
+        let n = Int(sampleRate * length)
+        var out = [Float](repeating: 0, count: n)
         let f = OutlinePitch.frequency(midi)
         // (frequency ratio, amplitude, decay time constant in seconds)
         let partials: [(Double, Double, Double)] = [(1, 1.0, 0.32), (3.0, 0.32, 0.10), (6.1, 0.10, 0.04), (9.8, 0.04, 0.02)]
         var seed: UInt32 = 0x9E37_79B9
-        for i in 0..<Int(n) {
+        for i in 0..<n {
             let t = Double(i) / sampleRate
             var s = 0.0
             for (r, a, tau) in partials where f * r < sampleRate / 2 {
@@ -141,10 +184,10 @@ final class Xylophone {
             seed = seed &* 1_664_525 &+ 1_013_904_223
             let noise = Double(Int32(bitPattern: seed)) / Double(Int32.max)
             s += 0.12 * exp(-t / 0.003) * noise
-            let attack = min(1, t / 0.002)
+            // Attack in under a millisecond: the click is heard the moment the key is touched.
+            let attack = min(1, t / 0.0005)
             out[i] = Float(0.28 * attack * s)
         }
-        cache[midi] = buf
-        return buf
+        return out
     }
 }
