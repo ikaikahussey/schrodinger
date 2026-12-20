@@ -242,6 +242,22 @@ final class Appearance {
         let c = current.contexts
         return c.isEmpty ? .primary : c[((index % c.count) + c.count) % c.count]
     }
+    /// Xylophone mode's two key colors, both from the current scheme: the naturals ("white" keys) take its lightest
+    /// color and the sharps and flats ("black" keys) its darkest, so the two read apart as on a piano. A scheme with
+    /// fewer than two distinct colors (Mono) falls back to its first color and ink.
+    var xyloColors: (natural: Color, sharp: Color) {
+        let env = EnvironmentValues()
+        let rgb = current.contexts.map { c -> (Double, Double, Double) in let r = c.resolve(in: env); return (Double(r.red), Double(r.green), Double(r.blue)) }
+        guard let (n, s) = Self.xyloPick(rgb) else { return (contextColor(0), .ink) }
+        return (current.contexts[n], current.contexts[s])
+    }
+    /// Indexes of the lightest and the darkest colors (relative luminance); nil when they are (nearly) the same.
+    nonisolated static func xyloPick(_ rgb: [(Double, Double, Double)]) -> (natural: Int, sharp: Int)? {
+        let lum = rgb.map { 0.2126 * $0.0 + 0.7152 * $0.1 + 0.0722 * $0.2 }
+        guard let hi = lum.indices.max(by: { lum[$0] < lum[$1] }), let lo = lum.indices.min(by: { lum[$0] < lum[$1] }),
+              lum[hi] - lum[lo] > 0.05 else { return nil }
+        return (hi, lo)
+    }
     /// An item's color. Each variable has its own channel, so they never blur together:
     ///   level  → hue: top-level items are color A, their children B, then C… (the scheme's colors in order), the same
     ///            in every project;
