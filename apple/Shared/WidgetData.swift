@@ -242,13 +242,21 @@ enum WidgetLink {
     static let newNote = URL(string: "\(scheme)://new")!
     /// Opens the app as it is.
     static let app = URL(string: "\(scheme)://open")!
+    /// Opens the system's Calendar app at that day (the Console Clock widget's date). It goes through the app, which
+    /// hands it on (`calendarApp`): a widget's link opens its own app.
+    static func calendar(_ date: Date) -> URL { URL(string: "\(scheme)://calendar/\(Int(date.timeIntervalSinceReferenceDate))")! }
+    /// The Calendar app's own link to a day: seconds since 2001-01-01.
+    static func calendarApp(_ date: Date) -> URL { URL(string: "calshow:\(Int(date.timeIntervalSinceReferenceDate))")! }
 
-    enum Target: Equatable { case item(UUID), newNote, app }
+    enum Target: Equatable { case item(UUID), newNote, app, calendar(Date) }
     static func target(of url: URL) -> Target? {
         guard url.scheme?.lowercased() == scheme else { return nil }
         switch url.host()?.lowercased() {
         case "item": return url.pathComponents.dropFirst().first.flatMap(UUID.init(uuidString:)).map { .item($0) } ?? .app
         case "new": return .newNote
+        case "calendar":
+            let seconds = url.pathComponents.dropFirst().first.flatMap(Double.init)
+            return .calendar(seconds.map(Date.init(timeIntervalSinceReferenceDate:)) ?? Date())
         default: return .app
         }
     }
