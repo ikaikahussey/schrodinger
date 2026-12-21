@@ -95,6 +95,7 @@ struct NextUpView: View {
 struct SchrodingerWidgets: WidgetBundle {
     var body: some Widget {
         OutlineWidget()
+        ConsoleClockWidget()
         NextUpWidget()
     }
 }

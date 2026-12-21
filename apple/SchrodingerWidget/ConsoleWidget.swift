@@ -54,19 +54,33 @@ struct ConsoleWidgetView: View {
     static func weight(count: Int) -> Double { 2 + 1.5 * Double(max(0, count)).squareRoot() }
 
     private func tiles(_ m: OutlineModel, area: CGSize) -> some View {
-        let rows = m.rows
+        ConsoleTilesView(model: m, area: area, gap: gap, compact: compact)
+    }
+}
+
+/// The level's items as tiles filling `area` edge to edge, each tile's area by the items under it (`Treemap`).
+struct ConsoleTilesView: View {
+    let model: OutlineModel
+    let area: CGSize
+    let gap: CGFloat
+    let compact: Bool
+    /// See `ConsoleWidgetTile.opensInWidget`.
+    var opensInWidget = true
+
+    var body: some View {
+        let rows = model.rows
         // Laid out half a gutter past each edge, then each tile is inset half a gutter: every gap between two tiles is
         // one gutter wide, and the outer tiles still meet the area's edges. Edges are rounded to whole points so
         // neighboring gaps do not differ by a fraction.
         let bounds = CGRect(x: -gap / 2, y: -gap / 2, width: area.width + gap, height: area.height + gap)
-        let rects = Treemap.layout(rows.map { Self.weight(count: $0.item.childCount) }, in: bounds).map { r in
+        let rects = Treemap.layout(rows.map { ConsoleWidgetView.weight(count: $0.item.childCount) }, in: bounds).map { r in
             let x = r.minX.rounded(), y = r.minY.rounded()
             return CGRect(x: x, y: y, width: r.maxX.rounded() - x, height: r.maxY.rounded() - y)
         }
         return ZStack(alignment: .topLeading) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                 let r = rects[i].insetBy(dx: gap / 2, dy: gap / 2)
-                ConsoleWidgetTile(row: row, model: m, size: r.size, compact: compact, index: i)
+                ConsoleWidgetTile(row: row, model: model, size: r.size, compact: compact, index: i, opensInWidget: opensInWidget)
                     .frame(width: max(0, r.width), height: max(0, r.height))
                     .offset(x: r.minX, y: r.minY)
             }
@@ -86,6 +100,9 @@ struct ConsoleWidgetTile: View {
     let compact: Bool
     /// Its place among the tiles on the page (the widget's own Colors give each a different color).
     var index = 0
+    /// Tapping a tile with items under it opens it inside the widget; off (the Console Clock, which always shows the
+    /// top level), every tile opens its item in the app.
+    var opensInWidget = true
 
     private var item: WidgetItem { row.item }
     private var radii: TileNest.Radii {
@@ -121,7 +138,7 @@ struct ConsoleWidgetTile: View {
             shape.fill(fill.opacity(TileNest.opacity))
             if !pieces.isEmpty { WidgetNestView(items: pieces, fill: fill, radii: radii) }
             // The tile itself: into its children inside the widget, or (nothing under it) open it in the app.
-            if model.setup.view == .outline && item.childCount > 0 {
+            if opensInWidget && model.setup.view == .outline && item.childCount > 0 {
                 Button(intent: ZoomWidgetIntent(setup: model.setup.key, target: item.id)) { label(ink) }.buttonStyle(.plain)
             } else if compact {
                 label(ink)

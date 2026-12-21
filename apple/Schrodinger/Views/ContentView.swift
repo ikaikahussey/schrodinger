@@ -3,6 +3,9 @@ import SwiftData
 #if canImport(CoreSpotlight)
 import CoreSpotlight
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum Panel: String, CaseIterable, Identifiable {
     case outline, batch, inbox, results, people, calendar, digest, activity, settings
@@ -104,6 +107,11 @@ struct ContentView: View {
                 case .item(let id): sel.open(id)
                 case .newNote: sel.panel = .outline; sel.quickNoteRequested = true
                 case .app: break
+                case .calendar(let day):
+                    // The Console Clock widget's date: on to the system's Calendar app at that day.
+                    #if canImport(UIKit)
+                    UIApplication.shared.open(WidgetLink.calendarApp(day))
+                    #endif
                 }
                 return
             }

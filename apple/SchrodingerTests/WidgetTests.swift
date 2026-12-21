@@ -119,4 +119,46 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(WidgetLink.target(of: URL(fileURLWithPath: "/tmp/x.txt")))
         XCTAssertNil(WidgetLink.target(of: URL(string: "https://example.com")!))
     }
+
+    // MARK: Console Clock widget
+
+    func testConsoleClockTicksTurnOverOnTheMinute() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Pacific/Honolulu")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 8, minute: 16, second: 33))!
+        let ticks = ConsoleClock.ticks(from: now, minutes: 60, calendar: cal)
+        XCTAssertEqual(ticks.count, 61)
+        XCTAssertEqual(ticks[0], now)
+        XCTAssertEqual(ticks[1], cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 8, minute: 17))!)
+        XCTAssertEqual(ticks.last, cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 16))!)
+        XCTAssertEqual(Set(ticks.dropFirst().map { cal.component(.second, from: $0) }), [0])
+        XCTAssertEqual(ConsoleClock.ticks(from: now, minutes: 1, calendar: cal).count, 2)
+    }
+
+    func testConsoleClockTimeAndDate() throws {
+        let hst = TimeZone(identifier: "Pacific/Honolulu")!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = hst
+        let evening = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 18, minute: 5))!
+        let us = Locale(identifier: "en_US")
+        let t = ConsoleClock.time(evening, locale: us, timeZone: hst)
+        XCTAssertEqual(t.clock, "6:05")
+        XCTAssertEqual(t.period, "PM")
+        let uk = ConsoleClock.time(evening, locale: Locale(identifier: "en_GB"), timeZone: hst)
+        XCTAssertEqual(uk.clock, "18:05")
+        XCTAssertNil(uk.period)
+        XCTAssertEqual(ConsoleClock.weekday(evening, locale: us, timeZone: hst), "MONDAY")
+        XCTAssertEqual(ConsoleClock.day(evening, locale: us, timeZone: hst), "DEC 21 2026")
+    }
+
+    func testCalendarLinkGoesThroughTheAppToCalendar() throws {
+        let day = Date(timeIntervalSinceReferenceDate: 788_000_000)
+        let link = WidgetLink.calendar(day)
+        XCTAssertEqual(link.absoluteString, "schrodinger://calendar/788000000")
+        XCTAssertEqual(WidgetLink.target(of: link), .calendar(day))
+        XCTAssertEqual(WidgetLink.calendarApp(day).absoluteString, "calshow:788000000")
+        // The other links are unchanged.
+        XCTAssertEqual(WidgetLink.target(of: WidgetLink.newNote), .newNote)
+        XCTAssertEqual(WidgetLink.target(of: WidgetLink.app), .app)
+    }
 }
