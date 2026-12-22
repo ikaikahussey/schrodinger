@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.." || exit 1
 REPO=$(pwd)
 # Pull first, then re-exec so this run uses the freshly pulled script (bash reads scripts incrementally).
 if [ "${SCHRODINGER_PULLED:-}" != 1 ]; then
+  # A run stopped while pushing its log leaves the log commit on main, and then the pull can't fast-forward.
+  if git log -1 --pretty=%s | grep -q '^build log '; then git reset -q --soft HEAD~1 && git reset -q apple/build-log.txt; fi
   git pull --ff-only -q 2>/dev/null || true
   SCHRODINGER_PULLED=1 exec bash "$0" "$@"
 fi
@@ -87,6 +89,8 @@ signing_details() {
     echo "--- signing prep (device registration + certificates via App Store Connect API)"
     pkill -f "xcodebuild -exportArchive" 2>/dev/null && echo "killed a stale export from an earlier run"
     python3 asc_prepare.py 2>&1 | tail -20
+    PREP=${PIPESTATUS[0]}
+    PLATFORMS="iOS macOS"; [ "$PREP" = 3 ] && { PLATFORMS=""; echo "--- signing keychain is locked: skipping archive and upload"; }
     source ~/.schrodinger-asc.env 2>/dev/null || true
     [ -n "${SCHRODINGER_KC_PASS:-}" ] && security unlock-keychain -p "$SCHRODINGER_KC_PASS" ~/Library/Keychains/schrodinger-build.keychain-db 2>/dev/null
     AUTH=(-allowProvisioningUpdates -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -authenticationKeyPath "$ASC_KEY_PATH")
@@ -95,7 +99,7 @@ signing_details() {
     # Set SCHRODINGER_BUILD_NUMBER to force a fresh number for a rebuild of the same commit.
     BN=${SCHRODINGER_BUILD_NUMBER:-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)}
     source build/profiles.env 2>/dev/null || true
-    for P in iOS macOS; do
+    for P in $PLATFORMS; do
       if [ "$P" = iOS ]; then ASCP=IOS; else ASCP=MAC_OS; fi
       if python3 asc_has_build.py "$BN" "$ASCP"; then
         echo "--- $P build $BN is already on App Store Connect (uploaded elsewhere); skipping"
@@ -140,6 +144,6 @@ EOP
 } 2>&1 | tee "$LOG"
 cd "$REPO"
 git rev-parse HEAD > "$REPO/apple/build/.last-sha"
-git add -f apple/build-log.txt && git commit -q -m "build log $(date +%F_%T)" -- apple/build-log.txt && git push -q origin HEAD:build-logs --force 2>&1 | tail -1
+git add -f apple/build-log.txt && git commit -q -m "build log $(date +%F_%T)" -- apple/build-log.txt && git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push -q origin HEAD:build-logs --force 2>&1 | tail -1
 git reset -q --soft HEAD~1 && git reset -q apple/build-log.txt   # keep main clean; log lives on build-logs
 echo; echo "Log pushed to branch build-logs. You can close this window."; exit 0
