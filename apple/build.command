@@ -144,6 +144,6 @@ EOP
 } 2>&1 | tee "$LOG"
 cd "$REPO"
 git rev-parse HEAD > "$REPO/apple/build/.last-sha"
-git add -f apple/build-log.txt && git commit -q -m "build log $(date +%F_%T)" -- apple/build-log.txt && git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push -q origin HEAD:build-logs --force 2>&1 | tail -1
+git add -f apple/build-log.txt && git commit -q -m "build log $(date +%F_%T)" -- apple/build-log.txt && GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push -q origin HEAD:build-logs --force 2>&1 | tail -1
 git reset -q --soft HEAD~1 && git reset -q apple/build-log.txt   # keep main clean; log lives on build-logs
 echo; echo "Log pushed to branch build-logs. You can close this window."; exit 0
