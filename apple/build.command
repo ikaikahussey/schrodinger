@@ -59,6 +59,14 @@ fi
 : "${ASC_KEY_PATH:=$KEYDIR/AuthKey_$ASC_KEY_ID.p8}"
 [ -f "$ASC_KEY_PATH" ] || ASC_KEY_ID=""   # no key available → compile/test only
 export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH APPLE_TEAM_ID
+# After a failed archive or export: the reason codesign gave (it is on the lines after "error:", which the short log
+# drops), and whether the build keychain is unlocked. $1 = the step's full output, $2 = the text that marks a failure.
+signing_details() {
+  grep -q "$2" "$1" 2>/dev/null || return 0
+  echo "why ($1):"
+  grep -iE -A3 "errSec|codesign.*(failed|error)|command CodeSign failed|replacing existing signature|no identity found|unable to build chain|user interaction" "$1" | cut -c1-300 | awk '!seen[$0]++' | tail -30
+  security show-keychain-info ~/Library/Keychains/schrodinger-build.keychain-db 2>&1 | cut -c1-200
+}
 {
   echo "=== $(date) ==="; echo "Xcode: $XC"; xcodebuild -version
   echo "ASC key: ${ASC_KEY_ID:-none} ($( [ -f "${ASC_KEY_PATH:-/nonexistent}" ] && echo present || echo missing))  team: $APPLE_TEAM_ID"
@@ -94,7 +102,8 @@ export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH APPLE_TEAM_ID
         continue
       fi
       echo "--- archive $P"
-      xcodebuild -project Schrodinger.xcodeproj -scheme Schrodinger_$P -configuration Release -destination "generic/platform=$P" -archivePath "build/$P.xcarchive" archive CURRENT_PROJECT_VERSION=$BN "${AUTH[@]}" 2>&1 | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)|\*\* " | sort -u
+      xcodebuild -project Schrodinger.xcodeproj -scheme Schrodinger_$P -configuration Release -destination "generic/platform=$P" -archivePath "build/$P.xcarchive" archive CURRENT_PROJECT_VERSION=$BN "${AUTH[@]}" 2>&1 | tee "build/archive-$P.txt" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)|\*\* " | sort -u
+      signing_details "build/archive-$P.txt" "ARCHIVE FAILED"
       # Export with manual signing: local Apple Distribution cert + the App Store profile asc_prepare.py installed.
       # iOS also carries the widget extension (org.schrodinger.app.widget), signed with its own profile.
       if [ "$P" = iOS ]; then PROF="$IOS_PROFILE"; INSTALLER=""; EXTRA="<key>org.schrodinger.app.widget</key><string>${WIDGET_PROFILE:-}</string>"; else PROF="$MAC_PROFILE"; INSTALLER="<key>installerSigningCertificate</key><string>3rd Party Mac Developer Installer</string>"; EXTRA=""; fi
@@ -115,7 +124,8 @@ export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH APPLE_TEAM_ID
 EOP
       echo "--- upload $P (profile: $PROF)"
       xcodebuild -exportArchive -archivePath "build/$P.xcarchive" -exportPath "build/$P-export" -exportOptionsPlist "build/export-$P.plist" \
-        -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -authenticationKeyPath "$ASC_KEY_PATH" 2>&1 | grep -E "error|EXPORT (SUCCEEDED|FAILED)|[Uu]pload|\*\* " | sort -u
+        -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -authenticationKeyPath "$ASC_KEY_PATH" 2>&1 | tee "build/export-$P.txt" | grep -E "error|EXPORT (SUCCEEDED|FAILED)|[Uu]pload|\*\* " | sort -u
+      signing_details "build/export-$P.txt" "EXPORT FAILED"
     done
     echo "--- TestFlight status (waits up to 10 min for Apple to process)"
     for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
