@@ -623,7 +623,7 @@ struct OutlineView: View {
         }
         if barShown && focused == nil && editRequest == nil && !searchFocused {
             // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
-            // to be dragged into position. (An item is made in place from an open item's own controls, or with Return.)
+            // to be dragged into position. (An item is made in place from an open item's own controls, or with Command-Return.)
             newItemButton { addQuickNote() }
         }
     }
@@ -1960,7 +1960,7 @@ struct OutlineView: View {
             let created: Node
             if n.id == zoomID || (!(kids[n.id] ?? []).isEmpty && !n.collapsed) { created = s.create(parentID: n.id, position: 0) }
             else { created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1) }
-            // Return in the floating note: the next note floats in its place.
+            // Command-Return in the floating note: the next note floats in its place.
             if n.id == floatingID && created.isQuickNote { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .child:
@@ -2667,6 +2667,27 @@ struct NodeRow: View {
         endEdit(); noteFocused = false
         withAnimation(.snappy(duration: 0.22)) { sel.infoID = nil; if sel.nodeID == node.id { sel.nodeID = nil } }
     }
+    /// Return in the item's text: OK, the same as the checkmark.
+    private func returnPressed() { doneItem(); store.save() }
+    /// The text without the newline, when the change from `old` to `new` was Return being pressed; nil when it was
+    /// anything else (several lines pasted, for example). The newline goes at the cursor, which can be mid-text.
+    nonisolated static func returnTyped(from old: String, to new: String) -> String? {
+        let parts = new.components(separatedBy: "\n")
+        guard parts.count == 2 else { return nil }
+        let text = parts.joined()
+        // At the end: also when the keyboard corrected the last word in the same change.
+        return parts[1].isEmpty || text == old ? text : nil
+    }
+    /// Command-Return while the item is open: a new item below it, ready to type. Unseen; it only carries the key.
+    private var newItemShortcut: some View {
+        Button("New Item Below") { commit(); onKey(.enter) }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || showPrompt)
+            .buttonStyle(.plain)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
     /// The check box of a dated item: done, or back to to-do.
     private func toggleChecked() {
         withAnimation(.snappy(duration: 0.2)) { store.update(node) { $0.state = $0.state == .done ? .todo : .done } }
@@ -2759,13 +2780,16 @@ struct NodeRow: View {
                 .focused(focused, equals: node.id)
                 .onAppear { if editRequest == node.id { claimEdit() } }
                 .onChange(of: editRequest) { _, r in if r == node.id { claimEdit() } }
-                // Return always makes a new item (the field is multi-line, so a typed newline is caught here too).
+                // Return is OK: it saves the text and closes the item, as the checkmark does (the field is multi-line, so
+                // a typed newline is caught here too). Command-Return makes a new item below. Several lines pasted
+                // without a list are joined into one, and the item stays open.
                 // Text with a list under its first line (pasted, usually): the list lines become children instead.
-                .onChange(of: title) { _, v in
+                .onChange(of: title) { old, v in
                     guard v.contains("\n") else { return }
+                    if let kept = NodeRow.returnTyped(from: old, to: v) { title = kept; returnPressed(); return }
                     let lines = v.components(separatedBy: "\n")
                     let (rest, items) = ListText.extract(from: lines.dropFirst().joined(separator: "\n"), includeLastLine: true)
-                    if items.isEmpty { title = v.replacingOccurrences(of: "\n", with: " "); commit(); onKey(.enter); return }
+                    if items.isEmpty { title = v.replacingOccurrences(of: "\n", with: " "); return }
                     // The list goes into the notes, as typed; it becomes children when the item closes.
                     let head = ListText.item(lines[0])?.title ?? lines[0]
                     title = ([head] + rest.components(separatedBy: "\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
@@ -2774,7 +2798,8 @@ struct NodeRow: View {
                     note = note.isEmpty ? listText : note + "\n" + listText
                     _ = items
                 }
-                .onSubmit { commit(); onKey(.enter) }
+                .onSubmit { returnPressed() }
+                .background { newItemShortcut }
                 #if os(macOS)
                 .onKeyPress(.tab) { commit(); onKey(.tab); return .handled }
                 .onKeyPress(.tab, phases: .down) { press in if press.modifiers.contains(.shift) { commit(); onKey(.shiftTab); return .handled }; return .ignored }
@@ -3111,7 +3136,7 @@ struct NodeRow: View {
     /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
     /// item has some); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
-    /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Esc).
+    /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Return in its text, or Esc).
     /// Side of the OK checkmark at the end of the controls.
     static let okSize: CGFloat = 26
     @ViewBuilder private var controlRow: some View {
@@ -3162,7 +3187,7 @@ struct NodeRow: View {
                 AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
                 Button { commit(); showLinkPicker = true } label: { Label("Link to Item\u{2026}", systemImage: ItemLink.symbol) }.disabled(empty)
             }
-                .help("Add: new item, new child, attach, link")
+                .help("Add: new item (\u{2318}Return), new child, attach, link")
                 .accessibilityLabel("Add").accessibilityHint("Opens a menu: new item, new child, attach, link")
             // The rest, used less often. Delete is here; an item with children asks whether they go too.
             Menu {
@@ -3193,7 +3218,7 @@ struct NodeRow: View {
             .help("More").accessibilityLabel("More")
             Spacer(minLength: 0)
             // OK: saves what was typed and closes the item. At the end of the item's own controls, so it travels
-            // with the field (above the keyboard) and is never pushed off screen or under a system strip. Esc too.
+            // with the field (above the keyboard) and is never pushed off screen or under a system strip. Return and Esc too.
             Button { doneItem(); store.save() } label: {
                 Image(systemName: "checkmark")
                     .font(.system(size: 13, weight: .heavy))
