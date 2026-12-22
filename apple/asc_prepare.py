@@ -48,21 +48,41 @@ def sh(*cmd, check=True, **kw): return subprocess.run(cmd, capture_output=True, 
 LOGIN_KC = os.path.expanduser("~/Library/Keychains/login.keychain-db")
 BUILD_KC = os.path.expanduser("~/Library/Keychains/schrodinger-build.keychain-db")
 ENV_FILE = os.path.expanduser("~/.schrodinger-asc.env")
-def keychain_password():
-    pw = os.environ.get("SCHRODINGER_KC_PASS")
-    if pw: return pw
-    import secrets
-    pw = secrets.token_urlsafe(24)
-    with open(ENV_FILE, "a") as f: f.write(f"SCHRODINGER_KC_PASS={pw}\n")
+def keychain_passwords():
+    """Every password stored for the build keychain, newest first. Older versions of this script did not see the stored
+    one (build.command sources the file without exporting it) and added a new line on every run, so the password the
+    keychain was made with can be on any line."""
+    found = [os.environ.get("SCHRODINGER_KC_PASS") or ""]
+    if os.path.exists(ENV_FILE):
+        lines = re.findall(r"^(?:export\s+)?SCHRODINGER_KC_PASS=(.*)$", open(ENV_FILE).read(), re.M)
+        found += [l.strip().strip("\"'") for l in reversed(lines)]
+    return [p for p in dict.fromkeys(found) if p]
+def store_password(pw):
+    """The last line wins when build.command sources the file; nothing is removed."""
+    text = open(ENV_FILE).read() if os.path.exists(ENV_FILE) else ""
+    with open(ENV_FILE, "a") as f: f.write(("" if not text or text.endswith("\n") else "\n") + f"SCHRODINGER_KC_PASS={pw}\n")
     os.chmod(ENV_FILE, 0o600)
-    return pw
-KC_PASS = keychain_password()
+KC_PASS = ""
 def ensure_build_keychain():
+    global KC_PASS
+    stored = keychain_passwords()
     if not os.path.exists(BUILD_KC):
+        import secrets
+        KC_PASS = secrets.token_urlsafe(24)
+        store_password(KC_PASS)
         sh("security", "create-keychain", "-p", KC_PASS, BUILD_KC)
         print("keychain: created schrodinger-build")
+        sh("security", "unlock-keychain", "-p", KC_PASS, BUILD_KC, check=False)
+    else:
+        # Locked first: unlocking a keychain that is already unlocked accepts any password.
+        sh("security", "lock-keychain", BUILD_KC, check=False)
+        KC_PASS = next((p for p in stored if sh("security", "unlock-keychain", "-p", p, BUILD_KC, check=False).returncode == 0), "")
+        if KC_PASS:
+            if stored[0] != KC_PASS: store_password(KC_PASS)
+            print(f"keychain: unlocked (stored password {stored.index(KC_PASS) + 1} of {len(stored)})")
+        else:
+            print(f"keychain: LOCKED, none of the {len(stored)} stored passwords opens schrodinger-build; signing will fail")
     sh("security", "set-keychain-settings", BUILD_KC, check=False)          # never auto-lock
-    sh("security", "unlock-keychain", "-p", KC_PASS, BUILD_KC, check=False)
     current = [l.strip().strip('"') for l in sh("security", "list-keychains", "-d", "user").stdout.splitlines()]
     if BUILD_KC not in current:
         sh("security", "list-keychains", "-d", "user", "-s", BUILD_KC, *current)
