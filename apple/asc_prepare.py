@@ -81,9 +81,12 @@ def ensure_build_keychain():
             if stored[0] != KC_PASS: store_password(KC_PASS)
             print(f"keychain: unlocked (stored password {stored.index(KC_PASS) + 1} of {len(stored)})")
         else:
-            print(f"keychain: LOCKED, none of the {len(stored)} stored passwords opens schrodinger-build; signing will fail")
+            # Stop here (3 = locked: build.command skips archive and upload). Going on would only put up password prompts.
+            print(f"keychain: LOCKED, none of the {len(stored)} stored passwords opens schrodinger-build; not signing")
+            sys.exit(3)
     sh("security", "set-keychain-settings", BUILD_KC, check=False)          # never auto-lock
     current = [l.strip().strip('"') for l in sh("security", "list-keychains", "-d", "user").stdout.splitlines()]
+    current = [k for k in current if os.path.isfile(k)]                     # an empty entry would become a folder
     if BUILD_KC not in current:
         sh("security", "list-keychains", "-d", "user", "-s", BUILD_KC, *current)
         print("keychain: added to search list")
@@ -112,6 +115,22 @@ WANT = {  # keychain identity name prefix -> ASC certificateType
 def local_identities(kc=None):
     return sh("security", "find-identity", "-v", *( [kc] if kc else [] ), check=False).stdout
 
+def saved_pair_usable(key, cer):
+    """Whether both files are there, the certificate has not expired, and the key is the certificate's own."""
+    if not (os.path.exists(key) and os.path.exists(cer)): return False
+    if sh("openssl", "x509", "-inform", "DER", "-in", cer, "-noout", "-checkend", "86400", check=False).returncode != 0: return False
+    a = sh("openssl", "x509", "-inform", "DER", "-in", cer, "-noout", "-pubkey", check=False).stdout.strip()
+    b = sh("openssl", "pkey", "-in", key, "-pubout", check=False).stdout.strip()
+    return bool(a) and a == b
+
+def import_pair(key, cer):
+    """Puts a key and its certificate in the build keychain. Returns a warning to print, or nothing."""
+    sh("security", "import", key, "-k", BUILD_KC, "-A", "-T", "/usr/bin/codesign", "-T", "/usr/bin/security", "-T", "/usr/bin/productbuild", check=False)
+    sh("security", "import", cer, "-k", BUILD_KC, "-A", "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild", check=False)
+    # Pre-authorize Apple's signing tools so no UI prompt ever appears.
+    r = sh("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:,productbuild:", "-s", "-k", KC_PASS, BUILD_KC, check=False)
+    return "" if r.returncode == 0 else " [partition-list warning: " + r.stderr.strip()[:120] + "]"
+
 def ensure_cert(name, ctype):
     # Identities Xcode already installed in the login keychain are usable (Xcode authorized them). Anything we
     # create goes into the build keychain, where codesign is pre-authorized without a prompt.
@@ -127,6 +146,13 @@ def ensure_cert(name, ctype):
                 sh("security", "delete-identity", "-Z", sha, LOGIN_KC, check=False)
         print(f"cert: removed login-keychain copy of {name}")
     key = os.path.join(WORK, f"{ctype}.key.pem"); csr = os.path.join(WORK, f"{ctype}.csr"); cer = os.path.join(WORK, f"{ctype}.cer")
+    # The key and certificate saved here when the certificate was made: used again when the keychain is new, so that
+    # no new certificate is asked of Apple (they are limited in number) and the saved key is not overwritten.
+    if saved_pair_usable(key, cer):
+        problem = import_pair(key, cer)
+        ok = name in local_identities(BUILD_KC)
+        print(f"cert: {name} {'restored from the saved key' if ok else 'could NOT be restored from the saved key'}{problem}")
+        return
     sh("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", csr, "-subj", "/CN=Schrodinger build/O=Ikaika Hussey/C=US")
     os.chmod(key, 0o600)
     csr_pem = open(csr).read()
@@ -137,11 +163,8 @@ def ensure_cert(name, ctype):
         # Common: certificate limit reached → reuse is impossible without the private key; report clearly.
         print(f"cert: {name} could not be created: {e}"); return
     open(cer, "wb").write(base64.b64decode(data["data"]["attributes"]["certificateContent"]))
-    sh("security", "import", key, "-k", BUILD_KC, "-A", "-T", "/usr/bin/codesign", "-T", "/usr/bin/security", "-T", "/usr/bin/productbuild", check=False)
-    sh("security", "import", cer, "-k", BUILD_KC, "-A", "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild", check=False)
-    # Pre-authorize Apple's signing tools so no UI prompt ever appears.
-    r = sh("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:,productbuild:", "-s", "-k", KC_PASS, BUILD_KC, check=False)
-    print(f"cert: {name} created and imported into build keychain ({data['data']['id']}){'' if r.returncode == 0 else ' [partition-list warning: ' + r.stderr.strip()[:120] + ']'}")
+    problem = import_pair(key, cer)
+    print(f"cert: {name} created and imported into build keychain ({data['data']['id']}){problem}")
 
 def ensure_wwdr():
     # Apple Worldwide Developer Relations intermediates (G3 for older certs, G6 for 2025+ certs) in the build keychain.
