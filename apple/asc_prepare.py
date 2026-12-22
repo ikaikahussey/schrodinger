@@ -86,6 +86,7 @@ def ensure_build_keychain():
             sys.exit(3)
     sh("security", "set-keychain-settings", BUILD_KC, check=False)          # never auto-lock
     current = [l.strip().strip('"') for l in sh("security", "list-keychains", "-d", "user").stdout.splitlines()]
+    current = [k for k in current if os.path.isfile(k)]                     # an empty entry would become a folder
     if BUILD_KC not in current:
         sh("security", "list-keychains", "-d", "user", "-s", BUILD_KC, *current)
         print("keychain: added to search list")
