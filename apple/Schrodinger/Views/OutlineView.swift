@@ -1530,6 +1530,10 @@ struct OutlineView: View {
     /// Whether that zoom bounces (for tests).
     nonisolated static func zoomBounces(inward: Bool, grid: Bool) -> Bool { inward && !grid }
 
+    /// Where the grid's tiles start, from the left edge. Under a focused item they are indented past its header (which
+    /// starts at the margin, its text one field inset further in), so they read as the items under it.
+    nonisolated static func gridIndent(zoomed: Bool) -> CGFloat { zoomed ? 36 : 16 }
+
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
     /// as tiles. Tap a tile to zoom into it. Items being edited show as rows above the tiles.
     @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
@@ -1581,7 +1585,7 @@ struct OutlineView: View {
             .sensoryFeedback(.selection, trigger: tileDrag?.order)
             .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
             .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
-            .padding(.leading, 16)
+            .padding(.leading, Self.gridIndent(zoomed: zoomed != nil))
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1847,7 +1851,7 @@ struct OutlineView: View {
                     suggestions: advice[n.id] ?? [],
                     focusCard: focusCard)
                 // Rails: one per ancestor, and the item's own from under its mark while its children are on screen.
-                .background { RailLines(trail: trail, own: open && !children.isEmpty ? own : nil) }
+                .background { RailLines(trail: trail, own: open && !children.isEmpty && !focusCard ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
                 .id(n.id)   // scroll target for reveal()
             if open && showChildren {   // a search looks inside collapsed items
@@ -2709,29 +2713,37 @@ struct NodeRow: View {
         if gone { EmptyView() } else { content.modifier(FileDrop(nodeID: node.id)) }
     }
 
+    /// The item's mark (its oval): the handle to open, zoom and move it. Before the text, or above the focus card.
+    private var mark: some View {
+        DepthBars(node: node, depth: depth, hasChildren: hasChildren, trail: trail, color: color, open: open, hiddenCount: hiddenCount, countShown: zoomed,
+                  onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators, blink: node.isQuickNote && !lifting)
+            .padding(.vertical, 4)   // wider grab area (the circle and the space left of it are a touch target)
+            .contentShape(Rectangle())
+            // Tap: open the item (again: close it). Hold: zoom in (on the zoomed item: zoom out). Hold and
+            // move: drag.
+            .onTapGesture { squareTapped() }
+            #if os(iOS)
+            .gesture(holdDrag())
+            #else
+            .simultaneousGesture(handleGesture())
+            #endif
+            .alignmentGuide(.rowLine) { _ in 4 + StatusBar.h / 2 }   // middle of the bars
+            .help(summary + (open ? " · tap to close" : hasChildren && childrenShown ? " · tap to hide children" : " · tap to open") + " · hold to zoom in · hold and drag to move")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary)
+            .accessibilityHint(open ? "Closes the item" : hasChildren && childrenShown ? "Hides its children" : "Opens the item")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { commit(); toggleInfo() }
+            .accessibilityAction(named: "Zoom in") { commit(); onZoom() }
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
+        // The Console's focused item is the page's header: its mark sits on a line of its own above the card, so the
+        // card starts at the left margin instead of after the mark.
+        if focusCard { mark.padding(.bottom, 2) }
         HStack(alignment: .rowLine, spacing: 0) {
-            DepthBars(node: node, depth: depth, hasChildren: hasChildren, trail: trail, color: color, open: open, hiddenCount: hiddenCount, countShown: zoomed,
-                      onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators, blink: node.isQuickNote && !lifting)
-                .padding(.vertical, 4)   // wider grab area (the circle and the space left of it are a touch target)
-                .contentShape(Rectangle())
-                // Tap: open the item (again: close it). Hold: zoom in (on the zoomed item: zoom out). Hold and
-                // move: drag.
-                .onTapGesture { squareTapped() }
-                #if os(iOS)
-                .gesture(holdDrag())
-                #else
-                .simultaneousGesture(handleGesture())
-                #endif
-                .alignmentGuide(.rowLine) { _ in 4 + StatusBar.h / 2 }   // middle of the bars
-                .help(summary + (open ? " · tap to close" : hasChildren && childrenShown ? " · tap to hide children" : " · tap to open") + " · hold to zoom in · hold and drag to move")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(summary)
-                .accessibilityHint(open ? "Closes the item" : hasChildren && childrenShown ? "Hides its children" : "Opens the item")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { commit(); toggleInfo() }
-                .accessibilityAction(named: "Zoom in") { commit(); onZoom() }
+            if !focusCard { mark }
 
             VStack(alignment: .leading, spacing: 2) {
             // Closed: plain text. Tap: open the item. Hold: zoom in, as on the oval. Hold and move: drag.
@@ -2887,7 +2899,7 @@ struct NodeRow: View {
             .overlay(alignment: .leading) {
                 if showcase { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
             }
-            .padding(.leading, open || showcase ? -ItemField.inset : 0)
+            .padding(.leading, focusCard ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : showcase ? ItemField.top + 4 : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
             Spacer(minLength: 6)
