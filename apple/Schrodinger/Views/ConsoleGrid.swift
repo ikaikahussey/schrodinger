@@ -59,8 +59,8 @@ struct ConsoleTileInfo: Equatable {
     var nest: [TileNest.Item] = []
 }
 
-/// One item as a tile: its status marks at the top, its title below, and along the bottom its due date, the number
-/// of items under it and what is on it (attachments, links, notes). Colored like the outline's marks (strength by
+/// One item as a tile: its title at the top, and along the bottom its due date, its status marks, the number of
+/// items under it and what is on it (attachments, links, notes). Colored like the outline's marks (strength by
 /// status, darkness by holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
 /// level down reads as a deeper piece within the one above (`TileNest`). Done items are struck through.
 struct ConsoleTile: View {
@@ -79,7 +79,7 @@ struct ConsoleTile: View {
     var people: [Person] = []
     @Environment(\.colorScheme) private var scheme
 
-    /// The text sizes, the same on every tile whatever its size: the title, the marks above it, the row below it.
+    /// The text sizes, the same on every tile whatever its size: the title, the status marks, the rest of the bottom row.
     static let titleStyle = Font.TextStyle.headline
     static let markStyle = Font.TextStyle.caption
     static let detailStyle = Font.TextStyle.caption2
@@ -94,30 +94,21 @@ struct ConsoleTile: View {
         // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
         let ink = PanelPalette.text(on: TileNest.composite(fill, layers: info.nest.isEmpty ? 1 : 2, dark: scheme == .dark))
         let small = span < 2
-        VStack(alignment: .leading, spacing: 6) {
-            if hasMarks {
-                HStack(alignment: .top, spacing: 6) {
-                    Spacer(minLength: 0)
-                    if info.needsYou { Text(AgentJob.needsYouMark).font(.system(Self.markStyle)) }
-                    if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
-                    if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
-                    if done { Image(systemName: "checkmark").accessibilityHidden(true) }
-                }
-                .font(.system(Self.markStyle, design: .default, weight: .heavy).width(.condensed))
-                .layoutPriority(1)   // short of room, the title gives way first
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 3) {
+            // The title starts at the top of every tile, whatever else is on it, so titles line up across the grid.
             Text(title.isEmpty ? "Untitled" : title)
                 .font(Appearance.shared.font.font(Self.titleStyle, weight: .bold))
                 .strikethrough(done)
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
-            if due != nil || hasBadges || count > 0 {
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if due != nil || hasMarks || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
                     if !people.isEmpty { AvatarStack(people: people, size: 14, limit: small ? 2 : 3) }
                     if let due {
                         Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
                     }
+                    if hasMarks { marks }
                     Spacer(minLength: 0)
                     // The number of items under it, beside the attachments.
                     if count > 0 {
@@ -135,8 +126,9 @@ struct ConsoleTile: View {
                 .lineLimit(1)
                 .layoutPriority(1)
             }
-            if count > 0 && info.doneKids > 0 { progress(ink: ink) }
         }
+        // In the margin under the bottom row, so it takes no room from the title.
+        .overlay(alignment: .bottom) { if count > 0 && info.doneKids > 0 { progress(ink: ink).offset(y: 5) } }
         .foregroundStyle(ink)
         .padding(.horizontal, 12).padding(.vertical, 10)
         // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
@@ -158,7 +150,19 @@ struct ConsoleTile: View {
         .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
 
-    /// Anything for the top row: your turn, a status, the AI, done.
+    /// Your turn, a status, the AI, done: in the bottom row, so they never move the title.
+    private var marks: some View {
+        HStack(spacing: 4) {
+            if info.needsYou { Text(AgentJob.needsYouMark) }
+            if let s = statusSymbol { Image(systemName: s) }
+            if ai { Image(systemName: "sparkles") }
+            if done { Image(systemName: "checkmark") }
+        }
+        .font(.system(Self.markStyle, design: .default, weight: .heavy).width(.condensed))
+        .accessibilityHidden(true)
+    }
+
+    /// Anything for `marks` to show.
     private var hasMarks: Bool { info.needsYou || statusSymbol != nil || ai || done }
 
     private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes || !people.isEmpty }
