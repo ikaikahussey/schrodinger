@@ -70,13 +70,19 @@ struct ConsoleTile: View {
     let ai: Bool
     let due: Date?
     let fill: Color
-    /// How big the tile is, 1 to 3 (see `TileMosaic`): a bigger tile has a bigger title.
+    /// How big the tile is, 1 to 3 (see `TileMosaic`): a bigger tile has room for more avatars. Its text is the same
+    /// size as every other tile's.
     var span = 1
     var shape: ConsoleTileShape = .rounded
     var info = ConsoleTileInfo()
     /// The people tagged on the item: their avatars at the start of the bottom row.
     var people: [Person] = []
     @Environment(\.colorScheme) private var scheme
+
+    /// The text sizes, the same on every tile whatever its size: the title, the marks above it, the row below it.
+    static let titleStyle = Font.TextStyle.headline
+    static let markStyle = Font.TextStyle.caption
+    static let detailStyle = Font.TextStyle.caption2
 
     /// The glyph beside the number of items under an item: a stack of cards.
     static let childrenSymbol = "rectangle.stack"
@@ -92,24 +98,23 @@ struct ConsoleTile: View {
             if hasMarks {
                 HStack(alignment: .top, spacing: 6) {
                     Spacer(minLength: 0)
-                    if info.needsYou { Text(AgentJob.needsYouMark).font(.caption) }
+                    if info.needsYou { Text(AgentJob.needsYouMark).font(.system(Self.markStyle)) }
                     if let s = statusSymbol { Image(systemName: s).accessibilityHidden(true) }
                     if ai { Image(systemName: "sparkles").accessibilityHidden(true) }
                     if done { Image(systemName: "checkmark").accessibilityHidden(true) }
                 }
-                .font(.system(span >= 2 ? .title3 : .caption, design: .default, weight: .heavy).width(.condensed))
+                .font(.system(Self.markStyle, design: .default, weight: .heavy).width(.condensed))
                 .layoutPriority(1)   // short of room, the title gives way first
             }
             Spacer(minLength: 0)
             Text(title.isEmpty ? "Untitled" : title)
-                .font(Appearance.shared.font.font(span >= 3 ? .title : span == 2 ? .title3 : .headline, weight: .bold))
+                .font(Appearance.shared.font.font(Self.titleStyle, weight: .bold))
                 .strikethrough(done)
-                .lineLimit(span >= 2 ? 4 : 2)
-                .minimumScaleFactor(0.55)   // shrinks to fit the tile rather than running out of it
+                .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
             if due != nil || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
-                    if !people.isEmpty { AvatarStack(people: people, size: small ? 14 : 18, limit: small ? 2 : 3) }
+                    if !people.isEmpty { AvatarStack(people: people, size: 14, limit: small ? 2 : 3) }
                     if let due {
                         Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
                     }
@@ -126,7 +131,7 @@ struct ConsoleTile: View {
                     badge(ItemLink.symbol, info.links)
                     if info.notes { Image(systemName: "text.alignleft").accessibilityHidden(true) }
                 }
-                .font(.system(small ? .caption2 : .caption, design: .default, weight: .bold).width(.condensed))
+                .font(.system(Self.detailStyle, design: .default, weight: .bold).width(.condensed))
                 .lineLimit(1)
                 .layoutPriority(1)
             }
@@ -135,7 +140,7 @@ struct ConsoleTile: View {
         .foregroundStyle(ink)
         .padding(.horizontal, 12).padding(.vertical, 10)
         // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
-        // text gives way (the title shrinks, then is cut), never the tile, which would run into the row below.
+        // text gives way (the title is cut short), never the tile, which would run into the row below.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .background {
             // The tile, then the items under it inside it: the same color at the same opacity, layer on layer.
