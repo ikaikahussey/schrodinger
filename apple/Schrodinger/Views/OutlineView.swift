@@ -258,7 +258,7 @@ struct OutlineView: View {
         // The system search index (Spotlight) is brought up to date whenever items change.
         .task(id: SpotlightIndex.signature(all)) { await SpotlightIndex.sync(container: ctx.container) }
         // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
-        // top-level item, to the whole outline). An up arrow at the right edge follows the finger. In the grid, where
+        // top-level item, to the whole outline). A left caret at the right edge follows the finger. In the grid, where
         // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row outdents it.
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
@@ -561,11 +561,11 @@ struct OutlineView: View {
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
-    /// Zoomed in: an up arrow (up one level; from a top-level item, the whole outline).
+    /// Zoomed in: a left caret (back up one level; from a top-level item, the whole outline).
     @ViewBuilder
     private func navPlace(_ z: Node?) -> some View {
         if let z {
-            smallNavButton("chevron.up", fill: PanelPalette.rose, label: "Up one level",
+            smallNavButton("chevron.left", fill: PanelPalette.rose, label: "Up one level",
                            help: "Up one level, out of \u{201C}\((z.title.isEmpty ? "Untitled" : z.title))\u{201D}") { backOneLevel() }
         }
     }
@@ -1047,7 +1047,7 @@ struct OutlineView: View {
     @ViewBuilder private var backArrow: some View {
         if backPull > 8 {
             let progress = min(1, backPull / Self.slowBackDistance)
-            Image(systemName: "chevron.up")
+            Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(progress >= 1 ? Color.canvas : Color.ink)
                 .frame(width: 40, height: 40)
