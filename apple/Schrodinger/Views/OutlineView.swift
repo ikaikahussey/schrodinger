@@ -3231,13 +3231,14 @@ struct NodeRow: View {
             }
             // Open: the column is the item field, one rounded block holding the text and, along its bottom edge, the
             // controls. It reaches left by its own inset so the text stays where it was.
-            // The focus card is a field too, a little roomier.
+            // The focus card is laid out as a field too, a little roomier, but with no backing.
             .padding(.horizontal, open ? ItemField.inset : 0)
             .padding(.top, fieldTop)
             .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
-            .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
-            // An open item can sit on an item's color: the field gets the page color under it, so it reads.
-            .background(open ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
+            // The title card has no block of its own: it sits straight on the screen's color (the item's).
+            .background(open && !focusCard ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
+            // Any other open item can sit on an item's color: its field gets the page color under it, so it reads.
+            .background(open && !focusCard ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
