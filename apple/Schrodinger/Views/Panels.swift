@@ -387,6 +387,8 @@ struct RemindersSection: View {
 /// are separate choices: any scheme works in either mode.
 struct AppearanceSection: View {
     @State private var look = Appearance.shared
+    /// The list of color schemes is open under the Colors row.
+    @State private var choosingColors = false
     var body: some View {
         Section {
             Picker("Display", selection: $look.displayMode) {
@@ -396,8 +398,8 @@ struct AppearanceSection: View {
             if look.displayMode == .console {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
             }
-            Picker("Colors", selection: Binding(get: { look.palette }, set: { look.choose($0) })) { ForEach(PaletteKind.allCases) { Text($0.label).tag($0) } }
-            swatches
+            colorsRow
+            if choosingColors { ForEach(PaletteKind.allCases) { schemeRow($0) } }
             if look.palette == .custom {
                 Menu("Start from preset") {
                     ForEach(PaletteKind.allCases.filter { $0 != .custom }) { k in Button(k.label) { look.copyToCustom(k) } }
@@ -423,21 +425,70 @@ struct AppearanceSection: View {
             else if look.palette.forcedScheme == .light { Text("These colors keep the app light.") }
         }
     }
-    private var swatches: some View {
-        let p = look.current
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 1) {
-                ForEach(0..<p.contexts.count, id: \.self) { i in Rectangle().fill(p.contexts[i]).frame(width: 16, height: 16) }
-                // Set apart at the end: the color of a selected tag or focus.
-                Capsule().fill(look.selectedColor).frame(width: 28, height: 16).padding(.leading, 8)
+    /// The current scheme; a tap opens or closes the list of schemes below it. A list in the page rather than a pop-up
+    /// menu, because a menu shows only text and symbols and the schemes are chosen by their swatches.
+    private var colorsRow: some View {
+        Button { withAnimation { choosingColors.toggle() } } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Colors")
+                    Spacer()
+                    Text(look.palette.label).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(choosingColors ? 180 : 0))
+                }
+                HStack(spacing: 8) {
+                    SchemeSwatches(colors: look.current.contexts, canvas: look.palette.canvasHex)
+                    // Set apart at the end: the color of a selected tag or focus.
+                    Capsule().fill(look.selectedColor).frame(width: 28, height: 16)
+                }
             }
+            .contentShape(Rectangle())
         }
-        .accessibilityHidden(true)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Colors")
+        .accessibilityValue(look.palette.label)
+        .accessibilityHint(choosingColors ? "Hides the color schemes" : "Shows the color schemes")
+        .accessibilityAddTraits(.isButton)
+    }
+    /// One scheme in the list: its name and its colors. The list stays open after a choice, so schemes can be compared.
+    private func schemeRow(_ k: PaletteKind) -> some View {
+        let on = look.palette == k
+        return Button { look.choose(k) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.caption.weight(.semibold)).opacity(on ? 1 : 0)
+                // Large text: the swatches go under the name.
+                ViewThatFits(in: .horizontal) {
+                    HStack { Text(k.label).fixedSize(); Spacer(minLength: 8); SchemeSwatches(colors: look.colors(of: k).contexts, canvas: k.canvasHex) }
+                    VStack(alignment: .leading, spacing: 4) { Text(k.label); SchemeSwatches(colors: look.colors(of: k).contexts, canvas: k.canvasHex) }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(k.label)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
     private var selectedBinding: Binding<Color> {
         Binding(get: { look.selectedColor }, set: { look.customSelected = $0.resolve(in: EnvironmentValues()) })
     }
     private func contextBinding(_ i: Int) -> Binding<Color> {
         Binding(get: { Color(look.customContexts[i]) }, set: { look.customContexts[i] = $0.resolve(in: EnvironmentValues()) })
+    }
+}
+
+/// A color scheme's colors in level order, on the scheme's own page color when it has one.
+struct SchemeSwatches: View {
+    let colors: [Color]
+    var canvas: String?
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(colors.indices, id: \.self) { i in Rectangle().fill(colors[i]).frame(width: 14, height: 16) }
+        }
+        .padding(4)
+        .background(canvas.map(Color.init(hex:)) ?? .clear, in: RoundedRectangle(cornerRadius: 4))
+        .accessibilityHidden(true)
     }
 }
