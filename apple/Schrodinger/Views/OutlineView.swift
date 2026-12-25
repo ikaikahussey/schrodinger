@@ -1652,7 +1652,11 @@ struct OutlineView: View {
         .animation(TileMotion.resize, value: sizing)
         .animation(TileMotion.resize, value: tileResize?.weight)
         // The item's own layer of color: the tile that was moved into, now the size of the page.
-        .background { if let page { shape.outline.fill(page.opacity(TileNest.opacity)) } }
+        // An item with nothing under it has no page to show: a blinking cursor stands where its first item would go.
+        .background { if let page, !shown.isEmpty { shape.outline.fill(page.opacity(TileNest.opacity)) } }
+        .overlay(alignment: .topLeading) {
+            if let zoomed, let page, items.isEmpty { emptyCursor(under: zoomed, color: page) }
+        }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
             if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
@@ -1660,6 +1664,26 @@ struct OutlineView: View {
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
+    }
+
+    /// The page of an item with nothing under it: a block cursor in the item's color, blinking as a quick note's mark
+    /// does. Tap it to start the first item here.
+    private func emptyCursor(under z: Node, color: Color) -> some View {
+        Button {
+            guard !tileGestureActive else { return }
+            let n = store.create(title: "", parentID: z.id, assignee: z.isProject ? nil : z.assignee)
+            store.save()
+            withAnimation(.snappy(duration: 0.22)) { beginEdit(n.id) }
+        } label: {
+            Rectangle().fill(color)
+                .frame(width: 14, height: 26)
+                .modifier(CursorBlink())
+                .frame(width: 44, height: 44, alignment: .topLeading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Nothing here yet: add an item")
+        .accessibilityLabel("Nothing here yet. Add an item")
     }
 
     /// A tile in its place in the level: its size for the layout, its frame for drags and the zoom.
