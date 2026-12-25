@@ -11,28 +11,91 @@ enum ConsoleDepth {
     static let gutter: CGFloat = 8
     /// The radius of a piece's corners that are not in a corner of the page.
     static let pieceRadius: CGFloat = 5
-    /// An item's page is this much of its width in height (about the shape of a tile), unless its items need more.
-    static let shape: CGFloat = 0.62
-    /// The least area, on the page, for each unit of weight, so the smallest piece has room for a title.
-    static let unitArea: CGFloat = 7000
+    /// The narrowest a piece of a page gets: room for a word or two of its title.
+    static let minTileWidth: CGFloat = 128
+    /// The lowest a row of pieces gets, its gutter included: two lines of title over the bottom row.
+    static let minRowHeight: CGFloat = 92
     /// The tallest the page of an item with nothing under it gets.
     static let emptyHeight: CGFloat = 160
+    /// The shape rows are chosen for: tiles near this many times as wide as high.
+    private static let tileShape = 1.5
 
-    /// The height of an item's page `width` wide, for the weights of the items under it.
-    static func height(weights: [Double], width: CGFloat) -> CGFloat {
-        guard width > 0 else { return 0 }
-        guard !weights.isEmpty else { return min(width * shape, emptyHeight) }
-        return max(width * shape, CGFloat(weights.reduce(0, +)) * unitArea / width)
+    /// How a level is laid out: its pieces in rows, in order, each row the full width.
+    struct Page: Equatable {
+        /// Where each item goes, as fractions of the page. The same however tall the page is drawn, so the page and
+        /// the miniature inside the item's tile are always the same picture.
+        var units: [CGRect] = []
+        /// The least height at which every row has room for its titles.
+        var least: CGFloat = emptyHeight
+        /// The height it takes when there is no place to fill.
+        var natural: CGFloat = emptyHeight
+
+        /// The height that fills `room` (what is left of the screen); taller, and scrolled, if the rows need more.
+        func height(filling room: CGFloat?) -> CGFloat {
+            guard !units.isEmpty else { return emptyHeight }
+            return room.map { max($0, least) } ?? natural
+        }
     }
 
-    /// The page's width over its height.
-    static func aspect(weights: [Double], width: CGFloat) -> CGFloat {
-        let h = height(weights: weights, width: width)
-        return h > 0 ? width / h : 1
+    /// The page, `width` wide, for these weights. No piece is narrower than `minTileWidth` and no row lower than
+    /// `minRowHeight`; beyond that, an item with more under it gets a wider piece and its row more of the height.
+    static func page(_ weights: [Double], width: CGFloat) -> Page {
+        guard !weights.isEmpty, width > gutter else { return Page(units: weights.map { _ in .zero }) }
+        let ws = weights.map { max(0.01, $0) }
+        let total = ws.reduce(0, +)
+        let across = Double(width - gutter), least = Double(minTileWidth + gutter), low = Double(minRowHeight)
+        let most = max(1, Int(across / least))
+        let nominal = min(across * 1.3, 620)
+
+        /// How far a row of these items is from good tile shapes.
+        func cost(_ row: ArraySlice<Double>) -> Double {
+            let h = max(low, nominal * row.reduce(0, +) / total)
+            return shares(Array(row), of: across, least: least).reduce(0) { $0 + pow(log($1 / h / tileShape), 2) }
+        }
+        // The best way to break the items into rows, keeping their order: best[i] is for the first i items.
+        var best = [0.0], start = [0]
+        for i in 1...ws.count {
+            var pick = (cost: Double.infinity, from: i - 1)
+            for j in max(0, i - most)..<i {
+                let c = best[j] + cost(ws[j..<i])
+                if c < pick.cost { pick = (c, j) }
+            }
+            best.append(pick.cost)
+            start.append(pick.from)
+        }
+        var rows: [Range<Int>] = []
+        var end = ws.count
+        while end > 0 { rows.insert(start[end]..<end, at: 0); end = start[end] }
+
+        let natural = max(nominal, Double(rows.count) * low * 1.25)
+        let heights = shares(rows.map { ws[$0].reduce(0, +) }, of: natural, least: low)
+        var units: [CGRect] = []
+        var y = 0.0
+        for (row, h) in zip(rows, heights) {
+            var x = 0.0
+            for w in shares(Array(ws[row]), of: across, least: least) {
+                units.append(CGRect(x: x / across, y: y / natural, width: w / across, height: h / natural))
+                x += w
+            }
+            y += h
+        }
+        return Page(units: units, least: CGFloat(natural * low / (heights.min() ?? low)) + gutter, natural: CGFloat(natural) + gutter)
     }
 
-    /// Where each item goes on a page of this aspect, as fractions of the page. The page and the miniature inside the
-    /// item's tile are both drawn from this, so they are always the same picture.
+    /// `whole` divided in proportion to `weights`, no share under `least` (or an even split, where that is less).
+    static func shares(_ weights: [Double], of whole: Double, least: Double) -> [Double] {
+        let floor = min(least, whole / Double(max(1, weights.count)))
+        var atFloor = Set<Int>()
+        while true {
+            let left = whole - floor * Double(atFloor.count)
+            let sum = weights.indices.reduce(0.0) { atFloor.contains($1) ? $0 : $0 + weights[$1] }
+            let short = weights.indices.filter { !atFloor.contains($0) && weights[$0] / sum * left < floor - 1e-6 }
+            if short.isEmpty { return weights.indices.map { atFloor.contains($0) ? floor : weights[$0] / sum * left } }
+            atFloor.formUnion(short)
+        }
+    }
+
+    /// Where each item goes in a place of this aspect, as fractions of it, for a widget, whose tiles fill a fixed area.
     static func arrange(_ weights: [Double], aspect: CGFloat) -> [CGRect] {
         let w = max(0.01, aspect) * 1000, h: CGFloat = 1000
         return Treemap.layout(weights.map { max(0.01, $0) }, in: CGRect(x: 0, y: 0, width: w, height: h)).map {
