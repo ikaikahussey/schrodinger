@@ -88,6 +88,8 @@ struct ConsoleTile: View {
     var people: [Person] = []
     /// The field the title is being typed in, in the title's place (see `TileTitleField`).
     var editor: AnyView? = nil
+    /// The item to offer a shorter title for when its title does not fit (nil: none is offered). See `TileTitle`.
+    var offersTitleFor: UUID? = nil
     @Environment(\.colorScheme) private var scheme
 
     /// The text sizes, the same on every tile whatever its size: the title, the status marks, the rest of the bottom row.
@@ -110,7 +112,9 @@ struct ConsoleTile: View {
         VStack(alignment: .leading, spacing: 3) {
             // The title starts at the top of every tile, whatever else is on it, so titles line up across the grid.
             Group {
-                if let editor { editor } else { Text(title.isEmpty ? "Untitled" : title).strikethrough(done) }
+                if let editor { editor }
+                else if let id = offersTitleFor, !title.isEmpty { TileTitle(nodeID: id, title: title, done: done) }
+                else { Text(title.isEmpty ? "Untitled" : title).strikethrough(done) }
             }
                 .font(Appearance.shared.font.font(Self.titleStyle, weight: .bold))
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit

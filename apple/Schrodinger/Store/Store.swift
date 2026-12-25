@@ -186,11 +186,14 @@ struct Store {
 
     /// Apply a patch with undo recorded. Only the keys given are changed.
     func update(_ n: Node, actor: Actor = .human, detail: String = "", _ patch: (Node) -> Void) {
-        let before: [String: Any] = ["title": n.title, "assignee": n.assigneeRaw, "state": n.stateRaw, "mode": n.modeRaw, "ai_status": n.aiStatusRaw,
+        let notes = n.notes
+        var before: [String: Any] = ["title": n.title, "assignee": n.assigneeRaw, "state": n.stateRaw, "mode": n.modeRaw, "ai_status": n.aiStatusRaw,
                                      "due": n.due?.timeIntervalSince1970 as Any, "acceptance_note": n.acceptanceNote, "artifact": n.artifact as Any,
                                      "goal": n.goal, "success_criteria": n.successCriteria, "constraints": n.constraints, "project_status": n.projectStatusRaw,
                                      "deps": n.deps.map(\.uuidString)]
         patch(n)
+        // Undo puts notes back only for a change that touched them.
+        if n.notes != notes { before["notes"] = notes }
         n.updatedAt = Date()
         var changed: [String] = []
         if before["title"] as? String != n.title { changed.append("title") }
@@ -232,6 +235,7 @@ struct Store {
             if let v = u["acceptance_note"] as? String { n.acceptanceNote = v }
             n.artifact = u["artifact"] as? String
             if let v = u["goal"] as? String { n.goal = v }
+            if let v = u["notes"] as? String { n.notes = v }
             if let v = u["success_criteria"] as? String { n.successCriteria = v }
             if let v = u["constraints"] as? String { n.constraints = v }
             if let v = u["project_status"] as? String { n.projectStatusRaw = v }
