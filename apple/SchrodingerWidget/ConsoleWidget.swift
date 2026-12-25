@@ -27,8 +27,8 @@ struct ConsoleWidgetView: View {
     }
     private var headerHeight: CGFloat { compact ? 22 : 26 }
     /// The one gutter: between tiles, and between the header and the tiles. The tiles meet the widget's edges flush
-    /// (the system's margin is the outer gutter). A tessellation keeps the app's hairline.
-    private var gap: CGFloat { entry.snapshot?.tileShape == "tessellation" ? 2 : TileNest.gutter }
+    /// (the system's margin is the outer gutter). Rectangles keep the app's hairline.
+    private var gap: CGFloat { ["rectangle", "tessellation"].contains(entry.snapshot?.tileShape ?? "") ? 2 : TileNest.gutter }
 
     var body: some View {
         let m = OutlineModel(entry: entry, rowsPerPage: tilesPerPage, flat: true)

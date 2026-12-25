@@ -147,17 +147,21 @@ struct ConsolePinchGesture: UIGestureRecognizerRepresentable {
 // MARK: - The path
 
 /// The path in the header of the grid: the whole outline, then each item down to the one on screen, which is always
-/// the last. Tap any of them to move up to it. (Moving down is tapping a tile.)
+/// the last and is the page's title. Tap one above it to move up to it; tap the title to open its item (notes, date,
+/// the AI…), and again to close it. (Moving down is tapping a tile.)
 struct ConsolePath: View {
     struct Step: Identifiable, Equatable {
         let id: UUID
         let title: String
+        var done = false
         var color = Color.ink
     }
     let steps: [Step]
     /// The item on screen (nil: the whole outline).
     let current: UUID?
     let go: (UUID?) -> Void
+    /// Open the item on screen, or close it.
+    let edit: () -> Void
 
     var body: some View {
         let here = steps.firstIndex { $0.id == current } ?? -1
@@ -168,7 +172,9 @@ struct ConsolePath: View {
                 crumb(at: i, here: here, id: step.id, fill: step.color, label: name) {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
-                        Text(name).lineLimit(1).truncationMode(.tail)
+                        // The page's title is read in full; the steps above it are one line each.
+                        Text(name).strikethrough(step.done).lineLimit(i == here ? 4 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+                        if i == here { Image(systemName: "pencil").font(.system(size: 11, weight: .heavy)).opacity(0.6) }
                     }
                 }
             }
@@ -181,19 +187,20 @@ struct ConsolePath: View {
     /// One step, in its item's color: solid for the one on screen, tinted for those above it.
     private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
         let isHere = i == here
-        return Button { if !isHere { go(id) } } label: {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)   // a capsule, on one line
+        return Button { if isHere { edit() } else { go(id) } } label: {
             content()
-                .font(PanelPalette.label(.subheadline))
+                .font(PanelPalette.label(isHere ? .title3 : .subheadline))
                 .foregroundStyle(isHere ? (id == nil ? Color.canvas : PanelPalette.text(on: fill)) : Color.ink)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 40, minHeight: 34)
-                .background { Capsule().fill(fill.opacity(isHere ? 1 : id == nil ? 0.15 : 0.4)) }
-                .contentShape(Capsule())
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .frame(minWidth: 40, minHeight: 36)
+                .background { shape.fill(fill.opacity(isHere ? 1 : id == nil ? 0.15 : 0.4)) }
+                .contentShape(shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
-        .help(isHere ? label : "Up to " + label)
+        .help(isHere ? "Open " + label : "Up to " + label)
         .accessibilityLabel(label)
-        .accessibilityHint(isHere ? "" : "Moves up to it")
+        .accessibilityHint(isHere ? "Opens it to edit" : "Moves up to it")
         .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 }

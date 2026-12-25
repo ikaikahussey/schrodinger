@@ -77,7 +77,7 @@ struct ConsoleClockView: View {
     private func tileCount(_ area: CGSize) -> Int {
         compact ? 2 : max(2, min(24, Int((area.width * area.height) / 9_000)))
     }
-    private var gap: CGFloat { s.tileShape == "tessellation" ? 2 : TileNest.gutter }
+    private var gap: CGFloat { ["rectangle", "tessellation"].contains(s.tileShape ?? "") ? 2 : TileNest.gutter }
 
     var body: some View {
         GeometryReader { geo in

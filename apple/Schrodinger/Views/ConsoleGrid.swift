@@ -16,21 +16,24 @@ import SwiftData
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
 // pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
-// → Tile shape): rounded tiles with gaps, plain rectangles with gaps, or a tessellation, rectangles that fill the
-// page edge to edge with no gaps, areas in proportion (Treemap, below).
+// → Tile shape): rounded tiles with gaps, or rectangles that fill the page edge to edge with a hairline between them,
+// areas in proportion (a tessellation: Treemap, below).
 
 /// The shape of the Console theme's tiles.
 enum ConsoleTileShape: String, CaseIterable, Identifiable {
-    case rounded, rectangle, tessellation
+    case rounded, rectangle
     var id: String { rawValue }
+    /// The shape saved in Settings. Rectangle and Tessellation were once two choices; both are now Rectangle, laid
+    /// out as the tessellation was.
+    init(saved: String?) { self = saved == "tessellation" ? .rectangle : ConsoleTileShape(rawValue: saved ?? "") ?? .rounded }
     var label: String {
-        switch self { case .rounded: "Rounded"; case .rectangle: "Rectangle"; case .tessellation: "Tessellation" }
+        switch self { case .rounded: "Rounded"; case .rectangle: "Rectangle" }
     }
     /// The tile's corner radii.
     var radii: TileNest.Radii {
         switch self {
         case .rounded: TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
-        case .rectangle, .tessellation: .zero
+        case .rectangle: .zero
         }
     }
     /// The outline drawn for a tile.
