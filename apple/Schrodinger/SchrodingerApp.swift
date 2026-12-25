@@ -108,6 +108,10 @@ enum ReminderRefresh {
             Store(c.mainContext).clearUnseenCompletions()   // top-level items the widget marked done
             UserDefaults.standard.set(true, forKey: "topLevelCheckBoxes")
         }
+        if !UserDefaults.standard.bool(forKey: "todosAreChosen") {
+            Store(c.mainContext).clearUnchosenTodos()   // items an early version stored as to-dos by default
+            UserDefaults.standard.set(true, forKey: "todosAreChosen")
+        }
         c.mainContext.undoManager = UndoManager()   // enables undo/redo for every edit made through the main context
         return c
     }
