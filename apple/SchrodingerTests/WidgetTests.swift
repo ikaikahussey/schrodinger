@@ -204,9 +204,9 @@ final class WidgetTests: XCTestCase {
                 for u in units { XCTAssertGreaterThan(ConsoleDepth.place(u, in: place, gutter: 5).width, least, "\(counts) in \(w)") }
             }
         }
-        XCTAssertTrue(WidgetTree.wordsFit("Buy the milk", size: 12, width: 40))
-        XCTAssertFalse(WidgetTree.wordsFit("Quarterly taxes", size: 15, width: 60))
-        XCTAssertTrue(WidgetTree.wordsFit("", size: 15, width: 0))
+        XCTAssertEqual(WidgetTree.fitted("Buy the milk", size: 12, width: 40), "Buy the milk")
+        XCTAssertEqual(WidgetTree.fitted("Quarterly taxes", size: 15, width: 60), "Quart\u{2026} taxes")
+        XCTAssertEqual(WidgetTree.fitted("", size: 15, width: 0), "")
     }
 
     // MARK: Console Clock widget

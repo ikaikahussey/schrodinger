@@ -217,7 +217,12 @@ struct ConsoleWidgetTile: View {
             } else {
                 HStack(spacing: 4) {
                     title.frame(maxWidth: .infinity, alignment: .leading)
-                    if size.width >= 90 { count.font(Self.rowFont).fixedSize() }
+                    Group {
+                        if size.width >= 150 { dateAndMarks(due: true, marks: true) }
+                        if size.width >= 90 { count }
+                    }
+                    .font(Self.rowFont)
+                    .fixedSize()
                     if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
                 }
                 .frame(maxHeight: .infinity)
@@ -232,15 +237,14 @@ struct ConsoleWidgetTile: View {
         .contentShape(Rectangle())
     }
 
-    /// The title, cut with an ellipsis rather than broken inside a word that is wider than the tile.
+    /// The title. A word wider than the tile is cut short, not broken over two lines.
     private var title: some View {
         let text = item.title.isEmpty ? "Untitled" : item.title
-        let oneLine = !showsRow || !WidgetTree.wordsFit(text, size: titleSize, width: size.width - hPad * 2)
-        return Text(text)
+        return Text(showsRow ? WidgetTree.fitted(text, size: titleSize, width: size.width - hPad * 2) : text)
             .font(appFont(model.s, size: titleSize, relativeTo: titleSize < 13 ? .caption : titleSize < 15 ? .footnote : .subheadline))
             .strikethrough(item.isDone)
             .multilineTextAlignment(.leading)
-            .lineLimit(oneLine ? 1 : nil)
+            .lineLimit(showsRow ? nil : 1)
     }
 
     private static let rowFont = Font.system(.caption2, design: .default, weight: .bold).width(.condensed)
@@ -264,12 +268,7 @@ struct ConsoleWidgetTile: View {
     private func row(due: Bool, marks: Bool, badges: Bool) -> some View {
         HStack(spacing: compact ? 4 : 6) {
             if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
-            Group {
-                if due, let date = item.due { Text(date.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
-                if marks, let statusSymbol { Image(systemName: statusSymbol) }
-                if marks && item.holder == "ai" { Image(systemName: "sparkles") }
-            }
-            .fixedSize()
+            dateAndMarks(due: due, marks: marks).fixedSize()
             Spacer(minLength: 0)
             Group {
                 count
@@ -282,6 +281,12 @@ struct ConsoleWidgetTile: View {
             .fixedSize()
         }
         .lineLimit(1)
+    }
+
+    @ViewBuilder private func dateAndMarks(due: Bool, marks: Bool) -> some View {
+        if due, let date = item.due { Text(date.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
+        if marks, let statusSymbol { Image(systemName: statusSymbol) }
+        if marks && item.holder == "ai" { Image(systemName: "sparkles") }
     }
 
     /// The number of items under it.
@@ -327,7 +332,8 @@ struct WidgetNestView: View {
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii) {
+            // Pieces too small to read as tiles are left out: on a widget they are specks.
+            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii, minSide: 8) {
                 let path = widgetShape(b.radii).path(in: b.rect)
                 if b.done { ctx.stroke(path, with: .color(color), lineWidth: 1.5) } else { ctx.fill(path, with: .color(color)) }
             }

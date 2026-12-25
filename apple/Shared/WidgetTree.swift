@@ -69,10 +69,13 @@ struct WidgetTree {
     /// stretching it back to the place gives the tiles.
     static func aspect(width: CGFloat, height: CGFloat) -> CGFloat { width / max(1, height) / wide }
 
-    /// Every word of `title` fits on a line this wide, at about the width of bold text of this size.
-    static func wordsFit(_ title: String, size: CGFloat, width: CGFloat) -> Bool {
-        let longest = title.split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map(\.count).max() ?? 0
-        return CGFloat(longest) * size * 0.6 <= width
+    /// `title` with each word that is wider than the line cut short ("Quarterl… taxes"), so none is broken over two
+    /// lines and the words after it still show. Widths are estimated, for bold text of this size.
+    static func fitted(_ title: String, size: CGFloat, width: CGFloat) -> String {
+        let most = max(2, Int(width / (size * 0.6)))
+        return title.split(separator: " ", omittingEmptySubsequences: false)
+            .map { $0.count > most ? $0.prefix(most - 1) + "\u{2026}" : String($0) }
+            .joined(separator: " ")
     }
 
     /// The items drawn inside the tile of `id`: what the widget shows when it is opened there (its first page of
