@@ -47,6 +47,7 @@ enum WidgetPublisher {
         next.tileShape = look.tileShape.rawValue
         next.darkTheme = look.colorScheme == .dark
         next.canvas = look.suite?.canvas
+        next.typeface = typeface(look.font)
         if var old = WidgetVault.snapshot() {
             old.generated = next.generated
             if old == next { return }
@@ -125,6 +126,15 @@ enum WidgetPublisher {
         walk(nil)
         walk(Node.quickNotesID)
         return WidgetSnapshot(items: items, levelColors: levelColors, truncated: max(0, all.count - items.count))
+    }
+
+    /// The typeface as the widget names it (`WidgetSnapshot.typeface`).
+    static func typeface(_ f: AppFontFamily) -> String? {
+        switch f {
+        case .system: nil
+        case .rounded, .condensed: f.rawValue
+        default: f.familyName
+        }
     }
 
     /// The color scheme's level colors as hex. A gray is "": the widget uses its text color,

@@ -51,6 +51,8 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var darkTheme: Bool? = nil
     /// The palette's page color, as hex. Nil: the system's (custom colors, or an older app).
     var canvas: String? = nil
+    /// The app's typeface: a font family's name, or "rounded" or "condensed" for those of the system's. Nil: the system's.
+    var typeface: String? = nil
 
     /// The id quick notes are kept under (`Node.quickNotesID`).
     static let quickNotesID = UUID(uuidString: "00000000-0000-0000-0000-0000514E4F54")!

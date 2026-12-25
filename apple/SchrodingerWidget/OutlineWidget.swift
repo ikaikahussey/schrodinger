@@ -21,8 +21,6 @@ struct OutlineEntry: TimelineEntry {
         case .console: true
         }
     }
-    /// Drawn dark whatever the system setting: the Console look, or a scheme that is always dark.
-    var dark: Bool { setup.dark(snapshot, console: console) }
 }
 
 struct OutlineProvider: AppIntentTimelineProvider {
@@ -39,7 +37,7 @@ struct OutlineProvider: AppIntentTimelineProvider {
     private func entry(for configuration: OutlineWidgetSetup, preview: Bool) -> OutlineEntry {
         let setup = WidgetSetupValues(configuration)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
-        // The widget's own Colors replace the app's level colors.
+        // The widget's own Colors replace the app's.
         if let suite = setup.colors.suite { snap?.use(suite) }
         return OutlineEntry(date: Date(), snapshot: snap, setup: setup, place: WidgetVault.place(for: setup.key))
     }
@@ -49,7 +47,7 @@ struct OutlineWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "OutlineWidget", intent: OutlineWidgetSetup.self, provider: OutlineProvider()) { entry in
             OutlineWidgetView(entry: entry)
-                .modifier(DarkIf(on: entry.dark, canvas: entry.snapshot?.canvas))
+                .modifier(WidgetBackdrop(snapshot: entry.snapshot, layers: OutlineModel(entry: entry, rowsPerPage: 1).layers))
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
@@ -70,8 +68,17 @@ struct OutlineModel {
     let rowsPerPage: Int
     /// Only the items at the level shown, not what is under them (the Console's tiles).
     var flat = false
+    let s: WidgetSnapshot
+    let tree: WidgetTree
 
-    var s: WidgetSnapshot { entry.snapshot ?? WidgetSnapshot() }
+    init(entry: OutlineEntry, rowsPerPage: Int, flat: Bool = false) {
+        self.entry = entry
+        self.rowsPerPage = rowsPerPage
+        self.flat = flat
+        s = entry.snapshot ?? WidgetSnapshot()
+        tree = WidgetTree(s)
+    }
+
     var setup: WidgetSetupValues { entry.setup }
     /// The item the widget starts at, if it still exists.
     var start: UUID? { setup.start.flatMap { s.item($0)?.id } }
@@ -91,51 +98,33 @@ struct OutlineModel {
     var pageCount: Int { max(1, Int((Double(allRows.count) / Double(max(rowsPerPage, 1))).rounded(.up))) }
     var page: Int { min(max(entry.place.page, 0), pageCount - 1) }
     var rows: [WidgetSnapshot.Row] { Array(allRows.dropFirst(page * rowsPerPage).prefix(rowsPerPage)) }
-    /// Where the back button leads: the parent of the level shown, not above the start. Nil when there is no way back.
-    var back: UUID?? {
-        guard let l = level, l != start else { return nil }
-        let parent = s.item(l)?.parent
-        if parent == WidgetSnapshot.quickNotesID { return .some(start) }
-        if let p = parent, s.isInSubtree(p, of: start) { return .some(p) }
-        return .some(start)
+    /// The items above the one shown, outermost first, not above the start: the path's steps.
+    var steps: [WidgetItem] {
+        guard let level, level != start else { return [] }
+        let above = Array(tree.path(to: level).dropLast())
+        return start.map { id in Array(above.drop { $0.id != id }) } ?? above
     }
-    var title: String {
+    /// The colors of the page inside the item shown: its own over those of the items above it, as the tiles were laid
+    /// over one another on the way in.
+    var layers: [Color] { tree.path(to: level).map { tileColor($0, in: tree) } }
+    /// The title card's text; nil at the top of the outline, where the app has none.
+    var title: String? {
         switch setup.view {
-        case .outline: level.flatMap { s.item($0)?.title }.map { $0.isEmpty ? "Untitled" : $0 } ?? "Schrodinger"
+        case .outline: level.flatMap { tree.item($0)?.title }.map { $0.isEmpty ? "Untitled" : $0 }
         case .upcoming: "Dated"
         case .quickNotes: "Quick notes"
         }
     }
-    /// An item's color: by level with the app's colors; with the widget's own Colors, each item on screen takes the
-    /// next color of the scheme, so neighbors differ. A color picked for the item in the app comes first.
-    func color(for row: WidgetSnapshot.Row, at index: Int) -> Color {
-        if let picked = row.item.color { return levelColor(picked, in: s) }
-        return setup.colors.suite == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
-    }
+    /// An item's color in the list, as the app's outline: by level, unless one was picked for it.
+    func listColor(for row: WidgetSnapshot.Row) -> Color { paletteColor(tree.listIndex(of: row.item, level: row.level), in: s) }
     /// Open items in the list, and all of them.
     var counts: (open: Int, all: Int) { let r = allRows; return (r.filter { !$0.item.isDone }.count, r.count) }
-}
-
-/// A palette draws on its own page color, light or dark. Without one, the Console look draws on black in dark mode and
-/// the rest on the system's background.
-struct DarkIf: ViewModifier {
-    let on: Bool
-    /// The palette's page color (hex), in place of black or the system's.
-    var canvas: String? = nil
-    func body(content: Content) -> some View {
-        if let canvas {
-            content.environment(\.colorScheme, on ? .dark : .light).containerBackground(Color(widgetHex: canvas), for: .widget)
-        } else if on {
-            content.environment(\.colorScheme, .dark).containerBackground(Color.black, for: .widget)
-        } else {
-            content.containerBackground(.background, for: .widget)
-        }
-    }
 }
 
 struct OutlineWidgetView: View {
     let entry: OutlineEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
 
     private var compact: Bool { family == .systemSmall }
     /// Height of a list row with the gap under it, and of the header: the list fills the widget's whole height with
@@ -156,17 +145,21 @@ struct OutlineWidgetView: View {
     }
 
     private func list(_ m: OutlineModel) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header(m).frame(height: headerHeight)
-            if entry.snapshot == nil {
-                emptyNote("Open Schrodinger once to show your outline here.")
-            } else if m.rows.isEmpty {
-                emptyNote(m.setup.view == .upcoming ? "No dated items." : m.setup.view == .quickNotes ? "No quick notes." : "Nothing here yet.")
-            } else {
-                ForEach(Array(m.rows.enumerated()), id: \.element.id) { i, row in
-                    OutlineRowView(row: row, model: m, compact: compact, index: i).frame(height: rowHeight)
+        let page = WidgetPage(s: m.s, dark: scheme == .dark, layers: m.layers)
+        return VStack(alignment: .leading, spacing: 0) {
+            WidgetHeader(model: m, page: page, family: family, height: headerHeight - 4).frame(height: headerHeight, alignment: .top)
+            Group {
+                if entry.snapshot == nil {
+                    emptyNote("Open Schrodinger once to show your outline here.")
+                } else if m.rows.isEmpty {
+                    if let level = m.level { EmptyCursor(item: level, linked: !compact) }
+                    else { emptyNote(m.setup.view == .upcoming ? "No dated items." : m.setup.view == .quickNotes ? "No quick notes." : "Nothing here yet.") }
+                } else {
+                    ForEach(m.rows) { row in OutlineRowView(row: row, model: m, compact: compact).frame(height: rowHeight) }
                 }
             }
+            // Inside an item the rows are on its color: their text is light or dark by that, not by the system.
+            .environment(\.colorScheme, page.layers.isEmpty ? scheme : page.isDeep(page.color) ? .dark : .light)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -175,75 +168,6 @@ struct OutlineWidgetView: View {
     private func emptyNote(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
     }
-
-    @ViewBuilder private func header(_ m: OutlineModel) -> some View {
-        WidgetHeader(model: m, compact: compact, console: false)
-    }
-}
-
-/// The top line: back, the level's title (opens it in the app), the count, the page arrows, and +.
-struct WidgetHeader: View {
-    let model: OutlineModel
-    let compact: Bool
-    let console: Bool
-
-    var body: some View {
-        let m = model
-        HStack(spacing: compact ? 4 : 8) {
-            if let back = m.back {
-                Button(intent: ZoomWidgetIntent(setup: m.setup.key, target: back)) {
-                    Image(systemName: "chevron.left").font(.caption.weight(.bold)).frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(console ? AnyShapeStyle(consoleAccent(m.s)) : AnyShapeStyle(.secondary))
-            }
-            if compact {
-                titleText(m.title).font(titleFont(.caption)).lineLimit(1)
-            } else {
-                Link(destination: m.level.map(WidgetLink.item) ?? WidgetLink.app) {
-                    titleText(m.title).font(titleFont(.subheadline)).lineLimit(1)
-                }
-                let c = m.counts
-                if c.all > 0 {
-                    Text(m.setup.showDone ? "\(c.all - c.open)/\(c.all)" : "\(c.open)")
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            if console {
-                // The Console's rail: a bar in the first level color, running to the controls.
-                Capsule().fill(consoleAccent(m.s)).frame(height: compact ? 4 : 6).frame(maxWidth: .infinity)
-            } else {
-                Spacer(minLength: 0)
-            }
-            if m.pageCount > 1 {
-                pageButton("chevron.up", m, -1, enabled: m.page > 0)
-                if !compact { Text("\(m.page + 1)/\(m.pageCount)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
-                pageButton("chevron.down", m, 1, enabled: m.page < m.pageCount - 1)
-            }
-            if !compact {
-                Link(destination: WidgetLink.newNote) {
-                    Image(systemName: "plus").font(.caption.weight(.bold))
-                        .foregroundStyle(console ? inkColor(on: consoleAccent(m.s)) : Color.accentColor)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(console ? consoleAccent(m.s) : Color.accentColor.opacity(0.18)))
-                }
-            }
-        }
-    }
-
-    private func titleText(_ t: String) -> Text { Text(console ? t.uppercased() : t) }
-    private func titleFont(_ style: Font.TextStyle) -> Font {
-        console ? .system(style, design: .default, weight: .heavy).width(.condensed) : .system(style, weight: .bold)
-    }
-
-    private func pageButton(_ icon: String, _ m: OutlineModel, _ delta: Int, enabled: Bool) -> some View {
-        Button(intent: PageWidgetIntent(setup: m.setup.key, delta: delta)) {
-            Image(systemName: icon).font(.caption.weight(.bold)).frame(width: 22, height: 22)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.4))
-        .disabled(!enabled)
-    }
 }
 
 /// One item: its mark (tap: check off), its text (tap: open in the app), its date, and a chevron into its children.
@@ -251,8 +175,6 @@ struct OutlineRowView: View {
     let row: WidgetSnapshot.Row
     let model: OutlineModel
     let compact: Bool
-    /// Its place in the list on screen (the widget's own Colors give each row a different color).
-    var index = 0
 
     private var item: WidgetItem { row.item }
 
@@ -260,7 +182,7 @@ struct OutlineRowView: View {
         HStack(spacing: compact ? 4 : 6) {
             if row.indent > 0 { Color.clear.frame(width: CGFloat(row.indent) * (compact ? 8 : 14), height: 1) }
             Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
-                WidgetMark(item: item, color: model.color(for: row, at: index), compact: compact)
+                WidgetMark(item: item, color: model.listColor(for: row), compact: compact)
             }
             .buttonStyle(.plain)
             if compact {
@@ -335,15 +257,6 @@ struct DueLabel: View {
             .lineLimit(1)
             .fixedSize()
     }
-}
-
-/// The color of an outline level, from the app's color scheme ("" there: the text color).
-func levelColor(_ level: Int, in s: WidgetSnapshot) -> Color {
-    let c = s.levelColors
-    guard !c.isEmpty else { return .accentColor }
-    let hex = c[((level % c.count) + c.count) % c.count]
-    guard hex.count == 6, let v = Int(hex, radix: 16) else { return .primary }
-    return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
 extension WidgetSnapshot {

@@ -49,7 +49,7 @@ struct ConsoleClockWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "ConsoleClockWidget", intent: ConsoleClockSetup.self, provider: ConsoleClockProvider()) { entry in
             ConsoleClockView(entry: entry)
-                .modifier(DarkIf(on: entry.setup.dark(entry.snapshot, console: true), canvas: entry.snapshot?.canvas))
+                .modifier(WidgetBackdrop(snapshot: entry.snapshot))
         }
         .configurationDisplayName("Console Clock")
         .description("The time and date, and the top items of your outline. Tap the date to open Calendar.")
@@ -60,10 +60,11 @@ struct ConsoleClockWidget: Widget {
 struct ConsoleClockView: View {
     let entry: ConsoleClockEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
 
     private var compact: Bool { family == .systemSmall }
     private var s: WidgetSnapshot { entry.snapshot ?? WidgetSnapshot() }
-    private var accent: Color { consoleAccent(s) }
+    private var page: WidgetPage { WidgetPage(s: s, dark: scheme == .dark) }
     /// The clock band's height: the time's size sets it.
     private var bandHeight: CGFloat {
         switch family {
@@ -77,21 +78,20 @@ struct ConsoleClockView: View {
     private func tileCount(_ area: CGSize) -> Int {
         compact ? 2 : max(2, min(24, Int((area.width * area.height) / 9_000)))
     }
-    private var gap: CGFloat { ["rectangle", "tessellation"].contains(s.tileShape ?? "") ? 2 : TileNest.gutter }
 
     var body: some View {
         GeometryReader { geo in
-            let area = CGSize(width: geo.size.width, height: max(0, geo.size.height - bandHeight - gap))
+            let area = CGSize(width: geo.size.width, height: max(0, geo.size.height - bandHeight - TileNest.gutter))
             let model = OutlineModel(entry: OutlineEntry(date: entry.date, snapshot: entry.snapshot, setup: entry.setup, place: WidgetPlace()),
                                      rowsPerPage: tileCount(area), flat: true)
-            VStack(alignment: .leading, spacing: gap) {
+            VStack(alignment: .leading, spacing: TileNest.gutter) {
                 band.frame(height: bandHeight)
                 if entry.snapshot == nil {
-                    note("OPEN SCHRODINGER ONCE TO SHOW YOUR OUTLINE HERE")
+                    ConsoleNote(text: "Open Schrodinger once to show your outline here.", page: page)
                 } else if model.rows.isEmpty {
-                    note("NOTHING HERE")
+                    ConsoleNote(text: "Nothing here yet.", page: page)
                 } else {
-                    ConsoleTilesView(model: model, area: area, gap: gap, compact: compact, opensInWidget: false)
+                    ConsoleTilesView(model: model, page: page, area: area, compact: compact, opensInWidget: false)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -100,44 +100,37 @@ struct ConsoleClockView: View {
         .widgetURL(compact ? WidgetLink.calendar(entry.date) : nil)
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).font(.system(.caption, design: .default, weight: .heavy).width(.condensed)).foregroundStyle(accent)
-    }
-
-    /// The clock band, as a Console panel: an accent elbow at the left, the time, the rail, and the date in an accent
-    /// block (the link to Calendar).
+    /// The clock band: the time in the app's typeface, the number of open items, and the date (the link to Calendar)
+    /// in a block of the text color, as the app's controls are.
     private var band: some View {
         let t = ConsoleClock.time(entry.date)
         return HStack(alignment: .center, spacing: compact ? 5 : 8) {
-            UnevenRoundedRectangle(topLeadingRadius: compact ? 10 : 14, bottomLeadingRadius: compact ? 10 : 14,
-                                   bottomTrailingRadius: 2, topTrailingRadius: 2, style: .continuous)
-                .fill(accent)
-                .frame(width: compact ? 8 : 14)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(t.clock)
-                    .font(.system(size: timeSize, weight: .heavy).width(.condensed).monospacedDigit())
-                    .foregroundStyle(.primary)
-                if let p = t.period {
-                    Text(p).font(.system(compact ? .caption2 : .caption, design: .default, weight: .heavy).width(.condensed))
-                        .foregroundStyle(accent)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(t.clock).font(timeFont.monospacedDigit())
+                if let p = t.period { Text(p).font(.system(compact ? .caption2 : .caption, design: .default, weight: .heavy).width(.condensed)) }
             }
+            .foregroundStyle(.primary)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .layoutPriority(1)
-            if compact {
-                Spacer(minLength: 0)
-            } else {
-                Capsule().fill(accent.opacity(0.55)).frame(height: 6).frame(maxWidth: .infinity)
-                if let n = openCount {
-                    Text("\(n) OPEN").font(.system(.caption2, design: .default, weight: .heavy).width(.condensed).monospacedDigit())
-                        .foregroundStyle(accent)
-                        .fixedSize()
-                }
+            Spacer(minLength: 0)
+            if !compact, let n = openCount {
+                Text("\(n) open").font(.system(.caption, design: .default, weight: .bold).width(.condensed).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             dateBlock
         }
         .frame(maxHeight: .infinity)
+    }
+    /// The app's typeface at the band's own size, whatever the system's text size: the band has only so much room.
+    private var timeFont: Font {
+        switch s.typeface {
+        case nil: .system(size: timeSize, weight: .bold)
+        case "rounded": .system(size: timeSize, weight: .bold, design: .rounded)
+        case "condensed": .system(size: timeSize, weight: .bold).width(.condensed)
+        case let name?: .custom(name, fixedSize: timeSize).weight(.bold)
+        }
     }
 
     /// Open items at the top level.
@@ -155,12 +148,10 @@ struct ConsoleClockView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)
-        .foregroundStyle(inkColor(on: accent))
+        .foregroundStyle(page.canvas)
         .padding(.horizontal, compact ? 6 : 10)
         .frame(maxHeight: .infinity)
-        .background(UnevenRoundedRectangle(topLeadingRadius: 2, bottomLeadingRadius: 2,
-                                           bottomTrailingRadius: compact ? 10 : 14, topTrailingRadius: compact ? 10 : 14,
-                                           style: .continuous).fill(accent))
+        .background(.primary, in: RoundedRectangle(cornerRadius: compact ? 10 : 14, style: .continuous))
         .fixedSize(horizontal: true, vertical: false)
         if compact {
             label

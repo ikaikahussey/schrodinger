@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import SwiftUI
 @testable import Schrodinger
 
 @MainActor
@@ -118,6 +119,78 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(WidgetLink.target(of: WidgetLink.app), .app)
         XCTAssertNil(WidgetLink.target(of: URL(fileURLWithPath: "/tmp/x.txt")))
         XCTAssertNil(WidgetLink.target(of: URL(string: "https://example.com")!))
+    }
+
+    // MARK: The widget's colors and tiles, by the app's rules
+
+    /// The widget works out an item's color from the snapshot; it is the color the app gives it.
+    func testWidgetShadesAndSlotsAreTheApps() throws {
+        let look = Appearance.shared
+        let (palette, rotation) = (look.palette, look.rotation)
+        defer { look.restore(palette: palette, rotation: rotation) }
+        for index in TrendingPalettes.all.indices {
+            look.choose(suite: index)
+            let suite = TrendingPalettes.all[index]
+            let tree = WidgetTree(WidgetSnapshot(levelColors: WidgetPublisher.levelColorHexes(), canvas: suite.canvas))
+            for place in look.paletteChoices { XCTAssertEqual(tree.slot(showing: place), look.colorSlot(showing: place), suite.name) }
+            for state in TaskState.allCases {
+                for holder in Assignee.allCases {
+                    let shade = ItemShade(state: state.rawValue, holder: holder.rawValue, top: false)
+                    let want = look.itemColor(depth: 2, state: state, assignee: holder).resolve(in: EnvironmentValues())
+                    let base = ColorSuite.rgb(suite.items[tree.paletteIndex(depth: 2) % suite.items.count])
+                    if ItemShade.isGray(base[0], base[1], base[2]) {
+                        XCTAssertEqual(Double(want.opacity), shade.grayOpacity, accuracy: 0.01, suite.name)
+                    } else {
+                        XCTAssertEqual(Double(want.red), shade.channel(base[0]), accuracy: 0.01, suite.name)
+                        XCTAssertEqual(Double(want.green), shade.channel(base[1]), accuracy: 0.01, suite.name)
+                        XCTAssertEqual(Double(want.blue), shade.channel(base[2]), accuracy: 0.01, suite.name)
+                    }
+                }
+            }
+        }
+    }
+
+    func testWidgetColorSlotsAreAnAssortment() throws {
+        let (_, s) = try makeStore()
+        let a = s.create(title: "A"), b = s.create(title: "B")
+        let kids = (0..<4).map { s.create(title: "\($0)", parentID: b.id) }
+        s.setColor(3, for: kids[2].id); s.save()
+        let snap = WidgetPublisher.snapshot(of: s, levelColors: ["111111", "222222", "333333", "444444", "555555"])
+        let tree = WidgetTree(snap)
+        XCTAssertEqual([a, b].map { tree.slot(of: $0.id) }, [0, 1])
+        XCTAssertEqual(kids.map { tree.slot(of: $0.id) }, [2, 3, 3, 5])   // counted on from B's; the third was picked
+        XCTAssertEqual(tree.path(to: kids[0].id).map(\.title), ["B", "0"])
+        XCTAssertTrue(tree.path(to: nil).isEmpty)
+        // Top-level items have no shade of their own; the others have.
+        XCTAssertEqual(ItemShade(try XCTUnwrap(tree.item(a.id))), ItemShade(state: "todo", holder: "human", top: true))
+    }
+
+    /// What is drawn inside a tile is what the widget shows when it is opened there: the same items, the same places.
+    func testNestIsTheNextLevelInMiniature() throws {
+        let (_, s) = try makeStore()
+        let top = s.create(title: "Top")
+        let big = s.create(title: "Big", parentID: top.id)
+        for i in 0..<9 { _ = s.create(title: "\(i)", parentID: big.id) }
+        _ = s.create(title: "Small", parentID: top.id)
+        let gone = s.create(title: "Gone", parentID: top.id)
+        s.update(gone) { $0.state = .done }
+        let snap = WidgetPublisher.snapshot(of: s), tree = WidgetTree(snap)
+        let rows = snap.outlineRows(root: top.id, depth: 1, showDone: false)
+        let nest = tree.nest(under: top.id, showDone: false, limit: 6, aspect: 2)
+        XCTAssertEqual(nest.map(\.weight), rows.map { WidgetTree.weight(count: $0.item.childCount) })
+        XCTAssertEqual(nest.count, 2)
+        XCTAssertEqual(nest[0].children.count, 6)          // the first page of what is under it
+        XCTAssertTrue(nest[0].children.allSatisfy { $0.children.isEmpty })
+        XCTAssertEqual(tree.nest(under: top.id, showDone: true, limit: 6, aspect: 2).map(\.done), [false, false, true])
+        // In a box of the page's shape, the pieces are where the page's tiles are.
+        let box = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let units = ConsoleDepth.arrange(nest.map(\.weight), aspect: 2)
+        let pieces = TileNest.boxes(nest, aspect: 2, in: box).filter { $0.depth == 1 }
+        for (unit, piece) in zip(units, pieces) {
+            let r = ConsoleDepth.place(unit, in: box, gutter: TileNest.gutter)
+            XCTAssertEqual(r.minX, piece.rect.minX, accuracy: 0.01)
+            XCTAssertEqual(r.maxY, piece.rect.maxY, accuracy: 0.01)
+        }
     }
 
     // MARK: Console Clock widget
