@@ -221,6 +221,8 @@ struct OutlineView: View {
         // History mode: what changed in the period, to mark on the rows below.
         let history: OutlineHistory? = historyOn ? OutlineHistory(store.history(since: historyPeriod.start())) : nil
         ScrollViewReader { proxy in
+        // The list, then three groups of modifiers, each a function of its own (see the note below `body`).
+        withRequests(proxy, withPanels(withPage(
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 outlineRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
@@ -275,6 +277,17 @@ struct OutlineView: View {
                 withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(old, anchor: .center) }
             }
         }
+        )))
+        }
+    }
+
+    // The parts of `body` below are functions of their own: each is type-checked by itself, which keeps the body
+    // (one long expression) quick to compile.
+
+    /// The page around the list: the calendar sheet, the work done when items change, the swipes, dropped files, and
+    /// what is behind it all.
+    private func withPage(_ content: some View) -> some View {
+        content
         // The calendar box in full. Choosing an item closes the sheet and goes to it in the outline.
         .sheet(isPresented: $agendaFull) {
             AgendaFullView(items: calendared) { id in agendaFull = false; sel.open(id) }
@@ -309,6 +322,11 @@ struct OutlineView: View {
         #else
         .navigationTitle("")
         #endif
+    }
+
+    /// The panels: import and export, outline files, the name of a saved view.
+    private func withPanels(_ content: some View) -> some View {
+        content
         .fileImporter(isPresented: $importing, allowedContentTypes: Importer.fileTypes, allowsMultipleSelection: true) { result in importFiles(result) }
         .fileExporter(isPresented: $exportingCSV, item: csvExport, contentTypes: [.commaSeparatedText], defaultFilename: exportName) { result in
             if case .failure(let e) = result { importFailure = e.localizedDescription }
@@ -334,6 +352,11 @@ struct OutlineView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+    }
+
+    /// What other screens ask of the outline (show an item, zoom, a new quick note), and the sheets and question they open.
+    private func withRequests(_ proxy: ScrollViewProxy, _ content: some View) -> some View {
+        content
         // Another screen (Inbox, Calendar) asked to show an item: make it visible and scroll to it.
         .onChange(of: sel.revealID) { _, id in reveal(id, proxy) }
         // A breadcrumb (in a full-screen result): zoom into that item.
@@ -355,11 +378,7 @@ struct OutlineView: View {
         } message: {
             Text(deleteAskMessage)
         }
-        }
     }
-
-    // The parts of `body` below are functions of their own: each is type-checked by itself, which keeps the body
-    // (one long expression) quick to compile.
 
     /// The rows of the outline: the grid, the zoomed item, or every top-level item; then the quick notes.
     @ViewBuilder
