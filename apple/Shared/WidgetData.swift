@@ -28,6 +28,8 @@ struct WidgetItem: Codable, Hashable, Identifiable, Sendable {
     var attachmentCount: Int
     /// Links to other items. Nil from an older app.
     var linkCount: Int? = nil
+    /// The palette place of the color picked for the item in the app. Nil: none, or from an older app.
+    var color: Int? = nil
 
     var isDone: Bool { state == "done" }
 }

@@ -494,6 +494,7 @@ struct MovePicker: View {
         let look = Appearance.shared
         let kids = Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } }
         let terms = self.terms
+        let colors = Store(ctx).itemColors()
         func matches(_ n: Node) -> Bool { let t = n.title.lowercased(); return terms.allSatisfy { t.contains($0) } }
         func subtreeMatches(_ n: Node) -> Bool { matches(n) || (kids[n.id] ?? []).contains { subtreeMatches($0) } }
         var out: [Row] = []
@@ -502,7 +503,7 @@ struct MovePicker: View {
             if !terms.isEmpty && !subtreeMatches(n) { return }
             let isOwn = own || n.id == nodeID
             let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
-            out.append(Row(node: n, depth: depth, color: look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling), isOwn: isOwn))
+            out.append(Row(node: n, depth: depth, color: look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling, picked: colors[n.id]), isOwn: isOwn))
             for c in kids[n.id] ?? [] { walk(c, depth + 1, own: isOwn) }
         }
         for top in kids[nil] ?? [] { walk(top, 0, own: false) }

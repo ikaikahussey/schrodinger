@@ -206,6 +206,8 @@ struct OutlineView: View {
         // The search index is rebuilt here, before anything reads it, whenever an item's text changed or an item
         // was added or removed since the last pass. Nothing changed: nothing is rebuilt.
         let _ = searchIndex.refresh(all)
+        // The colors picked for items, read once for the whole pass.
+        let _ = pickedColors.refresh(workspaceFiles)
         let kids = childrenMap
         let roots = kids[nil] ?? []
         let files = Dictionary(grouping: attachments.filter { $0.kind != .item }, by: \.nodeID)
@@ -914,7 +916,7 @@ struct OutlineView: View {
         let layout = XyloKeyboard.keys(count: rows.count, origin: origin, length: max(StatusBar.length, width - StatusBar.margin - 16))
         return rows.enumerated().map { i, r -> HarpKey in
             let n = r.node
-            let color = look.itemColor(depth: shownDepth(n), state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+            let color = look.itemColor(depth: shownDepth(n), state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, picked: pickedColors[n.id])
             return HarpKey(id: n.id, index: i, note: layout[i].note, sharp: layout[i].sharp, color: color, oval: r.oval, key: layout[i].frame)
         }
     }
@@ -1489,6 +1491,8 @@ struct OutlineView: View {
     /// The people on file (avatars on rows and tiles). People only tagged so far are filled in from their tag.
     private var peopleDirectory: PeopleDirectory { peopleCache.directory(files: workspaceFiles) }
     @State private var peopleCache = PeopleCache()
+    /// The colors picked for items in their Control Strip (refreshed at the start of `body`).
+    @State private var pickedColors = ItemColorCache()
     /// There is something to save: a search, a filter, a tag, or a zoom.
     private var canSaveView: Bool { !SavedView.isPlain(search: search, filter: filter.rawValue, tag: tagFilter, zoomID: zoomID) }
     /// The outline is showing exactly this saved view. A view whose zoomed item is gone counts as not zoomed.
@@ -1719,7 +1723,7 @@ struct OutlineView: View {
             : shape == .rectangle ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
-                placedTile(n, fill: tileColor(n, slot: childSlot(of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
+                placedTile(n, fill: tileColor(n, slot: childSlot(n, of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
             }
         }
         .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
@@ -1734,7 +1738,7 @@ struct OutlineView: View {
         }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
-            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
+            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(t.element, of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
         }
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
@@ -1798,19 +1802,21 @@ struct OutlineView: View {
 
     /// Which of the scheme's colors an item has in the Console, the same as a tile and as a page. At the top level,
     /// by position; below, by position too, counted on from its parent's, so an item's tiles are an assortment and
-    /// none has the color of the page it is on.
+    /// none has the color of the page it is on. A color picked for an item takes the place of the one by position.
     private func colorSlot(_ n: Node, kids: [UUID?: [Node]]) -> Int {
         var path: [Node] = [n]
         while let id = path[0].parentID, let up = store.node(id), path.count < 64 { path.insert(up, at: 0) }
         var slot: Int? = nil
         for x in path {
             let index = kids[x.parentID]?.firstIndex { $0.id == x.id } ?? 0
-            slot = childSlot(of: slot, index: index)
+            slot = childSlot(x, of: slot, index: index)
         }
         return slot ?? 0
     }
-    private func childSlot(of parent: Int?, index: Int) -> Int {
-        ConsoleDepth.colorSlot(parent: parent, index: index, colors: look.contextCount)
+    /// One item's slot, given its parent's: the one of the color picked for it, else by position.
+    private func childSlot(_ n: Node, of parent: Int?, index: Int) -> Int {
+        if let picked = pickedColors[n.id] { return look.colorSlot(showing: picked) }
+        return ConsoleDepth.colorSlot(parent: parent, index: index, colors: look.contextCount)
     }
     /// A tile's color: the scheme's color for its slot, strength by status, darkness by holder.
     private func tileColor(_ n: Node, slot: Int) -> Color {
@@ -2115,7 +2121,7 @@ struct OutlineView: View {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
-        let own = tint ?? look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling)
+        let own = tint ?? look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling, picked: pickedColors[n.id])
         // Filters hide non-matching items below the top level; a search hides non-matching top-level items too.
         let hidden = ((filter != .all || tagFilter != nil) && depth > 0 && n.id != zoomID || searching) && !subtreeMatches(n, kids: kids) && !pinnedNote(n)
         if hidden { return AnyView(EmptyView()) }
@@ -2140,7 +2146,7 @@ struct OutlineView: View {
                     attachments: files[n.id] ?? [],
                     links: links[n.id] ?? [],
                     suggestions: advice[n.id] ?? [],
-                    focusCard: focusCard, showsMark: showsMark && !focusCard)
+                    focusCard: focusCard, showsMark: showsMark && !focusCard, pickedColor: pickedColors[n.id])
                 // Rails: one per ancestor, and the item's own from under its mark while its children are on screen.
                 .background { RailLines(trail: trail, own: open && !children.isEmpty && !focusCard && showsMark ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
@@ -2716,6 +2722,8 @@ struct NodeRow: View {
     var focusCard = false
     /// The item's oval is drawn. Not in the Console grid, where tiles take its place.
     var showsMark = true
+    /// The palette place of the color picked for this item; nil: the color of its place in the outline.
+    var pickedColor: Int? = nil
     @Environment(\.openURL) private var openURL
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotos = false
@@ -2726,6 +2734,8 @@ struct NodeRow: View {
     @State private var showPrompt = false
     /// The people picker is up: people are being attached to this item, or taken off it.
     @State private var showPeople = false
+    /// The palette's swatches are up: a color is being picked for this item.
+    @State private var showColors = false
     /// The people on file, for the avatars (see `PeopleDirectory`).
     @Environment(\.peopleDirectory) private var peopleDirectory
     @State private var viewing: Attachment? = nil
@@ -3257,7 +3267,7 @@ struct NodeRow: View {
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
                 if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
         }
@@ -3446,7 +3456,7 @@ struct NodeRow: View {
     /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
     /// the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a prompt, weave); apply
     /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
-    /// item has some); the calendar; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
+    /// item has some); people; the calendar; the item's color; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
     /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Return in its text, or Esc).
     /// Side of the OK checkmark at the end of the controls.
@@ -3489,6 +3499,7 @@ struct NodeRow: View {
             FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
                 .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
                 .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
+            colorControl
             // +: a menu, opened by a tap. A new item below, a new child, attachments, a link to another item. An item
             // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
             // link yet; it can take attachments.
@@ -3537,6 +3548,18 @@ struct NodeRow: View {
         .frame(maxWidth: .infinity, minHeight: Self.okSize)   // the same height with and without the checkmark
         // The first glyph lines up with the text's left edge.
         .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    /// The item's color: a box with the scheme's palette. Lit while the item has a color of its own choosing.
+    private var colorControl: some View {
+        FieldIcon(systemImage: "paintpalette", on: pickedColor != nil, width: ItemField.compact) { commit(); showColors = true }
+            .help("Pick a color").accessibilityLabel("Color")
+            .popover(isPresented: $showColors, arrowEdge: .bottom) {
+                ItemColorPicker(node: node, picked: pickedColor) { place in
+                    withAnimation(.easeOut(duration: 0.2)) { store.setColor(place, for: node.id); store.save() }
+                    showColors = false
+                }
+                .presentationCompactAdaptation(.popover)
+            }
     }
     private var doneButton: some View {
         Button { doneItem(); store.save() } label: {
