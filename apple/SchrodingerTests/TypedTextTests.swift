@@ -26,9 +26,11 @@ final class TypedTextTests: XCTestCase {
         let (c, s) = try makeStore(); _ = c
         let p = s.create(title: "P")
         let n = s.create(title: "", parentID: p.id)
-        XCTAssertEqual(s.setTitle(typed: "Buy milk #done", on: n), "Buy milk")
+        XCTAssertEqual(s.setTitle(typed: "Buy milk #todo", on: n), "Buy milk")
         XCTAssertEqual(n.title, "Buy milk")
-        XCTAssertEqual(n.state, .done)
+        XCTAssertEqual(n.state, .todo)
+        XCTAssertEqual(s.setTitle(typed: "Buy milk #done", on: n), "Buy milk #done", "only the check box marks an item done")
+        XCTAssertEqual(n.state, .todo)
         XCTAssertEqual(s.setTitle(typed: "Read https://example.com/a now", on: n), "Read now")
         XCTAssertEqual(s.attachments(for: n.id).count, 1)
     }

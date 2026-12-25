@@ -12,7 +12,7 @@ enum Assignee: String, Codable, CaseIterable, Identifiable {
 }
 
 enum TaskState: String, Codable, CaseIterable, Identifiable {
-    /// No status set (the default for new items). Treated like `todo` wherever work is picked up.
+    /// No status set (the default for new items): an ordinary item, not a to-do. Work is picked up from it as from `todo`.
     case unset = "none"
     case todo, in_progress, blocked, review, done
     var id: String { rawValue }
@@ -82,8 +82,9 @@ enum Tags {
         if let c = cur, !c.isEmpty { out.append(c) }
         return out.map { $0.lowercased() }
     }
-    /// Tags that set an item's status when typed in its title (and are then removed from the text).
-    static let status: [String: TaskState] = ["done": .done, "doing": .in_progress, "blocked": .blocked, "todo": .todo]
+    /// Tags that set an item's status when typed in its title (and are then removed from the text). None marks an item
+    /// done: only its check box does. `#todo` makes it a to-do.
+    static let status: [String: TaskState] = ["doing": .in_progress, "blocked": .blocked, "todo": .todo]
 }
 
 enum Actor: String, Codable { case human, ai, harness }
@@ -129,7 +130,9 @@ final class Node {
     var isProject: Bool { parentID == nil }
     var projectStatus: ProjectStatus { get { ProjectStatus(rawValue: projectStatusRaw) ?? .active } set { projectStatusRaw = newValue.rawValue } }
     var assignee: Assignee { get { Assignee(rawValue: assigneeRaw) ?? .unassigned } set { assigneeRaw = newValue.rawValue } }
-    var state: TaskState { get { TaskState(rawValue: stateRaw) ?? .unset } set { stateRaw = newValue.rawValue } }
+    /// Its status. Setting one that says nothing of whether the item is a to-do (in progress, blocked, review) leaves it
+    /// one, or not one, as it was (see Store/Todo.swift).
+    var state: TaskState { get { TaskState(stored: stateRaw) ?? .unset } set { stateRaw = newValue.stored(todo: isTodo) } }
     var aiStatus: AIStatus { get { AIStatus(rawValue: aiStatusRaw) ?? .pending } set { aiStatusRaw = newValue.rawValue } }
     /// Shared task whose AI part is done and which the human still has to finish.
     /// Every tag on the item: hashtags and @people in its title and notes (and, for a project, its goal).

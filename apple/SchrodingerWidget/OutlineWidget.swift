@@ -170,7 +170,7 @@ struct OutlineWidgetView: View {
     }
 }
 
-/// One item: its mark (tap: check off), its text (tap: open in the app), its date, and a chevron into its children.
+/// One item: its mark (with a check box on a to-do; tap: check off), its text (tap: open in the app), its date, and a chevron into its children.
 struct OutlineRowView: View {
     let row: WidgetSnapshot.Row
     let model: OutlineModel
@@ -181,10 +181,16 @@ struct OutlineRowView: View {
     var body: some View {
         HStack(spacing: compact ? 4 : 6) {
             if row.indent > 0 { Color.clear.frame(width: CGFloat(row.indent) * (compact ? 8 : 14), height: 1) }
-            Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
-                WidgetMark(item: item, color: model.listColor(for: row), compact: compact)
+            // A to-do's mark is its check box; any other item's mark opens the item, as its text does.
+            if item.isTodo {
+                Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) { mark }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.isDone ? "Done" : "Not done")
+            } else if compact {
+                mark
+            } else {
+                Link(destination: WidgetLink.item(item.id)) { mark }
             }
-            .buttonStyle(.plain)
             if compact {
                 rowText
             } else {
@@ -201,6 +207,8 @@ struct OutlineRowView: View {
         }
         .frame(minHeight: compact ? 20 : 24)
     }
+
+    private var mark: some View { WidgetMark(item: item, color: model.listColor(for: row), compact: compact) }
 
     private var rowText: some View {
         HStack(spacing: 4) {
@@ -219,8 +227,8 @@ struct OutlineRowView: View {
     }
 }
 
-/// The item's mark, as in the app: an oval in its level's color, pale when no status is set, faded with a check when
-/// done, holding the count of its children.
+/// The item's mark, as in the app: an oval in its level's color, pale when no status is set, faded when done, holding a
+/// to-do's check box at its left end and the count of its children.
 struct WidgetMark: View {
     let item: WidgetItem
     let color: Color
@@ -231,13 +239,18 @@ struct WidgetMark: View {
             Capsule().fill(color.opacity(strength))
             if item.state == "blocked" { Capsule().strokeBorder(Color.primary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2, 2])) }
             if item.state == "review" { Capsule().strokeBorder(Color.primary.opacity(0.6), lineWidth: 1) }
-            if item.isDone {
-                Image(systemName: "checkmark").font(.system(size: compact ? 8 : 9, weight: .heavy)).foregroundStyle(.white)
-            } else if item.childCount > 0 {
-                Text(item.childCount > 999 ? "\(item.childCount / 1000)k" : "\(item.childCount)")
-                    .font(.system(size: compact ? 8 : 9, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
+            HStack(spacing: 2) {
+                if item.isTodo {
+                    Image(systemName: item.isDone ? "checkmark.square.fill" : "square").font(.system(size: compact ? 8 : 10, weight: .heavy))
+                }
+                if item.childCount > 0 && !(compact && item.isTodo) {
+                    Text(item.childCount > 999 ? "\(item.childCount / 1000)k" : "\(item.childCount)")
+                        .font(.system(size: compact ? 8 : 9, weight: .bold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
             }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 2)
         }
         .frame(width: compact ? 20 : 26, height: compact ? 13 : 15)
         .contentShape(Rectangle().inset(by: -6))

@@ -146,7 +146,7 @@ struct OutlineFile: Codable, Equatable, Sendable {
             next[parent, default: 0] += 1
             n.id = it.id
             n.notes = it.notes
-            n.state = TaskState(rawValue: it.state) ?? .unset
+            n.stateRaw = TaskState(stored: it.state) == nil ? TaskState.unset.rawValue : it.state
             if parent != nil, let a = it.assignee.flatMap(Assignee.init(rawValue:)) { n.assignee = a }
             n.aiStatus = AIStatus(rawValue: it.aiStatus) ?? .pending
             n.collapsed = it.collapsed

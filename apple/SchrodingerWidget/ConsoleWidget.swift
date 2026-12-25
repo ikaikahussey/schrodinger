@@ -130,7 +130,7 @@ struct ConsoleTilesView: View {
 
 /// One tile, drawn as the app's (`ConsoleTile`): its color at `TileNest.opacity`, the items under it inside it as
 /// pieces of the same color; the title at the top, in the app's typeface, the same size on every tile; along the
-/// bottom its circle (tap: check off), date, status marks, the number of items under it, attachments, links and
+/// bottom a to-do's check box (tap: check off), date, status marks, the number of items under it, attachments, links and
 /// notes, and under that a hairline of how many of its items are done.
 struct ConsoleWidgetTile: View {
     let item: WidgetItem
@@ -152,9 +152,9 @@ struct ConsoleWidgetTile: View {
     private var vPad: CGFloat { titleSize < 15 ? 5 : 7 }
     private var circle: CGFloat { titleSize < 15 ? 11 : 12 }
     private static let rowHeight: CGFloat = 13
-    /// Room for the bottom row under a line of title. A lower tile is one line: title, count, circle.
+    /// Room for the bottom row under a line of title. A lower tile is one line: title, count, check box.
     private var showsRow: Bool { size.height >= vPad * 2 + titleSize * 1.38 + 1 + Self.rowHeight }
-    private var checkable: Bool { size.width > 44 && size.height >= 20 }
+    private var checkable: Bool { item.isTodo && size.width > 44 && size.height >= 20 }
 
     var body: some View {
         let fill = tileColor(item, in: model.tree)
@@ -183,7 +183,7 @@ struct ConsoleWidgetTile: View {
     /// Checks the item off: at the start of the bottom row, or at the end of a tile of one line.
     private func check(_ ink: Color) -> some View {
         Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
-            Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+            Image(systemName: item.isDone ? "checkmark.square.fill" : "square")
                 .font(.system(size: circle, weight: .bold))
                 .foregroundStyle(ink.opacity(item.isDone ? 1 : 0.75))
                 .frame(width: circle, height: Self.rowHeight)
@@ -223,7 +223,7 @@ struct ConsoleWidgetTile: View {
                     }
                     .font(Self.rowFont)
                     .fixedSize()
-                    if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
+                    if checkable { Color.clear.frame(width: circle, height: 1) }   // the box's place
                 }
                 .frame(maxHeight: .infinity)
             }
@@ -267,7 +267,7 @@ struct ConsoleWidgetTile: View {
 
     private func row(due: Bool, marks: Bool, badges: Bool) -> some View {
         HStack(spacing: compact ? 4 : 6) {
-            if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
+            if checkable { Color.clear.frame(width: circle, height: 1) }   // the box's place
             dateAndMarks(due: due, marks: marks).fixedSize()
             Spacer(minLength: 0)
             Group {

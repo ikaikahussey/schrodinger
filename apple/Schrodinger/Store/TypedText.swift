@@ -8,7 +8,7 @@ struct TypedTitle: Equatable {
     var assignee: Assignee? = nil
     var state: TaskState? = nil
 
-    /// `@ai @me @both @none` say who holds the item and `#done #doing #blocked #todo` set its status: both are applied
+    /// `@ai @me @both @none` say who holds the item and `#doing #blocked #todo` set its status: both are applied
     /// and removed from the text. Any other #tag or @name stays in it (a tag to search by; a person).
     init(_ typed: String) {
         var t = typed.trimmingCharacters(in: .whitespaces)

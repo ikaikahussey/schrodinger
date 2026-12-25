@@ -125,9 +125,21 @@ struct WidgetHeader: View {
         let m = model
         HStack(spacing: compact ? 4 : 6) {
             if compact { compactBack } else { path }
+            // The item shown is a to-do: its check box, beside its title card.
+            if let level = m.level.flatMap({ m.s.item($0) }), level.isTodo {
+                Button(intent: ToggleItemDoneIntent(itemID: level.id, done: !level.isDone)) {
+                    Image(systemName: level.isDone ? "checkmark.square.fill" : "square")
+                        .font(.system(size: compact ? 13 : 16, weight: .bold))
+                        .foregroundStyle(page.ink(on: page.color))
+                        .contentShape(Rectangle().inset(by: -5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(level.isDone ? "Done" : "Not done")
+            }
             if let title = m.title {
-                if compact { card(title) }
-                else { Link(destination: m.level.map(WidgetLink.item) ?? WidgetLink.app) { card(title) } }
+                let done = m.level.flatMap { m.s.item($0)?.isDone } ?? false
+                if compact { card(title, done: done) }
+                else { Link(destination: m.level.map(WidgetLink.item) ?? WidgetLink.app) { card(title, done: done) } }
             }
             if !compact {
                 let c = m.counts
@@ -165,8 +177,8 @@ struct WidgetHeader: View {
     }
 
     /// The title on the page color, whatever the screen's color is behind it.
-    private func card(_ title: String) -> some View {
-        Text(title)
+    private func card(_ title: String, done: Bool) -> some View {
+        Text(title).strikethrough(done)
             .font(appFont(model.s, size: compact ? 12 : 15, relativeTo: compact ? .caption : .subheadline))
             .foregroundStyle(.primary)
             .padding(.horizontal, compact ? 6 : 9)

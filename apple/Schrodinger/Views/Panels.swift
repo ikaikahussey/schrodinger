@@ -61,7 +61,7 @@ struct BatchView: View {
                 Section("\(g.tag)  \(g.tasks.count)") {
                     ForEach(g.tasks, id: \.0.id) { t, project in
                         HStack {
-                            Button { Store(ctx).update(t) { $0.state = $0.state == .done ? .todo : .done }; Store(ctx).save() } label: { Image(systemName: t.state == .done ? "checkmark.square.fill" : "square") }.buttonStyle(.plain)
+                            TodoBox(node: t, touch: 24)
                             VStack(alignment: .leading) { Text(t.title); Text(project.title).font(.caption).foregroundStyle(.secondary) }
                             Spacer()
                             Chip(text: t.assignee.label, color: t.assignee == .ai ? .blue : t.assignee == .shared ? .purple : .green)

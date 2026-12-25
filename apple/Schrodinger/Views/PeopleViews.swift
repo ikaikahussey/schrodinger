@@ -382,12 +382,13 @@ struct PersonDetail: View {
     }
 
     @ViewBuilder private func itemRow(_ n: Node) -> some View {
+        HStack(spacing: 6) {
+        TodoBox(node: n, touch: 28)
         Button {
             let id = n.id
             sel.open(id)
         } label: {
             HStack {
-                Image(systemName: n.state == .done ? "checkmark.circle.fill" : "circle").foregroundStyle(Color.ink.opacity(0.4))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(n.title.isEmpty ? "Untitled" : n.title).foregroundStyle(Color.ink).strikethrough(n.state == .done).lineLimit(2)
                     if let due = n.due { Text(due.agendaLabel).font(.caption).foregroundStyle(.secondary) }
@@ -397,6 +398,7 @@ struct PersonDetail: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        }
     }
 
     /// The person as on file (or as tagged), with `patch` applied, saved.

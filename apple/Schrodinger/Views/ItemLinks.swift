@@ -29,6 +29,7 @@ struct ItemLinkList: View {
             ForEach(live) { l in
                 let name = l.item.title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled" : l.item.title
                 HStack(spacing: 2) {
+                    TodoBox(node: l.item, size: 14, touch: 26)
                     Button { onOpen(l.item) } label: {
                         HStack(spacing: 5) {
                             Image(systemName: ItemLink.symbol).font(.system(size: 10, weight: .semibold))
@@ -166,9 +167,8 @@ struct LinkPicker: View {
     private func row(_ r: Row, isLinked: Bool, files: [Attachment], itemLinks: Int) -> some View {
         let n = r.node
         let isSelf = n.id == nodeID
-        let leaf = !n.isProject && !r.hasChildren
-        let checkable = n.due != nil && leaf
-        let done = n.state == .done && leaf
+        let checkable = n.isTodo
+        let done = n.isChecked
         let untitled = n.title.trimmingCharacters(in: .whitespaces).isEmpty
         let notes = n.isProject ? n.goal : n.notes
         let indicators = MarkIndicator.present(hasDate: n.due != nil,
@@ -176,7 +176,7 @@ struct LinkPicker: View {
                                                webLinks: files.filter { $0.kind == .link }.count, itemLinks: itemLinks,
                                                photos: files.filter { $0.kind == .photo }.count,
                                                files: files.filter { $0.kind == .file }.count, checkable: checkable)
-        let boxTint: Color = n.state == .todo || n.state == .in_progress || n.state == .done ? .canvas : r.color
+        let boxTint = CheckBox.tint(n, color: r.color)
         // The item being linked cannot be picked, and neither can an item with no text (it would have no name).
         // In move mode an item with no text can take the attachment; the item it is on cannot.
         let pickable = !isSelf && (moving != nil || !untitled)

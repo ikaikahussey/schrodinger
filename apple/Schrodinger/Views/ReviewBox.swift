@@ -54,6 +54,8 @@ struct ReviewBox: View {
         // Reading a deleted model traps; the box can render once more after an item is deleted.
         if n.isDeleted || n.modelContext == nil { EmptyView() } else {
             let new = fresh.contains(n.id)
+            HStack(spacing: 4) {
+            TodoBox(node: n, size: 14, touch: rowHeight)
             Button { onOpen(n.id) } label: {
                 HStack(spacing: 10) {
                     Text(new ? "New" : "Review").font(Appearance.shared.font.font(.caption, weight: .semibold))
@@ -69,6 +71,7 @@ struct ReviewBox: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel((new ? "New result to review: " : "To review: ") + (n.title.isEmpty ? "New item" : n.title))
+            }
         }
     }
 
