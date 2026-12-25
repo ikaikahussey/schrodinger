@@ -3122,10 +3122,13 @@ struct NodeRow: View {
                 .onKeyPress(.downArrow, phases: .down) { p in if p.modifiers.contains(.option) { commit(); onKey(.altDown); return .handled }; return .ignored }
                 .onKeyPress(.return, phases: .down) { p in if p.modifiers.contains(.shift) { commit(); openNote(); return .handled }; return .ignored }
                 #endif
+            // Not on the Console's title card: the item is already the page, and the path and the back button lead out.
+            if !focusCard {
             FieldIcon(systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", width: ItemField.compact) { commit(); onZoom() }
                 .disabled(!zoomed && title.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help(zoomed ? "Zoom back out" : "Focus on this item")
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
+            }
             }
                 if focusCard, let due = node.due { focusDate(due) }
                 controlRow
