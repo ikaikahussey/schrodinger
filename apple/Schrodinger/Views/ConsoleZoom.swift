@@ -146,7 +146,7 @@ struct ConsolePinchGesture: UIGestureRecognizerRepresentable {
 
 // MARK: - The path
 
-/// The path in the header of the grid: the whole outline, then each item down to the one on screen, which is always
+/// The path in the header of the grid: the whole outline (the app's icon), then each item down to the one on screen, which is always
 /// the last and is the page's title. Tap one above it to move up to it; tap the title to open its item (notes, date,
 /// the AI…), and again to close it. (Moving down is tapping a tile.)
 struct ConsolePath: View {
@@ -166,7 +166,7 @@ struct ConsolePath: View {
     var body: some View {
         let here = steps.firstIndex { $0.id == current } ?? -1
         WrapLayout(spacing: 6) {
-            crumb(at: -1, here: here, id: nil, fill: Color.ink, label: "Whole outline") { Image(systemName: "square.grid.2x2.fill") }
+            crumb(at: -1, here: here, id: nil, fill: Color.ink, label: "Whole outline") { CatLogo().frame(width: 26, height: 26) }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 let name = step.title.isEmpty ? "Untitled" : step.title
                 crumb(at: i, here: here, id: step.id, fill: step.color, label: name) {
