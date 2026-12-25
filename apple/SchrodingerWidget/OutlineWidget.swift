@@ -22,7 +22,7 @@ struct OutlineEntry: TimelineEntry {
         }
     }
     /// Drawn dark whatever the system setting: the Console look, or a scheme that is always dark.
-    var dark: Bool { setup.colors == .app ? (console || snapshot?.darkTheme == true) : setup.colors.dark }
+    var dark: Bool { setup.dark(snapshot, console: console) }
 }
 
 struct OutlineProvider: AppIntentTimelineProvider {
@@ -40,7 +40,7 @@ struct OutlineProvider: AppIntentTimelineProvider {
         let setup = WidgetSetupValues(configuration)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
         // The widget's own Colors replace the app's level colors.
-        if let levels = setup.colors.levels { snap?.levelColors = levels }
+        if let suite = setup.colors.suite { snap?.use(suite) }
         return OutlineEntry(date: Date(), snapshot: snap, setup: setup, place: WidgetVault.place(for: setup.key))
     }
 }
@@ -49,7 +49,7 @@ struct OutlineWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "OutlineWidget", intent: OutlineWidgetSetup.self, provider: OutlineProvider()) { entry in
             OutlineWidgetView(entry: entry)
-                .modifier(DarkIf(on: entry.dark, background: entry.setup.colors.background))
+                .modifier(DarkIf(on: entry.dark, canvas: entry.snapshot?.canvas))
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
@@ -109,20 +109,21 @@ struct OutlineModel {
     /// An item's color: by level with the app's colors; with the widget's own Colors, each item on screen takes the
     /// next color of the scheme, so neighbors differ.
     func color(for row: WidgetSnapshot.Row, at index: Int) -> Color {
-        setup.colors.levels == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
+        setup.colors.suite == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
     }
     /// Open items in the list, and all of them.
     var counts: (open: Int, all: Int) { let r = allRows; return (r.filter { !$0.item.isDone }.count, r.count) }
 }
 
-/// The Console look and an always-dark scheme draw on black in dark mode; otherwise the system's background.
+/// A palette draws on its own page color, light or dark. Without one, the Console look draws on black in dark mode and
+/// the rest on the system's background.
 struct DarkIf: ViewModifier {
     let on: Bool
-    /// The widget's own Colors' background, in place of black or the system's.
-    var background: LinearGradient? = nil
+    /// The palette's page color (hex), in place of black or the system's.
+    var canvas: String? = nil
     func body(content: Content) -> some View {
-        if let background {
-            content.environment(\.colorScheme, on ? .dark : .light).containerBackground(background, for: .widget)
+        if let canvas {
+            content.environment(\.colorScheme, on ? .dark : .light).containerBackground(Color(widgetHex: canvas), for: .widget)
         } else if on {
             content.environment(\.colorScheme, .dark).containerBackground(Color.black, for: .widget)
         } else {
@@ -221,7 +222,7 @@ struct WidgetHeader: View {
             if !compact {
                 Link(destination: WidgetLink.newNote) {
                     Image(systemName: "plus").font(.caption.weight(.bold))
-                        .foregroundStyle(console ? Color.black : Color.accentColor)
+                        .foregroundStyle(console ? inkColor(on: consoleAccent(m.s)) : Color.accentColor)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(console ? consoleAccent(m.s) : Color.accentColor.opacity(0.18)))
                 }

@@ -95,6 +95,11 @@ struct WidgetSetupValues: Hashable, Sendable {
     /// Names the setup in the widget's saved place (see `WidgetPlace`).
     var key: String { "\(view.rawValue)|\(start?.uuidString ?? "all")|\(showDone ? 1 : 0)" }
 
+    /// Drawn dark whatever the system setting: as the palette's page is; without one, for the Console look.
+    func dark(_ s: WidgetSnapshot?, console: Bool) -> Bool {
+        s?.canvas != nil ? s?.darkTheme == true : console || s?.darkTheme == true
+    }
+
     init(view: WidgetViewKind = .outline, start: UUID? = nil, showDone: Bool = false, look: WidgetLook = .app, colors: WidgetColors = .app) {
         self.view = view; self.start = start; self.showDone = showDone; self.look = look; self.colors = colors
     }

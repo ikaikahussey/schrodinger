@@ -135,6 +135,7 @@ struct ContentView: View {
         #endif
         // Back in the foreground: time has passed, so the badge and the next notifications are brought up to date.
         .onChange(of: scenePhase) { _, p in
+            if p == .active { Appearance.shared.refreshDay() }
             if p == .active { Task { await Reminders.syncAll(container: AppData.container) } }
             // The widget: bring in what was checked off on it, and leave it showing the outline as it is now.
             if p == .active || p == .background { WidgetPublisher.applyPendingAndPublish() }

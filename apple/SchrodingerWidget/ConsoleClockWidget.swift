@@ -40,7 +40,7 @@ struct ConsoleClockProvider: AppIntentTimelineProvider {
     private func entries(for configuration: ConsoleClockSetup, preview: Bool, minutes: Int) -> [ConsoleClockEntry] {
         let setup = WidgetSetupValues(view: .outline, start: nil, showDone: configuration.showDone, look: .console, colors: configuration.colors)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
-        if let levels = setup.colors.levels { snap?.levelColors = levels }
+        if let suite = setup.colors.suite { snap?.use(suite) }
         return ConsoleClock.ticks(from: Date(), minutes: minutes).map { ConsoleClockEntry(date: $0, snapshot: snap, setup: setup) }
     }
 }
@@ -49,7 +49,7 @@ struct ConsoleClockWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "ConsoleClockWidget", intent: ConsoleClockSetup.self, provider: ConsoleClockProvider()) { entry in
             ConsoleClockView(entry: entry)
-                .modifier(DarkIf(on: entry.setup.colors == .app || entry.setup.colors.dark, background: entry.setup.colors.background))
+                .modifier(DarkIf(on: entry.setup.dark(entry.snapshot, console: true), canvas: entry.snapshot?.canvas))
         }
         .configurationDisplayName("Console Clock")
         .description("The time and date, and the top items of your outline. Tap the date to open Calendar.")
