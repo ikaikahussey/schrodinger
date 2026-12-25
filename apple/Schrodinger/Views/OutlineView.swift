@@ -1844,10 +1844,28 @@ struct OutlineView: View {
         let tile = ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, page: page, info: info,
                         people: peopleDirectory.people(on: n),
                         editor: typed ? AnyView(TileTitleField(node: n, store: store, focused: $focused, editRequest: $editRequest, saveRequest: sel.saveRequest,
-                                                               holdsMore: holdsMore, onDone: { endEdit() }, onNew: { addTile(after: n) })) : nil)
+                                                               holdsMore: holdsMore, onDone: { endEdit() }, onNew: { addTile(after: n) })) : nil,
+                        offersTitleFor: n.id)
         return Group {
             if typed { tile } else {
                 Button { if !tileGestureActive { zoom(to: n.id) } } label: { tile }.buttonStyle(ConsoleTileButtonStyle())
+            }
+        }
+        // The title does not fit: a shorter one is offered on the tile (Views/TileTitle.swift).
+        .overlayPreferenceValue(TileTitleOfferKey.self) { offer in
+            if let offer {
+                GeometryReader { g in
+                    let r = g[offer.bounds]
+                    TileTitleBar(text: offer.text) {
+                        guard !tileGestureActive else { return }
+                        withAnimation(.snappy(duration: 0.22)) { store.shorten(n, from: n.title, to: offer.text) }
+                    } dismiss: {
+                        guard !tileGestureActive else { return }
+                        withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id) }
+                    }
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                }
             }
         }
         // The tile a dragged tile would go into if let go now: ringed, a little bigger.

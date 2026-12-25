@@ -181,6 +181,8 @@ final class Appearance {
     /// List or Console grid. Independent of the color scheme.
     var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
     /// The Console grid's tiles: rounded or rectangles (ConsoleGrid.swift).
+    /// Console tiles offer a shorter title when an item's does not fit (`TitleSuggestions`).
+    var suggestTitles: Bool { didSet { d.set(suggestTitles, forKey: "suggestTileTitles") } }
     var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
     var rowPadding: CGFloat { compactRows ? 2 : 6 }
@@ -213,6 +215,7 @@ final class Appearance {
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         compactRows = d.bool(forKey: "compactRows")
+        suggestTitles = d.object(forKey: "suggestTileTitles") as? Bool ?? true
         tileShape = ConsoleTileShape(saved: d.string(forKey: "consoleTileShape"))
         textScale = (d.object(forKey: "textScale") as? Double).map { CGFloat($0) } ?? 1
         let env = EnvironmentValues()
