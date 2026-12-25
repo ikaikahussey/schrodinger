@@ -106,5 +106,6 @@ struct TileTitleBar: View {
         .font(.system(.caption2, design: .default, weight: .bold).width(.condensed))
         .foregroundStyle(Color.ink)
         .background(Color.canvas.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+        .onPageColor()
     }
 }
