@@ -32,9 +32,6 @@ struct OutlineView: View {
     @State private var consoleWidth: CGFloat = 340
     /// Console grid: where the levels on screen are in the zoom that is running (ConsoleZoom.swift).
     @State private var camera = ConsoleCamera()
-    /// Console grid: the furthest path the page has been down, from the top level (the header's path shows all of it,
-    /// so what was moved out of can be moved back into).
-    @State private var consoleTrail: [UUID] = []
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
     @State private var tileDrag: TileDragState? = nil
     @State private var tileResize: TileResizeState? = nil
@@ -1085,7 +1082,6 @@ struct OutlineView: View {
         if let id, id == Node.quickNotesID || (store.node(id).map { store.isInQuickNotes($0) } ?? false) { return }
         if recording { zoomHistory.visit(from: zoomID, to: id) }
         endEdit()
-        consoleTrail = trailNow(movingTo: id)
         if gridShown { aimCamera(from: zoomID, to: id) }
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
@@ -1560,9 +1556,9 @@ struct OutlineView: View {
         let level = zoomed == nil ? 0 : 1
         // Paused and archived projects don't run: zoomed in, every item here is in the zoomed item's project.
         let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
-        let trail = trailNow(movingTo: zoomed?.id)
+        let trail = path(to: zoomed?.id)
         VStack(alignment: .leading, spacing: 10) {
-            // The path: up to any item above, or back down to where the page was.
+            // The path: tap any item above to move up to it.
             if !trail.isEmpty {
                 consolePath(trail, zoomed: zoomed, kids: kids)
                     .padding(.leading, Self.gridIndent)
@@ -1673,18 +1669,12 @@ struct OutlineView: View {
         return ConsolePath(steps: steps, current: zoomed?.id, go: { id in if !tileGestureActive { zoom(to: id) } })
     }
 
-    /// The header's path with `id` on screen: the furthest path the page has been down, while `id` is on it and its
-    /// items are still where they were; otherwise the path to `id`.
-    private func trailNow(movingTo id: UUID?) -> [UUID] {
+    /// The items from the top level down to `id`, `id` last. Empty for the whole outline.
+    private func path(to id: UUID?) -> [UUID] {
         var path: [UUID] = []
         var next = id
         while let x = next, path.count < 64 { path.insert(x, at: 0); next = store.node(x)?.parentID }
-        var old: [UUID] = []
-        for x in consoleTrail {
-            guard let n = store.node(x), n.parentID == old.last else { break }   // deleted or moved since
-            old.append(x)
-        }
-        return ConsolePath.trail(old, movingTo: path)
+        return path
     }
 
     /// The color of a zoomed item's page: the item's own, as its tile had on the level above.

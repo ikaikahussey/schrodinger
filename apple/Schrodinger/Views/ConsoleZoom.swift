@@ -146,8 +146,8 @@ struct ConsolePinchGesture: UIGestureRecognizerRepresentable {
 
 // MARK: - The path
 
-/// The path in the header of the grid: the whole outline, then each item down to the one on screen, then, dimmed, the
-/// items further down that the page was in before it moved out. Tap any of them to move there, up or down.
+/// The path in the header of the grid: the whole outline, then each item down to the one on screen, which is always
+/// the last. Tap any of them to move up to it. (Moving down is tapping a tile.)
 struct ConsolePath: View {
     struct Step: Identifiable, Equatable {
         let id: UUID
@@ -158,12 +158,6 @@ struct ConsolePath: View {
     /// The item on screen (nil: the whole outline).
     let current: UUID?
     let go: (UUID?) -> Void
-
-    /// The path to show after moving to the item at the end of `path`: the old one while `path` is part of it (moving
-    /// up, or back down it), otherwise `path`.
-    nonisolated static func trail(_ old: [UUID], movingTo path: [UUID]) -> [UUID] {
-        old.starts(with: path) ? old : path
-    }
 
     var body: some View {
         let here = steps.firstIndex { $0.id == current } ?? -1
@@ -184,23 +178,22 @@ struct ConsolePath: View {
         .accessibilityLabel("Path")
     }
 
-    /// One step, in its item's color: solid for the one on screen, tinted for those above it, an outline for those below.
+    /// One step, in its item's color: solid for the one on screen, tinted for those above it.
     private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
-        let isHere = i == here, below = i > here
+        let isHere = i == here
         return Button { if !isHere { go(id) } } label: {
             content()
                 .font(PanelPalette.label(.subheadline))
-                .foregroundStyle(isHere ? (id == nil ? Color.canvas : PanelPalette.text(on: fill)) : Color.ink.opacity(below ? 0.55 : 1))
+                .foregroundStyle(isHere ? (id == nil ? Color.canvas : PanelPalette.text(on: fill)) : Color.ink)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 40, minHeight: 34)
-                .background { Capsule().fill(fill.opacity(isHere ? 1 : below ? 0 : id == nil ? 0.15 : 0.4)) }
-                .overlay { if below { Capsule().strokeBorder(fill.opacity(0.7), lineWidth: 1.5) } }
+                .background { Capsule().fill(fill.opacity(isHere ? 1 : id == nil ? 0.15 : 0.4)) }
                 .contentShape(Capsule())
         }
         .buttonStyle(ConsoleTileButtonStyle())
-        .help(isHere ? label : (below ? "Down to " : "Up to ") + label)
+        .help(isHere ? label : "Up to " + label)
         .accessibilityLabel(label)
-        .accessibilityHint(isHere ? "" : below ? "Moves down to it" : "Moves up to it")
+        .accessibilityHint(isHere ? "" : "Moves up to it")
         .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 }
