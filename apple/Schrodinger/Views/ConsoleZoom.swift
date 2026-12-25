@@ -143,3 +143,105 @@ struct ConsolePinchGesture: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+// MARK: - The path
+
+/// The path in the header of the grid: the whole outline, then each item down to the one on screen, then, dimmed, the
+/// items further down that the page was in before it moved out. Tap any of them to move there, up or down.
+struct ConsolePath: View {
+    struct Step: Identifiable, Equatable {
+        let id: UUID
+        let title: String
+    }
+    let steps: [Step]
+    /// The item on screen (nil: the whole outline).
+    let current: UUID?
+    let fill: Color
+    let go: (UUID?) -> Void
+
+    /// The path to show after moving to the item at the end of `path`: the old one while `path` is part of it (moving
+    /// up, or back down it), otherwise `path`.
+    nonisolated static func trail(_ old: [UUID], movingTo path: [UUID]) -> [UUID] {
+        old.starts(with: path) ? old : path
+    }
+
+    var body: some View {
+        let here = steps.firstIndex { $0.id == current } ?? -1
+        WrapLayout(spacing: 6) {
+            crumb(at: -1, here: here, id: nil, label: "Whole outline") { Image(systemName: "square.grid.2x2.fill") }
+            ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
+                let name = step.title.isEmpty ? "Untitled" : step.title
+                crumb(at: i, here: here, id: step.id, label: name) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
+                        Text(name).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Path")
+    }
+
+    /// One step: solid for the one on screen, tinted for those above it, an outline for those below.
+    private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, label: String, @ViewBuilder content: () -> Label) -> some View {
+        let isHere = i == here, below = i > here
+        return Button { if !isHere { go(id) } } label: {
+            content()
+                .font(PanelPalette.label(.subheadline))
+                .foregroundStyle(isHere ? PanelPalette.text(on: fill) : Color.ink.opacity(below ? 0.55 : 1))
+                .padding(.horizontal, 12)
+                .frame(minWidth: 40, minHeight: 34)
+                .background { Capsule().fill(fill.opacity(isHere ? 1 : below ? 0 : 0.35)) }
+                .overlay { if below { Capsule().strokeBorder(Color.ink.opacity(0.25), lineWidth: 1) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(ConsoleTileButtonStyle())
+        .help(isHere ? label : (below ? "Down to " : "Up to ") + label)
+        .accessibilityLabel(label)
+        .accessibilityHint(isHere ? "" : below ? "Moves down to it" : "Moves up to it")
+        .accessibilityAddTraits(isHere ? .isSelected : [])
+    }
+}
+
+/// Views side by side, going on to a new line when the width runs out. (Not a sideways scroll: a sideways swipe on
+/// the page goes up a level.)
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+
+    /// Where views of these sizes go in `width`, and the size they take together.
+    static func arrange(_ sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> (origins: [CGPoint], size: CGSize) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for s in sizes {
+            if x > 0 && x + s.width > width { x = 0; y += line + spacing; line = 0 }
+            origins.append(CGPoint(x: x, y: y))
+            widest = max(widest, x + s.width)
+            x += s.width + spacing
+            line = max(line, s.height)
+        }
+        return (origins, CGSize(width: widest, height: y + line))
+    }
+
+    /// Each view at its own size, but never wider than a line.
+    private func sizes(_ subviews: Subviews, width: CGFloat) -> [CGSize] {
+        subviews.map {
+            let s = $0.sizeThatFits(.unspecified)
+            return s.width > width ? $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) : s
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        return Self.arrange(sizes(subviews, width: width), width: width, spacing: spacing).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(subviews, width: bounds.width)
+        let origins = Self.arrange(sizes, width: bounds.width, spacing: spacing).origins
+        for (i, v) in subviews.enumerated() {
+            v.place(at: CGPoint(x: bounds.minX + origins[i].x, y: bounds.minY + origins[i].y), proposal: ProposedViewSize(sizes[i]))
+        }
+    }
+}

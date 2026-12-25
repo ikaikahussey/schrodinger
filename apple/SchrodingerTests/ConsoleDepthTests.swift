@@ -66,6 +66,23 @@ final class ConsoleDepthTests: XCTestCase {
         XCTAssertEqual(ConsoleZoomEffect.placement(away: 1, move: outer).opacity, 0)
     }
 
+    /// Moving up keeps the path below, to move back down; going somewhere else starts a new one.
+    func testPathKeepsWhereThePageWas() {
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        XCTAssertEqual(ConsolePath.trail([], movingTo: [a]), [a])
+        XCTAssertEqual(ConsolePath.trail([a], movingTo: [a, b, c]), [a, b, c])
+        XCTAssertEqual(ConsolePath.trail([a, b, c], movingTo: [a]), [a, b, c])
+        XCTAssertEqual(ConsolePath.trail([a, b, c], movingTo: []), [a, b, c])
+        XCTAssertEqual(ConsolePath.trail([a, b, c], movingTo: [a, d]), [a, d])
+    }
+
+    /// The path wraps onto a new line when it runs out of width.
+    func testPathWraps() {
+        let r = WrapLayout.arrange([CGSize(width: 40, height: 30), CGSize(width: 50, height: 30), CGSize(width: 30, height: 30)], width: 100, spacing: 6)
+        XCTAssertEqual(r.origins, [CGPoint(x: 0, y: 0), CGPoint(x: 46, y: 0), CGPoint(x: 0, y: 36)])
+        XCTAssertEqual(r.size, CGSize(width: 96, height: 66))
+    }
+
     /// Pieces in the corners of the page follow its curve; the rest have small corners.
     func testCorners() {
         let page = TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
