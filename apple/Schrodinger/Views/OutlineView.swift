@@ -168,13 +168,13 @@ struct OutlineView: View {
     /// Items in review (the AI returned a result the owner has not approved yet), newest first. The same set as the
     /// Review filter.
     private var toReview: [Node] { ReviewBox.items(in: all) }
-    /// Behind everything: the page color. In the Console grid, inside an item, the whole screen is the color the
-    /// item's tile had on the level above: the page color, then one translucent layer for each item from the top
+    /// Behind everything: the page color. Inside an item (either display mode) the whole screen is the color the
+    /// item's tile has on the level above: the page color, then one translucent layer for each item from the top
     /// level down to this one, exactly as the tiles were laid over one another on the way in. The nav's
-    /// buttons are one color in Console (`nav`), so they read on any item's color.
+    /// buttons are one color (`nav`), so they read on any item's color.
     private var pageBackdrop: some View {
         let kids = childrenMap
-        let layers: [Node] = gridShown ? path(to: zoomID).compactMap { store.node($0) } : []
+        let layers: [Node] = path(to: zoomID).compactMap { store.node($0) }
         return ZStack {
             Color.canvas
             ForEach(layers) { n in pageColor(n, kids: kids).opacity(TileNest.opacity).transition(.opacity) }
@@ -182,9 +182,9 @@ struct OutlineView: View {
         .ignoresSafeArea()
     }
 
-    /// A nav button's color: the scheme's, or in Console the text color for every button (glyphs in the page color),
-    /// since there the screen behind the nav takes each item's color in turn.
-    private func nav(_ color: Color) -> Color { look.displayMode == .console ? Color.ink : color }
+    /// A nav button's color: the text color for every button (glyphs in the page color), whatever the scheme's
+    /// color for it, since the screen behind the nav takes each item's color in turn.
+    private func nav(_ color: Color) -> Color { Color.ink }
 
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
@@ -666,7 +666,7 @@ struct OutlineView: View {
         Button { zoom(to: nil) } label: {
             CatLogo().frame(width: 30, height: 30)
                 .frame(maxWidth: .infinity).frame(height: 48)
-                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(look.displayMode == .console ? Color.canvas : PanelPalette.orange).panelBlink(34) }   // Console: the logo, drawn in the text color, on the page color
+                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(Color.canvas).panelBlink(34) }   // the logo, drawn in the text color, on the page color
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3189,8 +3189,8 @@ struct NodeRow: View {
             .padding(.top, fieldTop)
             .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
             .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
-            // In the Console the open item sits on an item's color: the field gets the page color under it, so it reads.
-            .background(!showsMark && open ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
+            // An open item can sit on an item's color: the field gets the page color under it, so it reads.
+            .background(open ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
