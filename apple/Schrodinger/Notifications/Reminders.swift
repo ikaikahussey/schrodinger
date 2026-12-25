@@ -147,7 +147,7 @@ enum Reminders {
         guard let n = store.node(id), !n.isDeleted else { return }
         switch action {
         case doneAction:
-            store.update(n, detail: "checked off from a notification") { $0.state = .done }
+            store.setChecked(n, true, place: "from a notification")
             store.save()
             await syncAll(container: container)
         case snoozeAction:

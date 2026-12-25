@@ -78,7 +78,15 @@ struct NextUpView: View {
                 } else {
                     ForEach(entry.rows) { r in
                         HStack(spacing: 4) {
-                            Image(systemName: "circle").font(.system(size: 8, weight: .bold))
+                            if r.item.isTodo {
+                                Button(intent: ToggleItemDoneIntent(itemID: r.item.id, done: true)) {
+                                    Image(systemName: "square").font(.system(size: 11, weight: .bold)).contentShape(Rectangle().inset(by: -4))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Check off")
+                            } else {
+                                Image(systemName: "circle.fill").font(.system(size: 4)).frame(width: 11)
+                            }
                             Text(r.item.title.isEmpty ? "Untitled" : r.item.title).font(.caption).lineLimit(1)
                             Spacer(minLength: 0)
                             if let due = r.item.due { DueLabel(due: due, done: false) }

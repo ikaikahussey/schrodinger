@@ -186,7 +186,8 @@ final class StoreTests: XCTestCase {
         s.applyHandoff(r3, to: ai)
         XCTAssertTrue(ai.artifact?.contains("make it shorter") ?? false)
         try s.approve(ai)
-        XCTAssertEqual(ai.state, .done)
+        XCTAssertEqual(ai.state, .unset, "approving accepts the result; only a check box marks an item done")
+        XCTAssertFalse(ProjectAgent.aiTurn(ai), "an approved item is the owner's, not the AI's to do again")
         // send shared back → the AI's part is pending again
         try s.sendBackToAI(sh, note: "add parking")
         XCTAssertEqual(sh.aiStatus, .pending)
@@ -250,7 +251,7 @@ final class StoreTests: XCTestCase {
         let sh = s.create(title: "Plan", parentID: p.id, assignee: .shared); sh.artifact = "Plan v1"; sh.aiStatus = .done
         s.save()
         s.requestEdits(t, note: "  Make it shorter \n")
-        XCTAssertEqual(t.state, .todo)
+        XCTAssertEqual(t.state, .unset)
         XCTAssertTrue(t.acceptanceNote.contains("Make it shorter"))
         XCTAssertTrue(ProjectAgent.aiTurn(t), "the item is the AI's to redo")
         s.requestEdits(sh, note: "Add parking")
@@ -347,7 +348,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.applyHandoff(HandoffResult(summary: "ok", markdown: "1 Main St", done: true), to: plain), .done)
         XCTAssertEqual(plain.state, .review)
         try s.approve(plain)
-        XCTAssertEqual(plain.state, .done)
+        XCTAssertEqual(plain.state, .unset)
         let asks = s.create(title: "Book the room", parentID: p.id, assignee: .ai)
         XCTAssertEqual(s.applyHandoff(HandoffResult(markdown: "Options", done: true, questions: ["Which day?"]), to: asks), .needsYou)
         XCTAssertEqual(asks.state, .review)

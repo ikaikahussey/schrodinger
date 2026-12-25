@@ -81,12 +81,15 @@ final class WidgetTests: XCTestCase {
         let p = s.create(title: "P")
         let a = s.create(title: "A", parentID: p.id)
         let ops = [WidgetOp(kind: .setDone, itemID: a.id), WidgetOp(kind: .setDone, itemID: UUID())]
+        XCTAssertEqual(WidgetPublisher.apply(ops, to: s), 0, "not a to-do: it has no box to check")
+        XCTAssertEqual(a.state, .unset)
+        s.setTodo(a, true)
         XCTAssertEqual(WidgetPublisher.apply(ops, to: s), 1)
         XCTAssertEqual(a.state, .done)
         XCTAssertEqual(WidgetPublisher.apply(ops, to: s), 0)   // already done; the missing item is skipped
         XCTAssertEqual(WidgetPublisher.apply([WidgetOp(kind: .setNotDone, itemID: a.id)], to: s), 1)
         XCTAssertEqual(a.state, .todo)
-        XCTAssertEqual(s.lastActivity(for: a.id)?.detail, "marked not done on the widget")
+        XCTAssertEqual(s.lastActivity(for: a.id)?.detail, "box unchecked on the widget")
     }
 
     func testSnapshotEncodingRoundTripsAndToggles() throws {
@@ -96,6 +99,9 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(snap.items.first?.title.count, WidgetSnapshot.maxTitle)
         let data = try XCTUnwrap(snap.encoded())
         XCTAssertEqual(WidgetSnapshot.decode(data), snap)
+        XCTAssertFalse(snap.setDone(p.id, true), "not a to-do")
+        s.setTodo(p, true)
+        snap = WidgetPublisher.snapshot(of: s)
         XCTAssertTrue(snap.setDone(p.id, true))
         XCTAssertEqual(snap.item(p.id)?.isDone, true)
         XCTAssertFalse(snap.setDone(UUID(), true))

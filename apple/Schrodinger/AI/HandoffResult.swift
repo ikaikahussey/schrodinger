@@ -152,8 +152,8 @@ extension Store {
             }
             switch outcome {
             case .yourTurn: x.state = .in_progress; x.aiStatus = .done
-            // Whatever the AI returns goes to review, finished or not: only the owner marks an AI item done
-            // (Approve), or has it redone.
+            // Whatever the AI returns goes to review, finished or not: only the owner accepts it
+            // (Approve), or has it redone. It is done only when its box is checked.
             case .done, .needsYou: x.state = .review
             }
             if made > 0 { x.collapsed = false }

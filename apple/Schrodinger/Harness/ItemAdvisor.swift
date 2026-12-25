@@ -39,7 +39,7 @@ enum ItemAdvisor {
         var lines = ["Item: \"\(n.title)\""]
         let notes = n.isProject ? n.goal : n.notes
         lines.append("Notes: \(notes.isEmpty ? "(none)" : notes)")
-        if !n.isProject { lines.append("Responsible: \(n.assigneeRaw). Status: \(n.stateRaw).") }
+        if !n.isProject { lines.append("Responsible: \(n.assigneeRaw). Status: \(n.state.rawValue).") }
         if let pid = n.parentID, let p = s.node(pid) { lines.append("Parent item: \"\(p.title)\"") }
         lines.append("Child items:\n" + (kids.isEmpty ? "(none)" : kids.map { "- \($0.title)" }.joined(separator: "\n")))
         lines.append("""

@@ -89,6 +89,8 @@ struct AgendaBox: View {
         if n.isDeleted || n.modelContext == nil || n.due == nil { EmptyView() } else {
             let due = n.due!
             let late = due < (due.hasTime ? Date() : Calendar.current.startOfDay(for: Date()))
+            HStack(spacing: 4) {
+            TodoBox(node: n, size: 14, touch: rowHeight)
             Button { onOpen(n.id) } label: {
                 HStack(spacing: 10) {
                     Text(due.agendaLabel).font(Appearance.shared.font.font(.caption, weight: .semibold))
@@ -103,6 +105,7 @@ struct AgendaBox: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            }
         }
     }
 }
@@ -175,6 +178,8 @@ struct AgendaFullView: View {
     @ViewBuilder private func row(_ n: Node) -> some View {
         if let due = n.due {
             let late = due < (due.hasTime ? Date() : Calendar.current.startOfDay(for: Date()))
+            HStack(spacing: 4) {
+            TodoBox(node: n, touch: 28)
             Button { onOpen(n.id) } label: {
                 HStack(spacing: 10) {
                     Text(due.hasTime ? due.formatted(date: .omitted, time: .shortened) : "All day")
@@ -189,6 +194,7 @@ struct AgendaFullView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel((n.title.isEmpty ? "New item" : n.title) + ", " + due.agendaLabel)
+            }
         }
     }
 }

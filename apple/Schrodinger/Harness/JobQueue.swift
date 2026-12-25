@@ -490,8 +490,8 @@ final class JobQueue {
     private func restoreItem(_ job: AgentJob) {
         guard job.kind == .handoff, let nodeID = job.nodeID else { return }
         let s = Store(container.mainContext)
-        guard let n = s.node(nodeID), !n.isDeleted, n.state == .in_progress, let was = TaskState(rawValue: job.priorState), was != .in_progress else { return }
-        s.update(n, actor: .ai, detail: "hand-off did not finish") { $0.state = was }
+        guard let n = s.node(nodeID), !n.isDeleted, n.state == .in_progress, let was = TaskState(stored: job.priorState), was != .in_progress else { return }
+        s.update(n, actor: .ai, detail: "hand-off did not finish") { x in if was.notStarted { x.reopen() } else { x.state = was } }
         s.save()
     }
 

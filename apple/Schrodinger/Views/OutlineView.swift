@@ -157,7 +157,7 @@ struct OutlineView: View {
             case .review: "AI results waiting for your approval"
             case .blocked: "Items that are blocked"
             case .week: "Items due within seven days"
-            case .done: "Finished items and approved AI results"
+            case .done: "To-dos that are checked off"
             }
         } }
 
@@ -1802,7 +1802,7 @@ struct OutlineView: View {
     private func consolePath(_ trail: [UUID], zoomed: Node?, kids: [UUID?: [Node]]) -> some View {
         // The steps above the item on screen; the item itself is the card under the path.
         let steps: [ConsolePath.Step] = trail.dropLast().compactMap { id in
-            store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: !$0.isProject && $0.state == .done, color: pageColor($0, kids: kids)) }
+            store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: $0.isChecked, color: pageColor($0, kids: kids)) }
         }
         return ConsolePath(steps: steps, go: { id in if !tileGestureActive { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.path) { _, new in new != nil }
@@ -1885,7 +1885,7 @@ struct OutlineView: View {
 
     /// One tile, in its color (`fill`, see `tileColor`). `page`: the color of the zoomed item's page it is on, if any.
     private func consoleTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
-        let done = !n.isProject && n.state == .done
+        let done = n.isChecked
         let grip = hoveredTile == n.id || tileResize?.id == n.id
         let typed = isTyped(n.id)
         let holdsMore = n.due != nil || n.artifact != nil || info.attachments > 0 || info.links > 0
@@ -1923,6 +1923,20 @@ struct OutlineView: View {
         // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
         .modifier(TilePan(touch: false, began: { if !typed { tileDragBegan(n.id, at: $0, order: order) } },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
+        // A to-do's check box, in the tile's bottom left corner: its own button, so checking it does not open the tile.
+        .overlay(alignment: .bottomLeading) {
+            if n.isTodo {
+                Button {
+                    guard !tileGestureActive else { return }
+                    withAnimation(.snappy(duration: 0.2)) { _ = store.setChecked(n, !done) }
+                    store.save()
+                } label: { Color.clear.frame(width: ConsoleTile.checkTouch, height: ConsoleTile.checkTouch).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .help(done ? "Uncheck" : "Check off")
+                    .accessibilityLabel(TodoBox.label(done) + ": " + n.title)
+                    .accessibilityHint(done ? "Clears the check box" : "Checks the item off")
+            }
+        }
         // Its bottom-right corner: drag to make it bigger or smaller.
         .overlay(alignment: .bottomTrailing) {
             if grip && tileDrag == nil {
@@ -1954,11 +1968,7 @@ struct OutlineView: View {
             Button { beginEdit(n.id) } label: { Label("Rename", systemImage: "character.cursor.ibeam") }
             Button { sel.promptID = n.id } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
                 .disabled(n.title.trimmingCharacters(in: .whitespaces).isEmpty || JobQueue.shared.isLive(n.id))
-            if !n.isProject {
-                Button {
-                    store.update(n) { $0.state = done ? .todo : .done }; store.save()
-                } label: { Label(done ? "Mark Not Done" : "Mark Done", systemImage: done ? "arrow.uturn.backward" : "checkmark") }
-            }
+            Button { toggleTodo(n) } label: { Label(!n.isTodo ? "Make a To-Do" : n.due == nil ? "Not a To-Do" : "Not a To-Do (Removes Its Date)", systemImage: Store.todoSymbol) }
             Button(role: .destructive) {
                 if (kids[n.id] ?? []).isEmpty { store.delete(n, keepChildren: false); store.save() } else { sel.deleteAskID = n.id }
             } label: { Label("Delete", systemImage: "trash") }
@@ -1966,12 +1976,18 @@ struct OutlineView: View {
         .id(n.id)   // scroll target for reveal()
     }
 
+    /// Makes a tile's item a to-do, or an ordinary item again.
+    private func toggleTodo(_ n: Node) {
+        withAnimation(.snappy(duration: 0.2)) { store.setTodo(n, !n.isTodo) }
+        store.save()
+    }
+
     /// What a tile shows about its item: attachments, links, notes, status, and the items under it for its nest.
     private func tileInfo(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> ConsoleTileInfo {
         let under = kids[n.id] ?? []
         return ConsoleTileInfo(attachments: files[n.id]?.count ?? 0, links: links[n.id]?.count ?? 0,
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                               state: n.isProject ? .unset : n.state, needsYou: n.isYourTurn,
+                               state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
                                nestAspect: ConsoleDepth.aspect(weights: TileNest.weights(under: n.id, kids: kids, scale: { tileWeight($0) }), width: consoleWidth))
@@ -2000,7 +2016,7 @@ struct OutlineView: View {
     /// into its slot when let go.
     private func floatingTile(_ n: Node, fill: Color, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?) -> some View {
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
-        return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
+        return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: n.isChecked,
                            ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, radii: radii, page: page, info: info,
                            people: peopleDirectory.people(on: n))
             .frame(width: frame.width, height: frame.height)
@@ -2462,7 +2478,7 @@ struct StatusBar: View {
     /// What the item carries (date, notes, links, photos): small glyphs in the mark, from its left end. Only as many
     /// as fit are drawn (see MarkIndicator.fitting).
     var indicators: [MarkIndicator] = []
-    /// A check box sits in the mark's left end (dated items): the glyphs start after it, and a circle shows no AI glyph.
+    /// A check box sits in the mark's left end (to-dos): the glyphs start after it, and a circle shows no AI glyph.
     var checkable = false
     /// The item's children are hidden, or it is the item zoomed into: how many there are, drawn in the mark's right
     /// end. 0 = no count.
@@ -2612,7 +2628,7 @@ struct DepthBars: View {
     /// The item zoomed into keeps its count though its children are on screen (`countShown`).
     var hiddenCount = 0
     var countShown = false
-    /// The item has a due date: a check box in the mark's round end. Tap it to check the item off (again: undo).
+    /// The item is a to-do: a check box in the mark's round end. Tap it to check the item off (again: undo).
     var onCheck: (() -> Void)? = nil
     /// The item is past due and not done: its check box is red.
     var overdue = false
@@ -2629,7 +2645,7 @@ struct DepthBars: View {
                   checkable: onCheck != nil, hiddenCount: hiddenCount, countShown: countShown)
             .animation(.snappy(duration: 0.22), value: hiddenCount)
             .background(GeometryReader { g in Color.clear.preference(key: MarkFrameKey.self, value: [node.id: g.frame(in: .named("outline"))]) })
-            .overlay(alignment: .leading) { if let onCheck { CheckBox(done: node.state == .done, tint: overdue ? .red : node.state == .todo || node.state == .in_progress || node.state == .done ? .canvas : color, action: onCheck) } }
+            .overlay(alignment: .leading) { if let onCheck { CheckBox(done: node.isChecked, tint: overdue ? .red : CheckBox.tint(node, color: color), action: onCheck) } }
             .modifier(CursorBlink(on: blink))
             .overlay { if open { StatusBar.ownShape.strokeBorder(Color.ink, lineWidth: 1.5).padding(-3) } }
             .animation(.snappy(duration: 0.25), value: open)
@@ -2663,11 +2679,14 @@ struct CursorBlink: ViewModifier {
     }
 }
 
-/// The check box in a dated item's mark: a small rounded square in the background color; checked = filled with a tick.
+/// The check box in a to-do's mark: a small rounded square in the background color; checked = filled with a tick.
 struct CheckBox: View {
     let done: Bool
     /// Drawn in the background color on a solid mark, in the mark's color on a hollow one.
     var tint: Color = .canvas
+    static func tint(_ n: Node, color: Color) -> Color {
+        n.isProject || n.state == .todo || n.state == .in_progress || n.state == .done ? .canvas : color
+    }
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -2765,6 +2784,8 @@ struct NodeRow: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCalendar = false
+    /// Asking whether a dated to-do should stop being one.
+    @State private var askNotTodo = false
     /// The list of items to link this one to is up.
     @State private var showLinkPicker = false
     /// The prompt sheet is up: a prompt is being written to apply to this item.
@@ -2816,9 +2837,8 @@ struct NodeRow: View {
     private var store: Store { Store(ctx) }
     /// One size for every item's text. A top-level item's title is semibold; everything else is regular.
     private var titleFont: Font { node.isProject ? Appearance.shared.font.font(.body).weight(.semibold) : Appearance.shared.font.font(.body) }
-    private var isLeafTask: Bool { !node.isProject && !hasChildren }
-    /// A dated item with no children has a check box in its mark.
-    private var checkable: Bool { node.due != nil && isLeafTask }
+    /// A to-do has a check box in its mark (and on the title card).
+    private var checkable: Bool { node.isTodo }
     /// Past due and not done.
     private var overdue: Bool { node.state != .done && (node.due?.isOverdue() ?? false) }
     /// What the item carries, for the glyphs in its mark. A top-level item's notes are its goal (see noteSource).
@@ -2844,7 +2864,7 @@ struct NodeRow: View {
             if sel.nodeID == node.id { sel.nodeID = nil; if infoOpen { sel.infoID = nil } } else { sel.nodeID = node.id }
         }
     }
-    private var done: Bool { node.state == .done && isLeafTask }
+    private var done: Bool { node.isChecked }
     private var editing: Bool { focused.wrappedValue == node.id || editRequest == node.id }
     /// The keyboard is in the item's text or notes, or on its way there.
     private var typing: Bool { editing || noteFocused || noteTyping }
@@ -2891,25 +2911,22 @@ struct NodeRow: View {
     nonisolated static func focusDue(_ due: Date) -> String {
         "DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()
     }
-    /// The focus card's first line: the due date, with a check box to its left where the item can be checked off.
-    private func focusDate(_ due: Date) -> some View {
+    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none (tap
+    /// either for the calendar).
+    private var todoLine: some View {
         HStack(spacing: 6) {
-            if checkable {
-                Button { toggleChecked() } label: {
-                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(color)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(done ? "Mark not done" : "Mark done")
-                .accessibilityLabel(done ? "Mark not done" : "Mark done")
+            TodoBox(node: node, size: 20)
+            Button { commit(); showCalendar = true } label: {
+                Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
+                    .font(PanelPalette.label(.caption))
+                    .tracking(0.6)
+                    .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
             }
-            Text(NodeRow.focusDue(due))
-                .font(PanelPalette.label(.caption))
-                .tracking(0.6)
-                .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
+            .buttonStyle(.plain)
+            .help("Pick a date")
+            .accessibilityHint("Opens the calendar")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3061,14 +3078,19 @@ struct NodeRow: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
-    /// The check box of a dated item: done, or back to to-do.
+    /// The check box of a to-do: done, or not done again.
     private func toggleChecked() {
-        withAnimation(.snappy(duration: 0.2)) { store.update(node) { $0.state = $0.state == .done ? .todo : .done } }
+        withAnimation(.snappy(duration: 0.2)) { _ = store.setChecked(node, !node.isChecked) }
         store.save()
     }
-    /// A finished item back to to-do, with or without a date: the strikethrough, the tick and the dimming go.
-    private func markNotDone() {
-        withAnimation(.snappy(duration: 0.2)) { store.update(node, detail: "marked not done") { $0.state = .todo } }
+    /// The target button: makes the item a to-do, or an ordinary item again. One with a date asks first, as the date
+    /// goes with it.
+    private func toggleTodo() {
+        commit()
+        if node.due != nil { askNotTodo = true } else { setTodo(!node.isTodo) }
+    }
+    private func setTodo(_ on: Bool) {
+        withAnimation(.snappy(duration: 0.2)) { store.setTodo(node, on) }
         store.save()
     }
     private func toggleChildren() { store.update(node) { $0.collapsed.toggle() }; store.save() }
@@ -3079,7 +3101,13 @@ struct NodeRow: View {
 
     var body: some View {
         // Files, photos and links dragged onto the row are attached to its item.
-        if gone { EmptyView() } else { content.modifier(FileDrop(nodeID: node.id)) }
+        if gone { EmptyView() } else {
+            content.modifier(FileDrop(nodeID: node.id))
+                .confirmationDialog("Make this an ordinary item?", isPresented: $askNotTodo, titleVisibility: .visible) {
+                    Button("Remove To-Do and Date", role: .destructive) { setTodo(false) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("Its check box and its date are removed.") }
+        }
     }
 
     /// The item's mark (its oval): the handle to open, zoom and move it. Before the text, or above the focus card.
@@ -3103,6 +3131,7 @@ struct NodeRow: View {
             .accessibilityHint(zoomed ? "" : open ? "Closes the item" : hasChildren && childrenShown ? "Hides its children" : "Opens the item")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { commit(); toggleInfo() }
+            .accessibilityAction(named: node.isChecked ? "Uncheck" : "Check off") { if checkable { toggleChecked() } }
             .accessibilityAction(named: "Zoom in") { commit(); onZoom() }
     }
 
@@ -3182,7 +3211,7 @@ struct NodeRow: View {
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
             }
             }
-                if focusCard, let due = node.due { focusDate(due) }
+                if focusCard && checkable { todoLine }
                 controlRow
             }
             }
@@ -3272,7 +3301,7 @@ struct NodeRow: View {
         .onChange(of: handleActive) { _, active in if !active { finishDrag() } }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifting) { _, now in now }
         .sheet(isPresented: $showCalendar) {
-            DateSheet(date: node.due) { d in store.update(node) { $0.due = d }; store.save() }
+            DateSheet(date: node.due) { d in store.setDue(node, d); store.save() }
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, maxSelectionCount: 6, matching: .images)
         .onChange(of: pickedPhotos) { _, items in importPhotos(items) }
@@ -3494,8 +3523,8 @@ struct NodeRow: View {
     /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
     /// the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a prompt, weave); apply
     /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
-    /// item has some); people; the calendar; the item's color; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
-    /// (what the AI last brought back, mark as not done, delete). While a result awaits review the AI's place goes
+    /// item has some); people; to-do (the target) and, on a to-do, the calendar; the item's color; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
+    /// (what the AI last brought back, delete). While a result awaits review the AI's place goes
     /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Return in its text, or Esc).
     /// Side of the OK checkmark at the end of the controls.
     static let okSize: CGFloat = 26
@@ -3503,15 +3532,14 @@ struct NodeRow: View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
         let reviewing = node.state == .review
         let aiHelp: String = working ? "The AI is working on this" : "AI: hand off, apply a prompt, weave"
-        let canUndo: Bool = node.state == .done && !node.isProject
-        let moreHasMiddle: Bool = node.isQuickNote || reviewing || canUndo
+        let moreHasMiddle: Bool = node.isQuickNote || reviewing
         HStack(spacing: 0) {
             // The AI. (There is no glyph for who holds the item: handing an item to the AI makes the AI its holder.)
             // One wand, a menu on a tap: hand off, apply a prompt, weave (each named, so the choice is plain).
             HStack(spacing: 0) {
                 if reviewing {
                     // The AI's result is waiting: have it redone (answers and corrections typed in the notes go
-                    // along), or approve it (the item is done).
+                    // along), or approve it (the item is the owner's again).
                     FieldIcon(systemImage: "arrow.counterclockwise", width: ItemField.compact) { commitNote(convertLists: false); try? store.reject(node, note: ""); store.save(); jobs.handOff([node.id]) }.help("Have the AI redo it").accessibilityLabel("Redo")
                     FieldIcon(systemImage: "checkmark.seal.fill", on: true, width: ItemField.compact) { try? store.approve(node); store.save() }.help("Approve the result").accessibilityLabel("Approve result")
                 } else {
@@ -3534,9 +3562,7 @@ struct NodeRow: View {
             FieldIcon(systemImage: "person.crop.circle.badge.plus", on: !node.people.isEmpty, width: ItemField.compact) { openPeople() }
                 .help(node.people.isEmpty ? "Attach people" : "People on this item")
                 .accessibilityLabel("People")
-            FieldIcon(systemImage: node.due == nil ? "calendar" : "calendar.badge.checkmark", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
-                .help(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
-                .accessibilityLabel(node.due.map { "Calendared: " + $0.agendaLabel } ?? "Put on the calendar")
+            todoControls
             colorControl
             // +: a menu, opened by a tap. A new item below, a new child, attachments, a link to another item. An item
             // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
@@ -3563,9 +3589,6 @@ struct NodeRow: View {
                         .disabled(empty)
                 }
                 if reviewing { aiMenuItems(empty: empty) }
-                if canUndo {
-                    Button { markNotDone() } label: { Label("Mark as Not Done", systemImage: "arrow.uturn.backward") }
-                }
                 if moreHasMiddle { Divider() }
                 Button(role: .destructive) { askDelete() } label: { Label("Delete Item", systemImage: "trash") }
             } label: {
@@ -3586,6 +3609,18 @@ struct NodeRow: View {
         .frame(maxWidth: .infinity, minHeight: Self.okSize)   // the same height with and without the checkmark
         // The first glyph lines up with the text's left edge.
         .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    /// To-do: the target makes the item a to-do, or an ordinary item again. Lit while it is one; then the calendar is
+    /// beside it, for a date if it needs one (lit while it has one).
+    @ViewBuilder private var todoControls: some View {
+        FieldIcon(systemImage: Store.todoSymbol, on: node.isTodo, width: ItemField.compact) { toggleTodo() }
+            .help(node.isTodo ? "To-do (tap to make it an ordinary item)" : "Make it a to-do")
+            .accessibilityLabel("To-do").accessibilityValue(node.isTodo ? "On" : "Off")
+        if node.isTodo {
+            FieldIcon(systemImage: "calendar", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
+                .help(node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date")
+                .accessibilityLabel(node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date")
+        }
     }
     /// The item's color: a box with the scheme's palette. Lit while the item has a color of its own choosing.
     private var colorControl: some View {
@@ -3670,7 +3705,6 @@ struct NodeRow: View {
     }
     // Bindings for the strip pickers; they write through the store so undo and save work.
     private var assigneeBinding: Binding<Assignee> { Binding(get: { node.assignee }, set: { v in store.update(node) { $0.assignee = v }; store.save() }) }
-    private var stateBinding: Binding<TaskState> { Binding(get: { node.state }, set: { v in store.update(node) { $0.state = v }; store.save() }) }
 
     @ViewBuilder private var menu: some View {
         // This item and everything under it, as text: to Notes, Messages, Mail…
@@ -3685,9 +3719,7 @@ struct NodeRow: View {
         if hasChildren {
             Button { weave() } label: { Label("Weave into one piece", systemImage: WeaveBrief.symbol) }.disabled(working)
         }
-        if node.state == .done && !node.isProject {
-            Button { markNotDone() } label: { Label("Mark as Not Done", systemImage: "arrow.uturn.backward") }
-        }
+        Button { toggleTodo() } label: { Label(node.isTodo ? "Not a To-Do" : "Make a To-Do", systemImage: Store.todoSymbol) }
         Divider()
         if !node.isProject {
             Section("Responsible") {
@@ -3696,8 +3728,9 @@ struct NodeRow: View {
                 }
             }
             Menu("Status") {
-                ForEach(TaskState.allCases) { st in
-                    Button { store.update(node) { $0.state = st }; store.save() } label: { if node.state == st { Label(st.label, systemImage: "checkmark") } else { Text(st.label) } }
+                // Done is not here: only the check box marks an item done. "None" leaves a to-do a to-do.
+                ForEach(TaskState.allCases.filter { $0 != .done && $0 != .todo }) { st in
+                    Button { store.update(node) { if st == .unset { $0.reopen() } else { $0.state = st } }; store.save() } label: { if node.state == st { Label(st.label, systemImage: "checkmark") } else { Text(st.label) } }
                 }
             }
             Divider()

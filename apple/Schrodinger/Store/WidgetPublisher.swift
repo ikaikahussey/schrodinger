@@ -79,9 +79,8 @@ enum WidgetPublisher {
         for op in ops.sorted(by: { $0.at < $1.at }) {
             guard let n = store.node(op.itemID) else { continue }
             let done = op.kind == .setDone
-            guard (n.state == .done) != done else { continue }
-            store.update(n, detail: done ? "checked off on the widget" : "marked not done on the widget") { $0.state = done ? .done : .todo }
-            changed += 1
+            // An item with no check box (not a to-do) is left alone.
+            if store.setChecked(n, done, place: "on the widget") { changed += 1 }
         }
         if changed > 0 { store.save() }
         return changed
@@ -114,12 +113,12 @@ enum WidgetPublisher {
                 let title = n.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 items.append(WidgetItem(
                     id: n.id, parent: n.parentID, title: String(title.prefix(WidgetSnapshot.maxTitle)),
-                    state: n.stateRaw, due: n.due, holder: n.assigneeRaw, collapsed: n.collapsed,
+                    state: n.state.rawValue, due: n.due, holder: n.assigneeRaw, collapsed: n.collapsed,
                     childCount: byParent[n.id]?.count ?? 0,
                     hasNotes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                     attachmentCount: (fileCount[n.id] ?? 0) + ((n.artifact ?? "").isEmpty ? 0 : 1),
                     linkCount: linkCount[n.id] ?? 0,
-                    color: colors[n.id]))
+                    color: colors[n.id], todo: n.isTodo))
                 walk(n.id)
             }
         }

@@ -480,14 +480,19 @@ struct Store {
     }
 
     // MARK: - Review / shared flow
+    /// Accepts the AI's result: the item leaves review and is the owner's again. It is not done by this; a to-do is
+    /// done when its box is checked.
     func approve(_ n: Node) throws {
         guard n.state == .review else { throw StoreError.notInReview }
-        update(n, detail: "approved") { $0.state = .done }
+        update(n, detail: "approved") { x in
+            x.reopen()
+            if x.assignee == .ai { x.assignee = .human }
+        }
     }
     func reject(_ n: Node, note: String) throws {
         guard n.state == .review else { throw StoreError.notInReview }
         update(n, detail: "rejected: \(note)") { x in
-            x.state = .todo
+            x.reopen()
             x.acceptanceNote = [x.acceptanceNote, note.isEmpty ? "" : "[rejected \(Date().dayString)] \(note)"].filter { !$0.isEmpty }.joined(separator: "\n")
         }
     }
@@ -496,7 +501,7 @@ struct Store {
     func requestEdits(_ n: Node, note: String) {
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         update(n, detail: note.isEmpty ? "edits requested" : "edits requested: \(note)") { x in
-            if x.assignee == .shared { x.aiStatus = .pending } else { x.state = .todo }
+            if x.assignee == .shared { x.aiStatus = .pending } else { x.reopen(); if !x.isProject { x.assignee = .ai } }
             x.acceptanceNote = [x.acceptanceNote, note.isEmpty ? "" : "[edits \(Date().dayString)] \(note)"].filter { !$0.isEmpty }.joined(separator: "\n")
         }
     }

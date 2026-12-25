@@ -104,6 +104,10 @@ enum ReminderRefresh {
         Store(c.mainContext).pruneDoneDated()       // checked-off dated items, a week after they were done
         Store(c.mainContext).pruneHistory()         // deleted-item history, 90 days back
         Store(c.mainContext).dismissAutomaticNotices()   // notices from before the automatic checks were removed
+        if !UserDefaults.standard.bool(forKey: "topLevelCheckBoxes") {
+            Store(c.mainContext).clearUnseenCompletions()   // top-level items the widget marked done
+            UserDefaults.standard.set(true, forKey: "topLevelCheckBoxes")
+        }
         c.mainContext.undoManager = UndoManager()   // enables undo/redo for every edit made through the main context
         return c
     }

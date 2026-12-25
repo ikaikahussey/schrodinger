@@ -54,6 +54,8 @@ struct ConsoleTileInfo: Equatable {
     var links = 0
     var notes = false
     var state: TaskState = .unset
+    /// The item is a to-do: a check box starts the bottom row.
+    var todo = false
     /// The AI handed it back and it is the user's turn.
     var needsYou = false
     /// How many of the items directly under it are done.
@@ -97,6 +99,10 @@ struct ConsoleTile: View {
     static let markStyle = Font.TextStyle.caption
     static let detailStyle = Font.TextStyle.caption2
 
+    /// A to-do's check box, and how much of the tile's bottom left corner takes its tap.
+    static let checkSize: CGFloat = 15
+    static let checkTouch: CGFloat = 44
+
     /// The glyph beside the number of items under an item: a stack of cards.
     static let childrenSymbol = "rectangle.stack"
 
@@ -120,8 +126,12 @@ struct ConsoleTile: View {
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if due != nil || hasMarks || hasBadges || count > 0 {
+            if info.todo || due != nil || hasMarks || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
+                    // The box is drawn here; the grid lays the button that checks it over it (`checkTouch`).
+                    if info.todo {
+                        Image(systemName: TodoBox.symbol(done)).font(.system(size: Self.checkSize, weight: .bold)).accessibilityHidden(true)
+                    }
                     if !people.isEmpty { AvatarStack(people: people, size: 14, limit: small ? 2 : 3) }
                     if let due {
                         Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased())
@@ -174,20 +184,19 @@ struct ConsoleTile: View {
     /// How many layers of the tile's color lie under most of its text: the tile's and its pieces'.
     private var layers: Int { (onPage && done ? 0 : 1) + (info.nest.isEmpty ? 0 : 1) }
 
-    /// Your turn, a status, the AI, done: in the bottom row, so they never move the title.
+    /// Your turn, a status, the AI: in the bottom row, so they never move the title.
     private var marks: some View {
         HStack(spacing: 4) {
             if info.needsYou { Text(AgentJob.needsYouMark) }
             if let s = statusSymbol { Image(systemName: s) }
             if ai { Image(systemName: "sparkles") }
-            if done { Image(systemName: "checkmark") }
         }
         .font(.system(Self.markStyle, design: .default, weight: .heavy).width(.condensed))
         .accessibilityHidden(true)
     }
 
     /// Anything for `marks` to show.
-    private var hasMarks: Bool { info.needsYou || statusSymbol != nil || ai || done }
+    private var hasMarks: Bool { info.needsYou || statusSymbol != nil || ai }
 
     private var hasBadges: Bool { info.attachments > 0 || info.links > 0 || info.notes || !people.isEmpty }
 
@@ -227,6 +236,7 @@ struct ConsoleTile: View {
     private var accessibilityText: String {
         var parts = [title.isEmpty ? "Untitled" : title]
         if count > 0 { parts.append("\(count) \(count == 1 ? "item" : "items") under it" + (info.doneKids > 0 ? ", \(info.doneKids) done" : "")) }
+        if info.todo { parts.append("to-do") }
         if done { parts.append("done") }
         else if info.state == .blocked { parts.append("blocked") }
         else if info.state == .review { parts.append("ready for review") }

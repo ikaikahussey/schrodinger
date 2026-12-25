@@ -30,7 +30,10 @@ struct WidgetItem: Codable, Hashable, Identifiable, Sendable {
     var linkCount: Int? = nil
     /// The palette place of the color picked for the item in the app. Nil: none, or from an older app.
     var color: Int? = nil
+    /// The item is a to-do: it has a check box. Nil from an older app.
+    var todo: Bool? = nil
 
+    var isTodo: Bool { todo ?? (due != nil || state == "todo" || state == "done") }
     var isDone: Bool { state == "done" }
 }
 
@@ -131,10 +134,11 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
         return false
     }
 
-    /// Checked off and not checked off. Returns false if there is no such item.
+    /// Checked off and not checked off. Returns false if there is no such to-do.
     @discardableResult
     mutating func setDone(_ id: UUID, _ done: Bool) -> Bool {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return false }
+        guard items[i].isTodo else { return false }
         items[i].state = done ? "done" : "todo"
         return true
     }
