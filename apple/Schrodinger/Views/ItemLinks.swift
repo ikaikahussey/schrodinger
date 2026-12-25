@@ -87,6 +87,7 @@ struct LinkPicker: View {
         let look = Appearance.shared
         let kids = Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } }
         let terms = self.terms
+        let colors = Store(ctx).itemColors()
         func matches(_ n: Node) -> Bool { let t = n.title.lowercased(); return terms.allSatisfy { t.contains($0) } }
         func subtreeMatches(_ n: Node) -> Bool { matches(n) || (kids[n.id] ?? []).contains { subtreeMatches($0) } }
         var out: [Row] = []
@@ -94,7 +95,7 @@ struct LinkPicker: View {
             guard depth < 64 else { return }   // a parent loop in bad data must not hang the view
             if !terms.isEmpty && !subtreeMatches(n) { return }
             let children = kids[n.id] ?? []
-            let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+            let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, picked: colors[n.id])
             out.append(Row(node: n, depth: depth, trail: trail, color: own, hasChildren: !children.isEmpty))
             for c in children { walk(c, depth + 1, trail + [own]) }
         }

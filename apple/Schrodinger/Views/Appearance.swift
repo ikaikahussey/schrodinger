@@ -265,6 +265,27 @@ final class Appearance {
               lum[hi] - lum[lo] > 0.05 else { return nil }
         return (hi, lo)
     }
+    /// The palette place of an item's own hue, from its level (and, in a varied scheme, its place among its siblings).
+    private func paletteIndex(depth: Int, sibling: Int = 0) -> Int {
+        palette.varied ? max(depth, 0) * 5 + max(sibling, 0) : max(depth, 0)
+    }
+    /// The palette places to pick an item's color from: the scheme's colors, each once (Swiss repeats its two).
+    var paletteChoices: [Int] {
+        let c = current.contexts
+        return c.indices.filter { i in !c[..<i].contains(c[i]) }
+    }
+    /// The one of `paletteChoices` that shows the same color as a picked place, which may have been picked in a scheme
+    /// with more colors.
+    func paletteChoice(for picked: Int) -> Int {
+        let color = contextColor(picked)
+        return paletteChoices.first { contextColor($0) == color } ?? 0
+    }
+    /// The level (Console: color slot) whose own hue is the picked one, so the items under a tile with a picked color
+    /// are an assortment counted on from it, as under any other tile.
+    func colorSlot(showing picked: Int) -> Int {
+        let n = max(contextCount, 1), want = ((picked % n) + n) % n
+        return (0..<n).first { paletteIndex(depth: $0) % n == want } ?? want
+    }
     /// An item's color. Each variable has its own channel, so they never blur together:
     ///   level  → hue: top-level items are color A, their children B, then C… (the scheme's colors in order), the same
     ///            in every project;
@@ -274,8 +295,9 @@ final class Appearance {
     /// A gray scheme (Mono, Swiss black) keeps status and holder as strength, so it still follows light and dark mode.
     /// A varied scheme (Sunset, Ocean…) moves the hue along by the item's place among its siblings too (`sibling`),
     /// so items side by side differ.
-    func itemColor(depth: Int, state: TaskState, assignee: Assignee, sibling: Int = 0) -> Color {
-        let base = contextColor(palette.varied ? max(depth, 0) * 5 + max(sibling, 0) : max(depth, 0))
+    /// `picked`: the palette place chosen for the item by hand (`ItemColors`), in place of the hue of its level.
+    func itemColor(depth: Int, state: TaskState, assignee: Assignee, sibling: Int = 0, picked: Int? = nil) -> Color {
+        let base = contextColor(picked ?? paletteIndex(depth: depth, sibling: sibling))
         let darker: Double = switch assignee { case .ai: 0.66; case .shared: 0.83; case .human, .unassigned: 1 }
         let pale: Double = switch state { case .unset: 0.3; case .done: 0.6; default: 0 }
         let r = base.resolve(in: EnvironmentValues())

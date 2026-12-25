@@ -107,9 +107,10 @@ struct OutlineModel {
         }
     }
     /// An item's color: by level with the app's colors; with the widget's own Colors, each item on screen takes the
-    /// next color of the scheme, so neighbors differ.
+    /// next color of the scheme, so neighbors differ. A color picked for the item in the app comes first.
     func color(for row: WidgetSnapshot.Row, at index: Int) -> Color {
-        setup.colors.levels == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
+        if let picked = row.item.color { return levelColor(picked, in: s) }
+        return setup.colors.levels == nil ? levelColor(row.level, in: s) : levelColor(index, in: s)
     }
     /// Open items in the list, and all of them.
     var counts: (open: Int, all: Int) { let r = allRows; return (r.filter { !$0.item.isDone }.count, r.count) }

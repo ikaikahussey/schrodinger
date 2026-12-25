@@ -1,0 +1,98 @@
+import XCTest
+import SwiftUI
+import SwiftData
+@testable import Schrodinger
+
+/// Colors picked for items in the Control Strip.
+@MainActor
+final class ItemColorTests: XCTestCase {
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])
+        return try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+    }
+    private func assertSame(_ a: Color, _ b: Color, _ note: String = "", line: UInt = #line) {
+        let x = a.resolve(in: EnvironmentValues()), y = b.resolve(in: EnvironmentValues())
+        XCTAssertEqual(x.red, y.red, accuracy: 0.001, note, line: line)
+        XCTAssertEqual(x.green, y.green, accuracy: 0.001, note, line: line)
+        XCTAssertEqual(x.blue, y.blue, accuracy: 0.001, note, line: line)
+    }
+
+    func testPickChangeAndReset() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let a = s.create(title: "A"), b = s.create(title: "B")
+        XCTAssertNil(s.itemColors()[a.id])
+        s.setColor(3, for: a.id); s.save()
+        XCTAssertEqual(s.itemColors().picked, [a.id: 3])
+        s.setColor(0, for: a.id); s.setColor(5, for: b.id); s.save()
+        XCTAssertEqual(s.itemColors().picked, [a.id: 0, b.id: 5])
+        XCTAssertEqual(s.files(for: ItemColors.shelfID).count, 2, "one file per item")
+        s.setColor(nil, for: a.id); s.save()
+        XCTAssertEqual(s.itemColors().picked, [b.id: 5])
+    }
+
+    /// A sync can leave two files for one item: the latest pick counts, and the next pick leaves one file.
+    func testLatestPickWins() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let id = UUID()
+        for (place, at) in [(1, 100.0), (4, 300.0), (2, 200.0)] {
+            let f = WorkspaceFile(projectID: ItemColors.shelfID, path: ItemColors.path(id), content: String(place))
+            f.updatedAt = Date(timeIntervalSince1970: at)
+            c.mainContext.insert(f)
+        }
+        s.save()
+        XCTAssertEqual(s.itemColors()[id], 4)
+        s.setColor(0, for: id); s.save()
+        XCTAssertEqual(s.itemColors()[id], 0)
+        XCTAssertEqual(s.files(for: ItemColors.shelfID).count, 1)
+    }
+
+    func testDeleteAndReinstateKeepTheColor() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let top = s.create(title: "Top"), kid = s.create(title: "Kid", parentID: top.id)
+        let topID = top.id, kidID = kid.id
+        s.setColor(2, for: topID); s.setColor(4, for: kidID); s.save()
+        s.delete(top); s.save()
+        XCTAssertTrue(s.itemColors().picked.isEmpty)
+        s.reinstate(topID); s.save()
+        XCTAssertEqual(s.itemColors().picked, [topID: 2, kidID: 4])
+    }
+
+    func testOutlineFileAndWidgetCarryTheColor() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let a = s.create(title: "A"), b = s.create(title: "B")
+        s.setColor(3, for: a.id); s.save()
+        let snap = WidgetPublisher.snapshot(of: s)
+        XCTAssertEqual(snap.item(a.id)?.color, 3)
+        XCTAssertNil(snap.item(b.id)?.color)
+
+        let file = try OutlineFile.read(OutlineFile.snapshot(s).data())
+        XCTAssertEqual(file.items.map(\.color), [3, nil])
+        let c2 = try makeContainer(); let s2 = Store(c2.mainContext)
+        let old = s2.create(title: "Old"); s2.setColor(1, for: old.id); s2.save()
+        file.load(into: s2)
+        XCTAssertEqual(s2.itemColors().picked, [a.id: 3])
+    }
+
+    /// In every scheme: a picked color shows whatever the item's level, and as a tile through its slot.
+    func testPickedColorShowsInEveryScheme() {
+        let look = Appearance.shared
+        let palette = look.palette
+        defer { look.palette = palette }
+        for k in PaletteKind.allCases {
+            look.palette = k
+            XCTAssertFalse(look.paletteChoices.isEmpty, k.label)
+            for place in look.paletteChoices {
+                let want = look.itemColor(depth: 0, state: .todo, assignee: .human, picked: place)
+                assertSame(look.itemColor(depth: 3, state: .todo, assignee: .human, sibling: 2, picked: place), want, k.label)
+                assertSame(look.itemColor(depth: look.colorSlot(showing: place), state: .todo, assignee: .human), want, k.label)
+                XCTAssertEqual(look.paletteChoice(for: place), place, k.label)
+            }
+            // Picked in a scheme with more colors: still one of the swatches.
+            XCTAssertTrue(look.paletteChoices.contains(look.paletteChoice(for: 7)), k.label)
+        }
+        look.palette = .swiss
+        XCTAssertEqual(look.paletteChoices, [0, 1])
+        look.palette = .mono
+        XCTAssertEqual(look.paletteChoices, [0])
+    }
+}

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The whole outline as one JSON file: "Save outline…" writes it, "Open outline…" reads one back in place of the
 /// outline on screen. Unlike the text and CSV exports it loses nothing an item holds: status, holder, dates, notes,
-/// AI results, dependencies, photos, web links and links between items all come back, under the same ids.
+/// AI results, dependencies, picked colors, photos, web links and links between items all come back, under the same ids.
 /// Not in the file: History, the Inbox, and calendar events (those are made again for the dated items).
 struct OutlineFile: Codable, Equatable, Sendable {
     static let formatName = "schrodinger-outline"
@@ -38,6 +38,8 @@ struct OutlineFile: Codable, Equatable, Sendable {
         var constraints = ""
         var projectStatus = ProjectStatus.active.rawValue
         var calendarIDs: [String] = []
+        /// The palette place of the color picked for the item; nil: the color of its place in the outline.
+        var color: Int? = nil
         var createdAt = Date()
         var updatedAt = Date()
     }
@@ -95,13 +97,14 @@ struct OutlineFile: Codable, Equatable, Sendable {
     static func snapshot(_ store: Store) -> OutlineFile {
         let kids = Dictionary(grouping: store.allNodes(), by: \.parentID)   // siblings stay in shown order
         var file = OutlineFile()
+        let colors = store.itemColors()
         func walk(_ parent: UUID?) {
             for n in kids[parent] ?? [] {
                 file.items.append(Item(id: n.id, parentID: n.parentID, title: n.title, notes: n.notes, state: n.stateRaw,
                                        assignee: n.assigneeRaw, aiStatus: n.aiStatusRaw, due: n.due, collapsed: n.collapsed,
                                        deps: n.deps, artifact: n.artifact, acceptanceNote: n.acceptanceNote, goal: n.goal,
                                        successCriteria: n.successCriteria, constraints: n.constraints,
-                                       projectStatus: n.projectStatusRaw, calendarIDs: n.calendarIDs,
+                                       projectStatus: n.projectStatusRaw, calendarIDs: n.calendarIDs, color: colors[n.id],
                                        createdAt: n.createdAt, updatedAt: n.updatedAt))
                 walk(n.id)
             }
@@ -128,6 +131,7 @@ struct OutlineFile: Codable, Equatable, Sendable {
         for n in old { ctx.delete(n) }
         for a in (try? ctx.fetch(FetchDescriptor<Attachment>())) ?? [] { ctx.delete(a) }
         for a in (try? ctx.fetch(FetchDescriptor<ActivityEntry>())) ?? [] { ctx.delete(a) }
+        for f in store.files(for: ItemColors.shelfID) { ctx.delete(f) }
         for p in (try? ctx.fetch(FetchDescriptor<Proposal>())) ?? [] { ctx.delete(p) }
 
         // An item goes under its parent only if the parent came earlier in the file; otherwise it is top-level.
@@ -158,6 +162,9 @@ struct OutlineFile: Codable, Equatable, Sendable {
             n.updatedAt = it.updatedAt
             n.lastActivityAt = it.updatedAt
             ctx.insert(n)
+            if let color = it.color, color >= 0 {
+                ctx.insert(WorkspaceFile(projectID: ItemColors.shelfID, path: ItemColors.path(it.id), content: String(color)))
+            }
             placed.insert(it.id)
         }
         for x in attachments where placed.contains(x.itemID) {
@@ -207,6 +214,7 @@ extension OutlineFile.Item {
         constraints = try c.decodeIfPresent(String.self, forKey: .constraints) ?? ""
         projectStatus = try c.decodeIfPresent(String.self, forKey: .projectStatus) ?? ProjectStatus.active.rawValue
         calendarIDs = try c.decodeIfPresent([String].self, forKey: .calendarIDs) ?? []
+        color = try c.decodeIfPresent(Int.self, forKey: .color)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
     }
