@@ -62,7 +62,18 @@ struct WidgetTree {
 
     /// A tile's share of the widget. Bigger with more under it, but by the square root and from a floor, so an item
     /// with nothing under it still gets a tile big enough to read (the app's linear weights make those slivers here).
-    static func weight(count: Int) -> Double { 2 + 1.5 * Double(max(0, count)).squareRoot() }
+    static func weight(count: Int) -> Double { 4 + Double(max(0, count)).squareRoot() }
+    /// Tiles are kept near this many times as wide as high, not square: a widget is small, and titles need width.
+    static let wide: CGFloat = 1.6
+    /// The shape to arrange tiles with (`ConsoleDepth.arrange`) in a place of this size: narrowed by `wide`, which
+    /// stretching it back to the place gives the tiles.
+    static func aspect(width: CGFloat, height: CGFloat) -> CGFloat { width / max(1, height) / wide }
+
+    /// Every word of `title` fits on a line this wide, at about the width of bold text of this size.
+    static func wordsFit(_ title: String, size: CGFloat, width: CGFloat) -> Bool {
+        let longest = title.split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map(\.count).max() ?? 0
+        return CGFloat(longest) * size * 0.6 <= width
+    }
 
     /// The items drawn inside the tile of `id`: what the widget shows when it is opened there (its first page of
     /// `limit`), in the same arrangement, on a page of the shape `aspect`.

@@ -91,7 +91,7 @@ struct ConsoleClockView: View {
                 } else if model.rows.isEmpty {
                     ConsoleNote(text: "Nothing here yet.", page: page)
                 } else {
-                    ConsoleTilesView(model: model, page: page, area: area, compact: compact, opensInWidget: false)
+                    ConsoleTilesView(model: model, page: page, area: area, family: family, opensInWidget: false)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
