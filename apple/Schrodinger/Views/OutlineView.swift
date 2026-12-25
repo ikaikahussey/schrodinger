@@ -3158,14 +3158,11 @@ struct NodeRow: View {
             }
             // Open: the column is the item field, one rounded block holding the text and, along its bottom edge, the
             // controls. It reaches left by its own inset so the text stays where it was.
-            // The focus card is a field too, a little roomier, with a stripe of the item's color down its left edge.
+            // The focus card is a field too, a little roomier.
             .padding(.horizontal, open ? ItemField.inset : 0)
             .padding(.top, fieldTop)
             .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
             .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .leading) {
-                if focusCard { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
-            }
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
