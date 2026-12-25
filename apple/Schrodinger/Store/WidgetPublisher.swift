@@ -103,6 +103,7 @@ enum WidgetPublisher {
             if let other = l.linkedID { linkCount[other, default: 0] += 1 }
         }
 
+        let colors = store.itemColors()
         var items: [WidgetItem] = []
         var seen: Set<UUID> = []
         func walk(_ parent: UUID?) {
@@ -116,7 +117,8 @@ enum WidgetPublisher {
                     childCount: byParent[n.id]?.count ?? 0,
                     hasNotes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                     attachmentCount: (fileCount[n.id] ?? 0) + ((n.artifact ?? "").isEmpty ? 0 : 1),
-                    linkCount: linkCount[n.id] ?? 0))
+                    linkCount: linkCount[n.id] ?? 0,
+                    color: colors[n.id]))
                 walk(n.id)
             }
         }

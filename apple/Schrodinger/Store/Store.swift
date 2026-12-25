@@ -313,6 +313,7 @@ struct Store {
         for v in victims { for l in itemLinks(of: v.id) { links[l.id] = l } }
         for l in links.values { ctx.delete(l) }
         let parent = n.parentID
+        let colors = itemColors()
         for v in victims {
             for f in attachments(for: v.id) { ctx.delete(f) }
             for a in activity(for: v.id, limit: 10_000) { ctx.delete(a) }
@@ -322,7 +323,9 @@ struct Store {
                 // Enough to bring the item back as it was (see `reinstate`).
                 "notes": v.notes, "goal": v.goal, "assignee": v.assigneeRaw, "due": v.due?.timeIntervalSince1970 as Any,
                 "acceptance_note": v.acceptanceNote, "artifact": v.artifact as Any, "project_status": v.projectStatusRaw,
-                "success_criteria": v.successCriteria, "constraints": v.constraints]))
+                "success_criteria": v.successCriteria, "constraints": v.constraints,
+                "color": colors[v.id] as Any]))
+            if colors[v.id] != nil { setColor(nil, for: v.id) }
             ctx.delete(v)
         }
         for (i, s) in children(of: parent).filter({ $0.id != n.id }).enumerated() { s.position = i }
@@ -330,7 +333,7 @@ struct Store {
 
     /// Brings a deleted item back where it was, along with the items under it that were deleted with it. If the
     /// item it was under has been deleted too, that one comes back first (without its other children). Text, notes,
-    /// status, holder and date return; photos, links and calendar events of the deleted item do not.
+    /// status, holder, date and picked color return; photos, links and calendar events of the deleted item do not.
     /// Returns nil if there is no record of the item.
     @discardableResult
     func reinstate(_ id: UUID, actor: Actor = .human) -> Node? {
@@ -367,6 +370,7 @@ struct Store {
             if let v = u["success_criteria"] as? String { n.successCriteria = v }
             if let v = u["constraints"] as? String { n.constraints = v }
             if let v = u["created_at"] as? Double { n.createdAt = Date(timeIntervalSince1970: v) }
+            if let v = u["color"] as? Int { setColor(v, for: n.id) }
             ctx.insert(n)
             ctx.delete(t)
             log(n, actor, HistoryAction.restore, n.title)
