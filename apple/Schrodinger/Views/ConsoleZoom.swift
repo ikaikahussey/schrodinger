@@ -225,7 +225,7 @@ struct WrapLayout: Layout {
     }
 
     /// Each view at its own size, but never wider than a line.
-    private func sizes(_ subviews: Subviews, width: CGFloat) -> [CGSize] {
+    private func measure(_ subviews: Subviews, width: CGFloat) -> [CGSize] {
         subviews.map {
             let s = $0.sizeThatFits(.unspecified)
             return s.width > width ? $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) : s
@@ -234,11 +234,11 @@ struct WrapLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
-        return Self.arrange(sizes(subviews, width: width), width: width, spacing: spacing).size
+        return Self.arrange(measure(subviews, width: width), width: width, spacing: spacing).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = sizes(subviews, width: bounds.width)
+        let sizes = measure(subviews, width: bounds.width)
         let origins = Self.arrange(sizes, width: bounds.width, spacing: spacing).origins
         for (i, v) in subviews.enumerated() {
             v.place(at: CGPoint(x: bounds.minX + origins[i].x, y: bounds.minY + origins[i].y), proposal: ProposedViewSize(sizes[i]))

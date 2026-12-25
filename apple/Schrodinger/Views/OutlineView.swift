@@ -1564,13 +1564,10 @@ struct OutlineView: View {
         VStack(alignment: .leading, spacing: 10) {
             // The path: up to any item above, or back down to where the page was.
             if !trail.isEmpty {
-                ConsolePath(steps: trail.map { ConsolePath.Step(id: $0, title: store.node($0)?.title ?? "") }, current: zoomed?.id,
-                            fill: (zoomed ?? trail.first.flatMap { store.node($0) }).map { pageColor($0, roots: roots) } ?? Color.ink) { id in
-                    if !tileGestureActive { zoom(to: id) }
-                }
-                .padding(.leading, Self.gridIndent)
-                .transition(.opacity)
-                .zIndex(1)
+                consolePath(trail, zoomed: zoomed, roots: roots)
+                    .padding(.leading, Self.gridIndent)
+                    .transition(.opacity)
+                    .zIndex(1)
             }
             if let z = zoomed {
                 nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, roots: roots))
@@ -1635,16 +1632,7 @@ struct OutlineView: View {
             : shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
-                let count = Self.childCount(of: n.id, kids: kids)
-                let span = tileSpan(n.id, kids: kids, most: most)
-                // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
-                let lifted = tileDrag?.id == n.id
-                consoleTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), span: span, shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
-                    .opacity(lifted ? 0 : 1)
-                    .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(corners[n.id] ?? shape.radii)) } }
-                .layoutValue(key: TileSpanKey.self, value: span)
-                .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count) * tileWeight(n.id))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
+                placedTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
             }
         }
         .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
@@ -1660,6 +1648,28 @@ struct OutlineView: View {
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
+    }
+
+    /// A tile in its place in the level: its size for the layout, its frame for drags and the zoom.
+    private func placedTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?, order: [UUID], most: Int) -> some View {
+        let span = tileSpan(n.id, kids: kids, most: most)
+        let weight = Treemap.weight(count: Self.childCount(of: n.id, kids: kids)) * tileWeight(n.id)
+        // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
+        let lifted = tileDrag?.id == n.id
+        return consoleTile(n, index: index, kids: kids, info: info, span: span, shape: shape, radii: radii, page: page, order: order, most: most)
+            .opacity(lifted ? 0 : 1)
+            .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(radii ?? shape.radii)) } }
+            .layoutValue(key: TileSpanKey.self, value: span)
+            .layoutValue(key: TileWeightKey.self, value: weight)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
+    }
+
+    /// The header's path as drawn: colored as the top-level item it is in.
+    private func consolePath(_ trail: [UUID], zoomed: Node?, roots: [Node]) -> some View {
+        let steps: [ConsolePath.Step] = trail.map { ConsolePath.Step(id: $0, title: store.node($0)?.title ?? "") }
+        let top: Node? = trail.first.flatMap { store.node($0) }
+        let fill: Color = top.map { pageColor($0, roots: roots) } ?? Color.ink
+        return ConsolePath(steps: steps, current: zoomed?.id, fill: fill, go: { id in if !tileGestureActive { zoom(to: id) } })
     }
 
     /// The header's path with `id` on screen: the furthest path the page has been down, while `id` is on it and its
