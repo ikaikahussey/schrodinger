@@ -397,11 +397,8 @@ struct AppearanceSection: View {
             .pickerStyle(.segmented)
             if look.displayMode == .console {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
-                // Written on the device by Apple Intelligence, so there is nothing to choose without it.
-                if AppleIntelligenceProvider.availability.available {
-                    Toggle("Suggest shorter titles for tiles", isOn: $look.suggestTitles)
-                }
             }
+            Toggle("Suggest short titles", isOn: $look.suggestTitles)
             colorsRow
             Toggle("New palette every day", isOn: $look.rotates).disabled(look.palette == .custom)
             if choosingColors {

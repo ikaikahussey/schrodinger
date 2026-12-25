@@ -2,7 +2,7 @@ import XCTest
 import SwiftData
 @testable import Schrodinger
 
-/// Shorter titles offered on Console tiles whose title does not fit.
+/// Shorter titles offered for items whose title is long, or cut short on its Console tile.
 @MainActor
 final class TitleSuggestionTests: XCTestCase {
     private struct Canned: LanguageModelProvider {
@@ -53,7 +53,7 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertEqual(t.options(for: id, title: long + "s"), [], "only for the title they were made for")
         XCTAssertFalse(t.needs(id, title: long, limit: 25))
         XCTAssertTrue(t.needs(id, title: long, limit: 12), "the tile got much smaller")
-        t.dismiss(id)
+        t.dismiss(id, title: long)
         let again = TitleSuggestions(defaults: d, provider: Canned(reply: ""), available: { true })
         XCTAssertEqual(again.options(for: id, title: long), [])
         XCTAssertFalse(again.needs(id, title: long, limit: 12), "turned down stays turned down")
@@ -65,6 +65,32 @@ final class TitleSuggestionTests: XCTestCase {
         t.ask(UUID(), title: long, limit: 25)
         XCTAssertNil(t.worker)
         XCTAssertTrue(t.entries.isEmpty)
+        // The title's own opening still is, until it is turned down.
+        let id = UUID(), title = "Call the insurer: ask what the roof claim still needs"
+        XCTAssertEqual(t.options(for: id, title: title), ["Call the insurer"])
+        XCTAssertEqual(t.options(for: id, title: long), [])
+        t.dismiss(id, title: title)
+        XCTAssertEqual(t.options(for: id, title: title), [])
+    }
+
+    func testOpening() {
+        XCTAssertEqual(ShortTitle.opening("Call Bo. Then ask about the roof"), nil, "seven characters: too short to name it")
+        XCTAssertEqual(ShortTitle.opening("Ask Dr. Kim: is the dose right"), "Ask Dr. Kim")
+        XCTAssertEqual(ShortTitle.opening("Is the roof covered? Call the insurer"), "Is the roof covered?")
+        XCTAssertEqual(ShortTitle.opening("Plan the trip \u{2014} flights, hotel"), "Plan the trip")
+        XCTAssertEqual(ShortTitle.opening("Renew passport (bring two photos)"), "Renew passport")
+        XCTAssertNil(ShortTitle.opening("After lunch, call Bo about the roof"))
+        XCTAssertNil(ShortTitle.opening(long))
+    }
+
+    func testBalance() {
+        XCTAssertEqual(ShortTitle.balance(of: long, short: "Call the insurance company"), "about the claim for the roof")
+        XCTAssertEqual(ShortTitle.balance(of: "Plan the trip \u{2014} flights, hotel #travel", short: "Plan the trip"), "flights, hotel #travel")
+        XCTAssertEqual(ShortTitle.balance(of: "Renew passport (bring two photos)", short: "renew passport"), "(bring two photos)")
+        XCTAssertEqual(ShortTitle.balance(of: long, short: "Roof claim"), long, "reworded: the sentence is kept whole")
+        XCTAssertEqual(ShortTitle.balance(of: "Planning day. Plan the trip. Book it", short: "Plan"), "Planning day. Plan the trip. Book it", "not in the middle of a word")
+        XCTAssertEqual(ShortTitle.balance(of: "Trip to Hilo: plan it. Ask Keoni for the car", short: "Plan trip to Hilo, it"), "Ask Keoni for the car")
+        XCTAssertEqual(ShortTitle.balance(of: "Roof claim", short: "Claim roof"), "Roof claim", "no word is missing, but the order is")
     }
 
     func testShortenKeepsTheFullTextAndUndoes() throws {
@@ -74,7 +100,7 @@ final class TitleSuggestionTests: XCTestCase {
         n.notes = "Policy 12"
         s.shorten(n, from: long + " @keoni", to: "Roof claim")
         XCTAssertEqual(n.title, "Roof claim")
-        XCTAssertEqual(n.notes, long + " @keoni\nPolicy 12")
+        XCTAssertEqual(n.notes, long + " @keoni\nPolicy 12", "reworded, so kept whole above the notes there were")
         XCTAssertTrue(n.tags.contains { $0.contains("keoni") })
         s.shorten(n, from: long, to: "Other")
         XCTAssertEqual(n.title, "Roof claim", "the title has changed since")
@@ -83,7 +109,8 @@ final class TitleSuggestionTests: XCTestCase {
         try s.applyUndo(try XCTUnwrap(entries.first { $0.detail.hasPrefix("title shortened") }))
         XCTAssertEqual(n.title, long + " @keoni")
         XCTAssertEqual(n.notes, "Policy 12")
-        s.shorten(p, from: p.title, to: "Roof claim")
-        XCTAssertEqual(p.goal, long + " #home")
+        s.shorten(p, from: p.title, to: "Call the insurance company")
+        XCTAssertEqual(p.goal, "about the claim for the roof #home")
+        XCTAssertTrue(p.tags.contains("home"))
     }
 }
