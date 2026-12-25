@@ -53,7 +53,7 @@ enum PaletteKind: String, CaseIterable, Identifiable {
 enum DisplayMode: String, CaseIterable, Identifiable {
     case list, console
     var id: String { rawValue }
-    var label: String { switch self { case .list: "List"; case .console: "Console" } }
+    var label: String { switch self { case .list: "Outline"; case .console: "Console" } }
     var symbol: String { switch self { case .list: "list.bullet.indent"; case .console: "square.grid.2x2" } }
     /// The mode for a first launch after the split: Console for whoever had chosen the Console colors (which used to
     /// bring the grid with them), a list for everyone else.

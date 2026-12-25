@@ -465,11 +465,11 @@ struct OutlineView: View {
     /// The nav column, placed: at the right edge, justified to the bottom (just above the bottom bar), in the
     /// system strip down the right edge where there is one.
     private var navColumnPlaced: some View {
-        GeometryReader { _ in
+        GeometryReader { geo in
             // `sideStrip` is measured on the outline: inside this reader, which ignores the trailing safe area, the
             // strip always reads 0.
             let strip = Self.hasSideStrip(sideStrip)
-            navColumn(zoomed: zoomID.flatMap { store.node($0) })
+            navColumn(zoomed: zoomID.flatMap { store.node($0) }, tall: Self.fitsModeSelector(height: geo.size.height))
                 .frame(width: strip ? sideStrip : Self.navColumnWidth)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -478,12 +478,12 @@ struct OutlineView: View {
     }
 
     /// The one nav, the same on every device: round buttons one above another, justified to the bottom. The main
-    /// button (+, or the checkmark while an item is open) on top; under it search, fold all (hold: xylophone), the
-    /// menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
+    /// button (+, or the checkmark while an item is open) on top; under it the Outline/Console selector, search, fold
+    /// all (hold: xylophone), the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
     /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
-    private func navColumn(zoomed z: Node?) -> some View {
+    private func navColumn(zoomed z: Node?, tall: Bool) -> some View {
         let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
         VStack(spacing: 10) {
@@ -491,7 +491,7 @@ struct OutlineView: View {
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
-                    navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
+                    navCluster(z, tall: tall).transition(.move(edge: .trailing).combined(with: .opacity))
                     logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -562,9 +562,10 @@ struct OutlineView: View {
         }
     }
 
-    /// The nav's small controls, one above another on a capsule: search, fold all, menu, up a level.
-    private func navCluster(_ z: Node?) -> some View {
+    /// The nav's small controls, one above another on a capsule: Outline/Console, search, fold all, menu, up a level.
+    private func navCluster(_ z: Node?, tall: Bool) -> some View {
         VStack(spacing: 6) {
+            if !searchShown { modeSelector(tall: tall) }
             if !searchShown {
                 smallNavButton("magnifyingglass", fill: Color.primary.opacity(0.1), label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -579,6 +580,52 @@ struct OutlineView: View {
         .background { Capsule().fill(Color.canvas) }
         .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
         .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+    }
+
+    /// Room for both halves of the Outline/Console selector: not on a phone on its side, or over a keyboard.
+    nonisolated static func fitsModeSelector(height: CGFloat) -> Bool { height >= 480 }
+
+    /// Outline or Console: both glyphs, one above the other, with the one on screen filled in; tap the other to move
+    /// to it. Where the nav is short of room it is one button, showing the mode it goes to.
+    @ViewBuilder
+    private func modeSelector(tall: Bool) -> some View {
+        let shown: DisplayMode = gridShown ? .console : .list
+        if tall {
+            VStack(spacing: 0) {
+                ForEach(DisplayMode.allCases) { mode in
+                    let on = mode == shown
+                    Button { show(mode) } label: {
+                        Image(systemName: mode.symbol)
+                            .font(.system(size: 13, weight: .heavy))
+                            .foregroundStyle(on ? PanelPalette.text(on: PanelPalette.peach) : Color.ink)
+                            .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
+                            .background { if on { Circle().fill(PanelPalette.peach) } }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(mode.label)
+                    .accessibilityLabel(mode.label)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .background { Capsule().fill(Color.primary.opacity(0.1)) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Display")
+        } else {
+            let other: DisplayMode = shown == .console ? .list : .console
+            smallNavButton(other.symbol, fill: Color.primary.opacity(0.1), label: "Show as \(other.label)", help: "Show as \(other.label)") { show(other) }
+        }
+    }
+
+    /// Moves to the outline or the Console grid. Xylophone mode ends either way; a filter and History are lists, so
+    /// they end when the grid is asked for.
+    private func show(_ mode: DisplayMode) {
+        finishTyping()
+        if harp { setHarp(false) }
+        withAnimation(.snappy(duration: 0.3)) {
+            if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
+            look.displayMode = mode
+        }
     }
 
     /// Zoomed in: a left caret (back up one level; from a top-level item, the whole outline).
