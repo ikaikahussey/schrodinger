@@ -229,8 +229,10 @@ final class Appearance {
         if let f = k.typeface { font = f }
     }
 
-    var current: Palette {
-        palette == .custom ? Palette(modes: customModes.map { Color($0) }, contexts: customContexts.map { Color($0) }) : .preset(palette)
+    var current: Palette { colors(of: palette) }
+    /// Any scheme's colors, chosen or not (Settings shows them all); Custom gives the user's own.
+    func colors(of k: PaletteKind) -> Palette {
+        k == .custom ? Palette(modes: customModes.map { Color($0) }, contexts: customContexts.map { Color($0) }) : .preset(k)
     }
     /// The fill of a selected tag or focus: the custom scheme's own choice when one is set, otherwise the scheme's
     /// "on" color (its second level color).

@@ -852,6 +852,21 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(Color.canvasOverride)
     }
 
+    /// Settings lists every scheme with its swatches: each has colors to show without being chosen, Custom shows the
+    /// user's own, and looking a scheme up does not change the current one.
+    func testEverySchemeHasSwatches() {
+        let look = Appearance.shared
+        let (palette, custom) = (look.palette, look.customContexts)
+        defer { look.palette = palette; look.customContexts = custom }
+        func hex(_ c: Color) -> String { let r = c.resolve(in: EnvironmentValues()); return "\(r.red),\(r.green),\(r.blue)" }
+        look.palette = .reef
+        for k in PaletteKind.allCases { XCTAssertGreaterThanOrEqual(look.colors(of: k).contexts.count, Palette.contextCount, k.label) }
+        XCTAssertEqual(look.palette, .reef)
+        XCTAssertEqual(look.current.contexts.map(hex), Palette.reef.contexts.map(hex))
+        look.customContexts = Palette.pastel.contexts.map { $0.resolve(in: EnvironmentValues()) }
+        XCTAssertEqual(look.colors(of: .custom).contexts.map(hex), Palette.pastel.contexts.map(hex))
+    }
+
     /// The Console display mode shows the outline as a grid, except while searching, filtering, in History or
     /// xylophone mode; List never does. The grid depends on the mode only, never on the color scheme.
     /// A tile's count is two digits, or dots for an item with nothing under it.
