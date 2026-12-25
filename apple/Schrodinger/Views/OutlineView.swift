@@ -569,7 +569,9 @@ struct OutlineView: View {
                 smallNavButton("magnifyingglass", fill: Color.primary.opacity(0.1), label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
-            foldAllButton
+            // The grid shows one level at a time, so there is nothing to fold: the button is for lists (and for
+            // leaving xylophone mode, which the menu also turns on).
+            if !gridShown { foldAllButton }
             if !searchShown { filterMenu }
             navPlace(z)
         }
@@ -995,6 +997,8 @@ struct OutlineView: View {
             Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
                 Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
             }
+            // The fold button's hold, for where that button is not shown (the Console grid) or a hold is no use.
+            Button { finishTyping(); setHarp(!harp) } label: { Label(harp ? "Leave Xylophone Mode" : "Xylophone Mode", systemImage: "pianokeys") }
             #if os(macOS)
             SettingsLink { Label("Settings…", systemImage: "gear") }
             #else
