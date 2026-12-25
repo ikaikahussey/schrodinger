@@ -205,7 +205,8 @@ final class WidgetTests: XCTestCase {
             }
         }
         XCTAssertEqual(WidgetTree.fitted("Buy the milk", size: 12, width: 40), "Buy the milk")
-        XCTAssertEqual(WidgetTree.fitted("Quarterly taxes", size: 15, width: 60), "Quart\u{2026} taxes")
+        XCTAssertEqual(WidgetTree.fitted("Quarterly taxes", size: 15, width: 60), "Quarte\u{2026} taxes")
+        XCTAssertEqual(WidgetTree.fitted("Schrodinger", size: 15, width: 92), "Schrodinger")
         XCTAssertEqual(WidgetTree.fitted("", size: 15, width: 0), "")
     }
 
@@ -238,6 +239,7 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(uk.period)
         XCTAssertEqual(ConsoleClock.weekday(evening, locale: us, timeZone: hst), "MONDAY")
         XCTAssertEqual(ConsoleClock.day(evening, locale: us, timeZone: hst), "DEC 21 2026")
+        XCTAssertEqual(ConsoleClock.day(evening, year: false, locale: us, timeZone: hst), "DEC 21")
     }
 
     func testCalendarLinkGoesThroughTheAppToCalendar() throws {

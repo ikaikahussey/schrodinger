@@ -73,7 +73,7 @@ struct ConsoleClockView: View {
         default: 72
         }
     }
-    private var timeSize: CGFloat { compact ? 34 : family == .systemMedium ? 40 : 54 }
+    private var timeSize: CGFloat { compact ? 28 : family == .systemMedium ? 40 : 54 }
     /// Top-level tiles shown, by the room left under the clock.
     private func tileCount(_ area: CGSize) -> Int {
         compact ? 2 : max(2, min(24, Int((area.width * area.height) / 9_000)))
@@ -123,9 +123,10 @@ struct ConsoleClockView: View {
         }
         .frame(maxHeight: .infinity)
     }
-    /// The app's typeface at the band's own size, whatever the system's text size: the band has only so much room.
+    /// The app's typeface at the band's own size, whatever the system's text size: the band has only so much room. A
+    /// small widget has too little for most typefaces, so there the time is condensed.
     private var timeFont: Font {
-        switch s.typeface {
+        switch compact ? "condensed" : s.typeface {
         case nil: .system(size: timeSize, weight: .bold)
         case "rounded": .system(size: timeSize, weight: .bold, design: .rounded)
         case "condensed": .system(size: timeSize, weight: .bold).width(.condensed)
@@ -143,7 +144,7 @@ struct ConsoleClockView: View {
         let label = VStack(alignment: .trailing, spacing: 0) {
             Text(compact ? String(ConsoleClock.weekday(entry.date).prefix(3)) : ConsoleClock.weekday(entry.date))
                 .font(.system(compact ? .caption2 : .caption, design: .default, weight: .heavy).width(.condensed))
-            Text(ConsoleClock.day(entry.date))
+            Text(ConsoleClock.day(entry.date, year: !compact))
                 .font(.system(compact ? .caption2 : .subheadline, design: .default, weight: .heavy).width(.condensed).monospacedDigit())
         }
         .lineLimit(1)

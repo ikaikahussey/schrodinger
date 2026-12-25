@@ -72,9 +72,20 @@ struct WidgetTree {
     /// `title` with each word that is wider than the line cut short ("Quarterl… taxes"), so none is broken over two
     /// lines and the words after it still show. Widths are estimated, for bold text of this size.
     static func fitted(_ title: String, size: CGFloat, width: CGFloat) -> String {
-        let most = max(2, Int(width / (size * 0.6)))
+        /// About how wide a letter is, as a share of the text's size.
+        func wide(_ c: Character) -> CGFloat {
+            if "iljtfrI.,:;'!|()-".contains(c) { return 0.35 }
+            if "mwMW".contains(c) { return 0.9 }
+            return c.isUppercase ? 0.68 : 0.6
+        }
+        let room = width / size
         return title.split(separator: " ", omittingEmptySubsequences: false)
-            .map { $0.count > most ? $0.prefix(most - 1) + "\u{2026}" : String($0) }
+            .map { word -> String in
+                guard word.reduce(0, { $0 + wide($1) }) > room else { return String(word) }
+                var used: CGFloat = 0.8   // the ellipsis
+                let start = word.prefix { used += wide($0); return used <= room }
+                return (start.isEmpty ? word.prefix(1) : start) + "\u{2026}"
+            }
             .joined(separator: " ")
     }
 
