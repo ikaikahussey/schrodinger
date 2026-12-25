@@ -44,7 +44,11 @@ enum WidgetPublisher {
         let look = Appearance.shared
         next.display = look.displayMode.rawValue
         next.tileShape = look.tileShape.rawValue
-        next.darkTheme = look.palette.forcesDark
+        next.darkTheme = look.palette.forcedScheme == .dark
+        next.lightTheme = look.palette.forcedScheme == .light
+        next.varied = look.palette.varied
+        next.canvas = look.palette.canvasHex
+        next.typeface = switch look.font { case .system: nil; case .rounded, .condensed: look.font.rawValue; default: look.font.familyName }
         if var old = WidgetVault.snapshot() {
             old.generated = next.generated
             if old == next { return }

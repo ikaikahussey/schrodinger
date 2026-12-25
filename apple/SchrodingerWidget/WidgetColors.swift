@@ -40,7 +40,15 @@ enum WidgetColors: String, AppEnum {
         default: true
         }
     }
-    /// The widget's background; nil: the app's (system or black).
+    /// The page color the path and the title card sit on (6-digit hex), the app's for the same scheme; nil: the app's.
+    var canvas: String? {
+        switch self {
+        case .app: nil
+        case .sunset: "2B1640"; case .ocean: "061A40"; case .aurora: "0B1026"; case .neon: "07000F"
+        case .forest: "12261A"; case .candy: "FFF4EC"; case .ember: "1C1210"; case .paper: "FBF6EC"
+        }
+    }
+    /// The widget's background; nil: the app's page color.
     var background: LinearGradient? {
         func g(_ a: UInt32, _ b: UInt32) -> LinearGradient {
             LinearGradient(colors: [Color(widgetHex: a), Color(widgetHex: b)], startPoint: .topLeading, endPoint: .bottomTrailing)
