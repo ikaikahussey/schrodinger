@@ -1,0 +1,77 @@
+import XCTest
+import SwiftUI
+@testable import Schrodinger
+
+/// Zooming into a Console tile: the pieces inside the tile are the next level, in the same arrangement.
+final class ConsoleDepthTests: XCTestCase {
+    let weights: [Double] = [6, 1, 3, 1, 2, 8, 1]
+    let width: CGFloat = 350
+
+    private func assertEqual(_ a: CGRect, _ b: CGRect, accuracy: CGFloat = 0.01, _ message: String = "", line: UInt = #line) {
+        for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.width, b.width), (a.height, b.height)] {
+            XCTAssertEqual(x, y, accuracy: accuracy, "\(message) \(a) \(b)", line: line)
+        }
+    }
+
+    /// The miniature in a tile and the item's own page put every item in the same place.
+    func testMiniatureMatchesPage() {
+        let aspect = ConsoleDepth.aspect(weights: weights, width: width)
+        let units = ConsoleDepth.arrange(weights, aspect: aspect)
+        let tile = CGRect(x: 20, y: 30, width: 171, height: 106)
+        let boxes = TileNest.boxes(weights.map { TileNest.Item(weight: $0) }, aspect: aspect, in: tile)
+        XCTAssertEqual(boxes.count, weights.count)
+        for (b, unit) in zip(boxes, units) {
+            assertEqual(b.rect, ConsoleDepth.place(unit, in: tile, gutter: TileNest.gutter))
+        }
+    }
+
+    /// The arrangement fills the page, with one gutter all around, and areas follow the weights.
+    func testPageIsFilled() {
+        let page = CGRect(x: 0, y: 0, width: width, height: ConsoleDepth.height(weights: weights, width: width))
+        let units = ConsoleDepth.arrange(weights, aspect: page.width / page.height)
+        let total = weights.reduce(0, +)
+        for (w, u) in zip(weights, units) { XCTAssertEqual(Double(u.width * u.height), w / total, accuracy: 0.001) }
+        let placed = units.map { ConsoleDepth.place($0, in: page, gutter: ConsoleDepth.gutter) }
+        let all = placed.reduce(CGRect.null) { $0.union($1) }
+        assertEqual(all, page.insetBy(dx: ConsoleDepth.gutter, dy: ConsoleDepth.gutter))
+        for i in placed.indices { for j in placed.indices where i < j { XCTAssertFalse(placed[i].intersects(placed[j])) } }
+    }
+
+    /// A page is the shape of a tile, taller only when its items need the room.
+    func testPageHeight() {
+        XCTAssertEqual(ConsoleDepth.height(weights: [1, 1, 1], width: width), width * ConsoleDepth.shape, accuracy: 0.01)
+        let many = Array(repeating: 1.0, count: 40)
+        XCTAssertEqual(ConsoleDepth.height(weights: many, width: width) * width / 40, ConsoleDepth.unitArea, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(ConsoleDepth.height(weights: [], width: 1000), ConsoleDepth.emptyHeight)
+    }
+
+    /// All through a zoom, the tile on the outer level and the inner level's page cover the same place.
+    func testLevelsMoveAsOne() {
+        let near = CGRect(x: 0, y: 0, width: 350, height: 460), far = CGRect(x: 179, y: 114, width: 171, height: 106)
+        let inner = ConsoleCamera.Move(inner: true, near: near, far: far), outer = ConsoleCamera.Move(inner: false, near: near, far: far)
+        func put(_ r: CGRect, _ p: ConsoleZoomEffect.Placement) -> CGRect {
+            CGRect(x: r.minX * p.scale.width + p.offset.width, y: r.minY * p.scale.height + p.offset.height, width: r.width * p.scale.width, height: r.height * p.scale.height)
+        }
+        for step in 0...10 {
+            let u = CGFloat(step) / 10
+            let a = put(far, ConsoleZoomEffect.placement(away: u, move: outer)), b = put(near, ConsoleZoomEffect.placement(away: 1 - u, move: inner))
+            assertEqual(a, b, "at \(u)")
+        }
+        // In its own place a level is drawn as it is.
+        XCTAssertEqual(ConsoleZoomEffect.placement(away: 0, move: inner), ConsoleZoomEffect.Placement())
+        XCTAssertEqual(ConsoleZoomEffect.placement(away: 0, move: outer), ConsoleZoomEffect.Placement())
+        // The inner level starts over the tile, not yet showing; the outer one is gone at the end.
+        assertEqual(put(near, ConsoleZoomEffect.placement(away: 1, move: inner)), far)
+        XCTAssertEqual(ConsoleZoomEffect.placement(away: 1, move: inner).opacity, 0)
+        XCTAssertEqual(ConsoleZoomEffect.placement(away: 1, move: outer).opacity, 0)
+    }
+
+    /// Pieces in the corners of the page follow its curve; the rest have small corners.
+    func testCorners() {
+        let page = TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
+        let whole = ConsoleDepth.radii(CGRect(x: 0, y: 0, width: 1, height: 1), page: page)
+        XCTAssertEqual(whole.topLeading, 14)
+        XCTAssertEqual(whole.topTrailing, ConsoleDepth.pieceRadius)
+        XCTAssertEqual(ConsoleDepth.radii(CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2), page: page).topLeading, ConsoleDepth.pieceRadius)
+    }
+}

@@ -4,8 +4,9 @@ import SwiftData
 // The Console display mode's outline (Settings → Appearance → Display; any color scheme): the items at the current
 // level as a grid of tiles, not a list. The Move button in the nav column puts Move controls on each tile: earlier,
 // later, out a level, into the tile before, and Move To (the whole outline in a sheet). Tap a tile to zoom
-// into its item; the item then sits at the top as its own row (to read, edit, hand to the AI) and the items under it
-// are the tiles. Back out with the path in the top bar, a swipe left or a pinch, as anywhere.
+// into its item: the page moves into the tile until it fills the page, and the pieces that were drawn inside it are
+// now the tiles, in the same arrangement and color, each with its own pieces inside (ConsoleZoom.swift). The item sits
+// above them as its own row (to read, edit, hand to the AI). Back out with a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
 // Drag a tile to put it somewhere else among the tiles (rest it on another tile's edge: the others make room; it
 // settles into place when let go), or onto the middle of another tile to put it inside that tile's item (the tile
@@ -33,12 +34,11 @@ enum ConsoleTileShape: String, CaseIterable, Identifiable {
         }
     }
     /// The outline drawn for a tile.
-    var outline: AnyShape {
-        let r = radii
-        return switch self {
-        case .rounded: AnyShape(UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading, bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing, style: .continuous))
-        case .rectangle, .tessellation: AnyShape(Rectangle())
-        }
+    var outline: AnyShape { Self.outline(radii) }
+    /// The outline with these corner radii.
+    static func outline(_ r: TileNest.Radii) -> AnyShape {
+        if r == .zero { return AnyShape(Rectangle()) }
+        return AnyShape(UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading, bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing, style: .continuous))
     }
 }
 
@@ -57,6 +57,8 @@ struct ConsoleTileInfo: Equatable {
     var doneKids = 0
     /// The items under it, and theirs, as nested pieces.
     var nest: [TileNest.Item] = []
+    /// The shape of the item's own page, which the pieces are a miniature of.
+    var nestAspect: CGFloat? = nil
 }
 
 /// One item as a tile: its title at the top, and along the bottom its due date, its status marks, the number of
@@ -74,6 +76,10 @@ struct ConsoleTile: View {
     /// size as every other tile's.
     var span = 1
     var shape: ConsoleTileShape = .rounded
+    /// The tile's corners, when it is a piece of a zoomed item's page (nil: the tile shape's own).
+    var radii: TileNest.Radii? = nil
+    /// The tile is a piece of a zoomed item's page: it lies on the page's own layer of the same color.
+    var onPage = false
     var info = ConsoleTileInfo()
     /// The people tagged on the item: their avatars at the start of the bottom row.
     var people: [Person] = []
@@ -92,8 +98,10 @@ struct ConsoleTile: View {
 
     var body: some View {
         // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
-        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: info.nest.isEmpty ? 1 : 2, dark: scheme == .dark))
+        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark))
         let small = span < 2
+        let radii = self.radii ?? shape.radii
+        let outline = ConsoleTileShape.outline(radii)
         VStack(alignment: .leading, spacing: 3) {
             // The title starts at the top of every tile, whatever else is on it, so titles line up across the grid.
             Text(title.isEmpty ? "Untitled" : title)
@@ -130,25 +138,30 @@ struct ConsoleTile: View {
         // In the margin under the bottom row, so it takes no room from the title.
         .overlay(alignment: .bottom) { if count > 0 && info.doneKids > 0 { progress(ink: ink).offset(y: 5) } }
         .foregroundStyle(ink)
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, onPage ? 9 : 12).padding(.vertical, onPage ? 8 : 10)
         // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
         // text gives way (the title is cut short), never the tile, which would run into the row below.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .background {
             // The tile, then the items under it inside it: the same color at the same opacity, layer on layer.
             ZStack {
-                shape.outline.fill(fill.opacity(TileNest.opacity))
-                if !info.nest.isEmpty { TileNestView(items: info.nest, fill: fill, radii: shape.radii) }
+                // A done piece of a page is an outline only, as it was inside the tile.
+                if onPage && done { outline.stroke(fill.opacity(TileNest.opacity), lineWidth: 3) }
+                else { outline.fill(fill.opacity(TileNest.opacity)) }
+                if !info.nest.isEmpty { TileNestView(items: info.nest, aspect: info.nestAspect, fill: fill, radii: radii) }
             }
         }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
-        .clipShape(shape.outline)
-        .contentShape(shape.outline)
+        .clipShape(outline)
+        .contentShape(outline)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
+
+    /// How many layers of the color lie under most of the tile's text: the page's, the tile's and its pieces'.
+    private var layers: Int { max(1, (onPage ? 1 : 0) + (onPage && done ? 0 : 1) + (info.nest.isEmpty ? 0 : 1)) }
 
     /// Your turn, a status, the AI, done: in the bottom row, so they never move the title.
     private var marks: some View {
@@ -222,13 +235,20 @@ struct ConsoleTile: View {
 /// `TileNest`'s geometry is in Shared/TileNest.swift (the widget draws the same nest); these need the outline's items
 /// and SwiftUI.
 extension TileNest {
-    /// The items under `id`, `levels` deep, weighted like the tessellation's tiles (by what is under each).
-    static func items(under id: UUID, kids: [UUID?: [Node]], levels: Int = maxDepth) -> [Item] {
+    /// The items under `id`, `levels` deep, weighted like the tessellation's tiles (by what is under each, times
+    /// `scale`, its size set by hand). `width`: how wide an item's own page is, which gives each its arrangement.
+    static func items(under id: UUID, kids: [UUID?: [Node]], levels: Int = maxDepth, width: CGFloat = 360, scale: (UUID) -> Double = { _ in 1 }) -> [Item] {
         guard levels > 0 else { return [] }
-        return (kids[id] ?? []).prefix(maxPerLevel).map { c in
-            Item(weight: Treemap.weight(count: kids[c.id]?.count ?? 0), done: c.state == .done,
-                 children: items(under: c.id, kids: kids, levels: levels - 1))
+        return (kids[id] ?? []).map { c in
+            Item(weight: Treemap.weight(count: kids[c.id]?.count ?? 0) * scale(c.id), done: c.state == .done,
+                 children: items(under: c.id, kids: kids, levels: levels - 1, width: width, scale: scale),
+                 aspect: ConsoleDepth.aspect(weights: weights(under: c.id, kids: kids, scale: scale), width: width))
         }
+    }
+
+    /// The weights of the items under `id`, in order.
+    static func weights(under id: UUID, kids: [UUID?: [Node]], scale: (UUID) -> Double = { _ in 1 }) -> [Double] {
+        (kids[id] ?? []).map { Treemap.weight(count: kids[$0.id]?.count ?? 0) * scale($0.id) }
     }
 
     /// The color `layers` of `fill` at `opacity` make laid over the page (white, or black in dark mode).
@@ -246,6 +266,7 @@ extension TileNest {
 /// Draws a tile's nest of pieces (`TileNest`) in the tile's color.
 struct TileNestView: View {
     let items: [TileNest.Item]
+    var aspect: CGFloat? = nil
     let fill: Color
     /// The tile's corner radii, which the pieces in its corners follow.
     var radii = TileNest.Radii.zero
@@ -253,7 +274,7 @@ struct TileNestView: View {
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, in: CGRect(origin: .zero, size: size), radii: radii) {
+            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii) {
                 let r = b.radii
                 let path = UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading,
                                                   bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing,
@@ -731,21 +752,21 @@ enum TileMotion {
 
 /// Where a dragged tile will land: an outline of the tile, dashed.
 struct TileSlot: View {
-    let shape: ConsoleTileShape
+    let outline: AnyShape
     var body: some View {
-        shape.outline
+        outline
             .stroke(Color.ink.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-            .background(Color.ink.opacity(0.05), in: shape.outline)
+            .background(Color.ink.opacity(0.05), in: outline)
             .accessibilityHidden(true)
     }
 }
 
 /// On the tile a dragged tile would go into: a ring just inside its edge and a mark in its middle.
 struct TileIntoMark: View {
-    let shape: ConsoleTileShape
+    let outline: AnyShape
     let ink: Color
     var body: some View {
-        shape.outline
+        outline
             .stroke(ink.opacity(0.85), lineWidth: 3)
             .padding(1.5)
             .overlay {

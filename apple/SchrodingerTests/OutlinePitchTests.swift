@@ -93,10 +93,9 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertFalse(NodeRow.showsFocusCard(focusCard: false, open: false))
     }
 
-    /// Console: the tiles under a focused item start further in than its header's edge and text.
+    /// Console: the tiles under a focused item start further in than its header's edge, inside the item's page.
     @MainActor func testGridIsIndentedUnderFocusedItem() {
-        XCTAssertGreaterThan(OutlineView.gridIndent(zoomed: true), StatusBar.margin + ItemField.inset)
-        XCTAssertGreaterThan(OutlineView.gridIndent(zoomed: true), OutlineView.gridIndent(zoomed: false))
+        XCTAssertGreaterThan(OutlineView.gridIndent + ConsoleDepth.gutter, StatusBar.margin)
     }
 
     func testFocusNotesTrimAndCloseUpBlankLines() {

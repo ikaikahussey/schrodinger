@@ -28,6 +28,10 @@ struct OutlineView: View {
     @State private var historyOn = false
     /// Console grid: each tile's place in the grid (for dragging tiles over one another).
     @State private var tileFrames: [UUID: CGRect] = [:]
+    /// Console grid: how wide a level is drawn (an item's page, which sets how its items are arranged).
+    @State private var consoleWidth: CGFloat = 340
+    /// Console grid: where the levels on screen are in the zoom that is running (ConsoleZoom.swift).
+    @State private var camera = ConsoleCamera()
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
     @State private var tileDrag: TileDragState? = nil
     @State private var tileResize: TileResizeState? = nil
@@ -339,8 +343,21 @@ struct OutlineView: View {
         VStack(alignment: .leading, spacing: 0) {
             if Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
                 // Console display mode: the current level as a grid of tiles (ConsoleGrid.swift).
+                // It moves between levels itself (ConsoleZoom.swift).
                 consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
-            } else if let z = zoomed {
+            } else {
+                listRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
+            }
+        }
+        // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
+        // be dragged into position.
+        quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
+    }
+
+    /// The outline as a list: the zoomed item and everything under it, or every top-level item.
+    private func listRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let z = zoomed {
                 // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
                 // everything under it is one level in from there. The header's path shows where it really sits.
                 nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active)
@@ -353,9 +370,6 @@ struct OutlineView: View {
         .id(zoomID)
         // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
         .transition(BalloonTransition(balloon: balloon))
-        // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
-        // be dragged into position.
-        quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
     }
 
     /// What is fixed above the outline: the filter's title and the History bar. (The nav is at the bottom right,
@@ -1068,6 +1082,7 @@ struct OutlineView: View {
         if let id, id == Node.quickNotesID || (store.node(id).map { store.isInQuickNotes($0) } ?? false) { return }
         if recording { zoomHistory.visit(from: zoomID, to: id) }
         endEdit()
+        if gridShown { aimCamera(from: zoomID, to: id) }
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
         // Inward: grow from the item's mark, where it sits on screen now. Outward (or no row on screen): the top mark.
@@ -1075,7 +1090,7 @@ struct OutlineView: View {
             balloon.origin = CGPoint(x: f.minX + StatusBar.margin + StatusBar.w / 2, y: max(ZoomBalloon.top.y, f.midY - balloon.scrollY - 8))
         } else { balloon.origin = ZoomBalloon.top }
         // Inward overshoots and settles, as a balloon does when it fills; outward lets the air out quickly.
-        // In the grid, going down a level has no bounce: the tiles grow in smoothly.
+        // In the grid the page moves into the tile, or back out of it, with no bounce.
         withAnimation(Self.zoomAnimation(inward: inward, grid: gridShown)) { zoomID = id; sel.nodeID = nil; sel.infoID = nil }
     }
     /// The + button: a circle with a plus. It makes a quick note.
@@ -1525,17 +1540,17 @@ struct OutlineView: View {
 
     /// How a zoom moves. Into an item: a balloon's overshoot in the list, none in the grid. Out: quick, no bounce.
     nonisolated static func zoomAnimation(inward: Bool, grid: Bool) -> Animation {
-        inward && !grid ? .bouncy(duration: 0.5, extraBounce: 0.18) : inward ? .smooth(duration: 0.35) : .snappy(duration: 0.32)
+        grid ? .smooth(duration: 0.55) : inward ? .bouncy(duration: 0.5, extraBounce: 0.18) : .snappy(duration: 0.32)
     }
     /// Whether that zoom bounces (for tests).
     nonisolated static func zoomBounces(inward: Bool, grid: Bool) -> Bool { inward && !grid }
 
-    /// Where the grid's tiles start, from the left edge. Under a focused item they are indented past its header (which
-    /// starts at the margin, its text one field inset further in), so they read as the items under it.
-    nonisolated static func gridIndent(zoomed: Bool) -> CGFloat { zoomed ? 36 : 16 }
+    /// Where the grid starts, from the left edge: the same at every level, so a level's page takes the grid's place.
+    /// Under a focused item its tiles are further in, inside the item's page.
+    nonisolated static let gridIndent: CGFloat = 16
 
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
-    /// as tiles. Tap a tile to zoom into it. Items being edited show as rows above the tiles.
+    /// as tiles. Tap a tile to move into it. Items being edited show as rows above the tiles.
     @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
         let items = zoomed.map { kids[$0.id] ?? [] } ?? roots
         let level = zoomed == nil ? 0 : 1
@@ -1543,49 +1558,33 @@ struct OutlineView: View {
         let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
         VStack(alignment: .leading, spacing: 10) {
             if let z = zoomed {
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true)
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, roots: roots))
+                    .id("header-\(z.id)")
+                    .transition(.opacity)
+                    .zIndex(1)   // read over the outer level's tiles as they go by
             }
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
                 nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
             }
-            // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
-            // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
-            // the tile itself floats over the grid under the pointer.
-            let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
-            let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
-            let shape = look.tileShape
-            let layout = shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
-            let byID = Dictionary(tiles.map { ($0.element.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let baseOrder = tiles.map(\.element.id)
-            let order = tileDrag.map { d in d.order.filter { byID[$0] != nil } + baseOrder.filter { !d.order.contains($0) } } ?? baseOrder
-            let shown = order.compactMap { byID[$0] }
-            let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
-            layout {
-                ForEach(shown, id: \.element.id) { i, n in
-                    let count = Self.childCount(of: n.id, kids: kids)
-                    let span = tileSpan(n.id, kids: kids, most: most)
-                    // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
-                    let lifted = tileDrag?.id == n.id
-                    consoleTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), span: span, shape: shape, first: i == 0, last: i == items.count - 1, order: baseOrder, most: most)
-                        .opacity(lifted ? 0 : 1)
-                        .overlay { if lifted { TileSlot(shape: shape) } }
-                    .layoutValue(key: TileSpanKey.self, value: span)
-                    .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count) * tileWeight(n.id))
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
-                }
+            // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
+            // and moving as one (ConsoleZoom.swift), the deeper one in front.
+            ZStack(alignment: .topLeading) {
+                consoleLevel(zoomed: zoomed, items: items, roots: roots, kids: kids, files: files, links: links)
+                    .id("level-\(zoomed?.id.uuidString ?? "top")")
+                    .transition(ConsoleZoomTransition(camera: camera, level: zoomed?.id))
+                    .zIndex(Double(zoomBase + level))
             }
-            .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
-            .animation(TileMotion.reflow, value: order)
-            .animation(TileMotion.resize, value: sizing)
-            .animation(TileMotion.resize, value: tileResize?.weight)
-            .coordinateSpace(name: Self.tileSpace)
-            .overlay(alignment: .topLeading) {
-                if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape) }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .geometryGroup()   // the level on its way out moves with this place, not where it was
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                guard w > 0, abs(w - consoleWidth) > 0.5 else { return }
+                consoleWidth = w
+                // The places of tiles not on screen now were for the old width.
+                tileFrames = tileFrames.filter { store.node($0.key)?.parentID == zoomID }
             }
-            .sensoryFeedback(.selection, trigger: tileDrag?.order)
-            .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
-            .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
-            .padding(.leading, Self.gridIndent(zoomed: zoomed != nil))
+            .contentShape(Rectangle())
+            .modifier(ConsolePinch { spread, at in consolePinched(spread: spread, at: at) })
+            .padding(.leading, Self.gridIndent)
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1598,19 +1597,121 @@ struct OutlineView: View {
         .padding(.top, 6)
     }
 
-    /// One tile. Its color cycles through the theme's colors by position (so neighbours differ), with the outline's
-    /// strength by status and darkness by holder.
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, first: Bool = false, last: Bool = false, order: [UUID] = [], most: Int = 0) -> some View {
-        let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+    /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
+    /// tile, in the same arrangement, on a page of the tile's shape and color.
+    private func consoleLevel(zoomed: Node?, items: [Node], roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> some View {
+        // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
+        // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
+        // the tile itself floats over the grid under the pointer.
+        let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
+        let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
+        let shape = look.tileShape
+        let byID = Dictionary(tiles.map { ($0.element.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let baseOrder = tiles.map(\.element.id)
+        let order = tileDrag.map { d in d.order.filter { byID[$0] != nil } + baseOrder.filter { !d.order.contains($0) } } ?? baseOrder
+        let shown = order.compactMap { byID[$0] }
+        let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
+        let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
+        let page: Color? = zoomed.map { pageColor($0, roots: roots) }
+        let units: [CGRect] = page == nil ? [] : ConsoleDepth.arrange(weights, aspect: ConsoleDepth.aspect(weights: weights, width: consoleWidth))
+        let corners: [UUID: TileNest.Radii] = Dictionary(zip(shown, units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
+        let layout: AnyLayout = page != nil
+            ? AnyLayout(ConsolePageLayout(units: units, height: ConsoleDepth.height(weights: weights, width: consoleWidth)))
+            : shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
+        return layout {
+            ForEach(shown, id: \.element.id) { i, n in
+                let count = Self.childCount(of: n.id, kids: kids)
+                let span = tileSpan(n.id, kids: kids, most: most)
+                // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
+                let lifted = tileDrag?.id == n.id
+                consoleTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), span: span, shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
+                    .opacity(lifted ? 0 : 1)
+                    .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(corners[n.id] ?? shape.radii)) } }
+                .layoutValue(key: TileSpanKey.self, value: span)
+                .layoutValue(key: TileWeightKey.self, value: Treemap.weight(count: count) * tileWeight(n.id))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
+        .animation(TileMotion.reflow, value: order)
+        .animation(TileMotion.resize, value: sizing)
+        .animation(TileMotion.resize, value: tileResize?.weight)
+        // The item's own layer of color: the tile that was moved into, now the size of the page.
+        .background { if let page { shape.outline.fill(page.opacity(TileNest.opacity)) } }
+        .coordinateSpace(name: Self.tileSpace)
+        .overlay(alignment: .topLeading) {
+            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
+        }
+        .sensoryFeedback(.selection, trigger: tileDrag?.order)
+        .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
+    }
+
+    /// The color of a zoomed item's page: that of the top-level tile it is in, all the way down, as drawn there.
+    private func pageColor(_ z: Node, roots: [Node]) -> Color {
+        var top = z
+        for _ in 0..<64 { guard let id = top.parentID, let up = store.node(id) else { break }; top = up }
+        return tileColor(top, index: roots.firstIndex { $0.id == top.id } ?? 0)
+    }
+    /// A tile's own color at the top level: by its position, strength by status, darkness by holder.
+    private func tileColor(_ n: Node, index: Int) -> Color {
+        look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+    }
+
+    /// Two fingers on the grid: spread on a tile to move into it, pinch to move out a level.
+    private func consolePinched(spread: Bool, at p: CGPoint) {
+        guard drag.id == nil, !harp, tileDrag == nil, tileResize == nil else { return }
+        if spread {
+            guard let hit = store.children(of: zoomID).first(where: { tileFrames[$0.id]?.contains(p) == true }) else { return }
+            zoom(to: hit.id)
+        } else if zoomID != nil { backOneLevel() }
+    }
+
+    /// Tells the camera where the inner level's page sits on the outer one, for a zoom from `from` to `to`.
+    private func aimCamera(from: UUID?, to: UUID?) {
+        guard !reduceMotion, from != to else { camera.fade(from, to); return }
+        let inner: UUID, outer: UUID?
+        if let to, from.map({ isInSubtree(to, of: $0) }) ?? true { inner = to; outer = from }
+        else if let from, to.map({ isInSubtree(from, of: $0) }) ?? true { inner = from; outer = to }
+        else { camera.fade(from, to); return }   // neither is inside the other
+        // From the outer level down to the inner item.
+        var path: [UUID] = []
+        var next: UUID? = inner
+        while let id = next, id != outer, path.count < 64 { path.insert(id, at: 0); next = store.node(id)?.parentID }
+        let kids = childrenMap
+        let scale: (UUID) -> Double = { TileSizes.shared.weight($0) ?? 1 }
+        func page(_ id: UUID) -> CGRect {
+            CGRect(x: 0, y: 0, width: consoleWidth, height: ConsoleDepth.height(weights: TileNest.weights(under: id, kids: kids, scale: scale), width: consoleWidth))
+        }
+        /// Where `child` sits in its parent, drawn in `container`.
+        func piece(_ child: UUID, of parent: UUID, in container: CGRect, gutter: CGFloat) -> CGRect? {
+            guard let i = kids[parent]?.firstIndex(where: { $0.id == child }) else { return nil }
+            let w = TileNest.weights(under: parent, kids: kids, scale: scale)
+            return ConsoleDepth.place(ConsoleDepth.arrange(w, aspect: ConsoleDepth.aspect(weights: w, width: consoleWidth))[i], in: container, gutter: gutter)
+        }
+        // The first step is a tile on the outer level; each one after it is a piece inside the last.
+        var far: CGRect? = nil
+        for (i, id) in path.enumerated() {
+            if i > 0 { far = far.flatMap { piece(id, of: path[i - 1], in: $0, gutter: TileNest.gutter) } }
+            else if let outer { far = piece(id, of: outer, in: page(outer), gutter: ConsoleDepth.gutter) }
+            else { far = tileFrames[id] }
+        }
+        camera.set(outer: outer, inner: inner, near: page(inner), far: far)
+    }
+
+    /// One tile. At the top level its color cycles through the theme's colors by position (so neighbours differ), with
+    /// the outline's strength by status and darkness by holder; on a zoomed item's page it is the page's (`page`).
+    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
+        let fill = page ?? tileColor(n, index: index)
         let done = !n.isProject && n.state == .done
         let grip = hoveredTile == n.id || tileResize?.id == n.id
         return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, info: info,
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, onPage: page != nil, info: info,
                         people: peopleDirectory.people(on: n))
         }
         .buttonStyle(ConsoleTileButtonStyle())
         // The tile a dragged tile would go into if let go now: ringed, a little bigger.
-        .overlay { if intoTarget == n.id { TileIntoMark(shape: shape, ink: PanelPalette.text(on: fill)).transition(.opacity) } }
+        .overlay { if intoTarget == n.id { TileIntoMark(outline: ConsoleTileShape.outline(radii ?? shape.radii), ink: PanelPalette.text(on: fill)).transition(.opacity) } }
         .scaleEffect(intoTarget == n.id ? 1.04 : 1)
         .animation(TileMotion.lift, value: intoTarget == n.id)
         // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
@@ -1666,7 +1767,8 @@ struct OutlineView: View {
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                state: n.isProject ? .unset : n.state, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
-                               nest: TileNest.items(under: n.id, kids: kids))
+                               nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
+                               nestAspect: ConsoleDepth.aspect(weights: TileNest.weights(under: n.id, kids: kids, scale: { tileWeight($0) }), width: consoleWidth))
     }
 
     /// The coordinate space of the Console grid's tiles.
@@ -1690,11 +1792,11 @@ struct OutlineView: View {
 
     /// The dragged tile, over the grid: it follows the pointer, lifted (a little bigger, with a shadow), and settles
     /// into its slot when let go.
-    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape) -> some View {
-        let fill = look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?) -> some View {
+        let fill = page ?? tileColor(n, index: index)
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
         return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
-                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, info: info,
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, radii: radii, onPage: page != nil, info: info,
                            people: peopleDirectory.people(on: n))
             .frame(width: frame.width, height: frame.height)
             .scaleEffect(d.lifted ? 1.05 : 1)
@@ -1792,6 +1894,8 @@ struct OutlineView: View {
         }
     }
 
+    /// Tiles here are sized by area, not in grid cells: a tessellation, or a zoomed item's page.
+    private var sizedByArea: Bool { zoomID != nil || look.tileShape == .tessellation }
     private func tileResizeBegan(_ id: UUID, kids: [UUID?: [Node]], most: Int) {
         guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
         let span = tileSpan(id, kids: kids, most: most), weight = tileWeight(id)
@@ -1799,7 +1903,7 @@ struct OutlineView: View {
     }
     private func tileResizeChanged(_ translation: CGSize) {
         guard var r = tileResize else { return }
-        if look.tileShape == .tessellation {
+        if sizedByArea {
             r.weight = TileArrange.weight(base: r.baseWeight, size: r.start.size, translation: translation)
         } else {
             r.span = TileArrange.span(base: r.baseSpan, size: r.start.size, translation: translation)
@@ -1811,7 +1915,7 @@ struct OutlineView: View {
         guard let r = tileResize else { return }
         tileGestureEnded = Date()
         withAnimation(TileMotion.resize) {
-            if look.tileShape == .tessellation {
+            if sizedByArea {
                 if r.weight != r.baseWeight { TileSizes.shared.setWeight(r.weight, for: r.id) }
             } else if r.span != r.baseSpan {
                 TileSizes.shared.setSpan(r.span, for: r.id)
@@ -1820,11 +1924,11 @@ struct OutlineView: View {
         }
     }
 
-    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false) -> AnyView {
+    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false, tint: Color? = nil) -> AnyView {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
-        let own = look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling)
+        let own = tint ?? look.itemColor(depth: depth, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee, sibling: sibling)
         // Filters hide non-matching items below the top level; a search hides non-matching top-level items too.
         let hidden = ((filter != .all || tagFilter != nil) && depth > 0 && n.id != zoomID || searching) && !subtreeMatches(n, kids: kids) && !pinnedNote(n)
         if hidden { return AnyView(EmptyView()) }
