@@ -23,6 +23,9 @@ enum TileNest {
         var weight: Double
         var done = false
         var children: [Item] = []
+        /// The shape (width over height) of the item's own page, whose arrangement its pieces keep here in miniature
+        /// (`ConsoleDepth`). nil: arranged to suit the piece they are in (the widget).
+        var aspect: CGFloat? = nil
     }
 
     /// Corner radii, clockwise from the top left as SwiftUI names them.
@@ -44,16 +47,23 @@ enum TileNest {
     /// The pieces for `items` inside `container` (the tile, or the piece they are in, with its corner radii `radii`),
     /// each level inside the piece above it, one `gutter` from the container's edge and from each other. Pieces too
     /// small to see are left out.
-    static func boxes(_ items: [Item], in container: CGRect, radii: Radii = .zero, depth: Int = 1,
+    static func boxes(_ items: [Item], aspect: CGFloat? = nil, in container: CGRect, radii: Radii = .zero, depth: Int = 1,
                       gutter: CGFloat = gutter, minSide: CGFloat = 5) -> [Box] {
         let area = container.insetBy(dx: gutter / 2, dy: gutter / 2)
         guard depth <= maxDepth, !items.isEmpty, area.width >= minSide + gutter, area.height >= minSide + gutter else { return [] }
-        let shown = Array(items.prefix(maxPerLevel))
+        // With an `aspect`, every item is arranged, as on the page this is a miniature of.
+        let shown = aspect == nil ? Array(items.prefix(maxPerLevel)) : items
+        let weights = shown.map { max(0.01, $0.weight) }
+        let rects = aspect.map { a in
+            ConsoleDepth.arrange(weights, aspect: a).map {
+                CGRect(x: area.minX + $0.minX * area.width, y: area.minY + $0.minY * area.height, width: $0.width * area.width, height: $0.height * area.height)
+            }
+        } ?? Treemap.layout(weights, in: area)
         let inside = container.insetBy(dx: gutter, dy: gutter)
         func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.5 }
         func corner(_ outer: CGFloat, _ touches: Bool) -> CGFloat { touches ? max(pieceRadius, outer - gutter) : pieceRadius }
         var out: [Box] = []
-        for (item, r) in zip(shown, Treemap.layout(shown.map { max(0.01, $0.weight) }, in: area)) {
+        for (item, r) in zip(shown, rects) {
             let piece = r.insetBy(dx: gutter / 2, dy: gutter / 2)
             guard piece.width >= minSide, piece.height >= minSide else { continue }
             let l = near(piece.minX, inside.minX), rt = near(piece.maxX, inside.maxX)
@@ -64,7 +74,7 @@ enum TileNest {
                            bottomTrailing: min(cap, corner(radii.bottomTrailing, bt && rt)),
                            topTrailing: min(cap, corner(radii.topTrailing, t && rt)))
             out.append(Box(rect: piece, depth: depth, done: item.done, radii: pr))
-            out += boxes(item.children, in: piece, radii: pr, depth: depth + 1, gutter: gutter, minSide: minSide)
+            out += boxes(item.children, aspect: item.aspect, in: piece, radii: pr, depth: depth + 1, gutter: gutter, minSide: minSide)
         }
         return out
     }
