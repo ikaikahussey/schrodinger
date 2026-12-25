@@ -380,9 +380,14 @@ struct OutlineView: View {
     private func listRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let z = zoomed {
-                // Zoomed in: the item is drawn as a top-level item (depth 0, no ancestors' squares or rails), and
-                // everything under it is one level in from there. The header's path shows where it really sits.
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active)
+                // Zoomed in: the same header as the Console grid has, the path (the items above this one) and the
+                // item's title card. Only what is under the item differs: here its rows, one level in, there its tiles.
+                VStack(alignment: .leading, spacing: 10) {
+                    consolePath(path(to: z.id), zoomed: z, kids: kids)
+                        .padding(.leading, Self.gridIndent)
+                    nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active, focusCard: true)
+                }
+                .padding(.top, 6)
             } else {
                 ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
                 // Deleted top-level items, after the current ones.
