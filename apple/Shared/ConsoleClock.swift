@@ -22,9 +22,10 @@ enum ConsoleClock {
         date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide)).uppercased(with: locale)
     }
 
-    /// The date, in capitals: "DEC 21 2026" (in the device's order).
-    static func day(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day().year())
+    /// The date, in capitals: "DEC 21 2026" (in the device's order), or without the year.
+    static func day(_ date: Date, year: Bool = true, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        let style = Date.FormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
+        return date.formatted(year ? style.year() : style)
             .replacingOccurrences(of: ",", with: "").uppercased(with: locale)
     }
 }

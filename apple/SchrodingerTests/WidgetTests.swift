@@ -193,6 +193,23 @@ final class WidgetTests: XCTestCase {
         }
     }
 
+    /// Tiles on a widget stay wide enough for a word of their title, whatever is under each.
+    func testWidgetTilesAreWideEnoughToRead() {
+        let levels = [[0, 6, 6, 0, 0, 0, 0, 0, 2, 0], [12, 3, 2, 0], [3, 0, 0, 0, 0, 0], Array(repeating: 0, count: 10), [0, 9, 0, 1, 25, 0, 4, 0, 0, 2]]
+        // Small, medium and large: the tiles' area, how many are shown, the least width.
+        for (w, h, shown, least) in [(126.0, 99.0, 4, 40.0), (306.0, 95.0, 6, 48.0), (306.0, 291.0, 10, 70.0)] {
+            for counts in levels {
+                let place = CGRect(x: -5, y: -5, width: w + 10, height: h + 10)
+                let units = ConsoleDepth.arrange(counts.prefix(shown).map { WidgetTree.weight(count: $0) }, aspect: WidgetTree.aspect(width: w + 5, height: h + 5))
+                for u in units { XCTAssertGreaterThan(ConsoleDepth.place(u, in: place, gutter: 5).width, least, "\(counts) in \(w)") }
+            }
+        }
+        XCTAssertEqual(WidgetTree.fitted("Buy the milk", size: 12, width: 40), "Buy the milk")
+        XCTAssertEqual(WidgetTree.fitted("Quarterly taxes", size: 15, width: 60), "Quarte\u{2026} taxes")
+        XCTAssertEqual(WidgetTree.fitted("Schrodinger", size: 15, width: 92), "Schrodinger")
+        XCTAssertEqual(WidgetTree.fitted("", size: 15, width: 0), "")
+    }
+
     // MARK: Console Clock widget
 
     func testConsoleClockTicksTurnOverOnTheMinute() throws {
@@ -222,6 +239,7 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(uk.period)
         XCTAssertEqual(ConsoleClock.weekday(evening, locale: us, timeZone: hst), "MONDAY")
         XCTAssertEqual(ConsoleClock.day(evening, locale: us, timeZone: hst), "DEC 21 2026")
+        XCTAssertEqual(ConsoleClock.day(evening, year: false, locale: us, timeZone: hst), "DEC 21")
     }
 
     func testCalendarLinkGoesThroughTheAppToCalendar() throws {

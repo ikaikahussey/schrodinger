@@ -46,7 +46,7 @@ struct ConsoleWidgetView: View {
             } else {
                 ConsoleTilesView(model: m, page: page,
                                  area: CGSize(width: size.width, height: max(0, size.height - headerHeight - TileNest.gutter)),
-                                 compact: compact)
+                                 family: family)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -82,10 +82,13 @@ struct ConsoleTilesView: View {
     let model: OutlineModel
     let page: WidgetPage
     let area: CGSize
-    let compact: Bool
+    let family: WidgetFamily
     /// See `ConsoleWidgetTile.opensInWidget`.
     var opensInWidget = true
 
+    private var compact: Bool { family == .systemSmall }
+    /// The size of every tile's title.
+    private var titleSize: CGFloat { compact ? 12 : family == .systemMedium ? 13 : 15 }
     private var shape: TileNest.Radii {
         switch model.s.tileShape {
         case "rectangle", "tessellation": .zero
@@ -99,14 +102,15 @@ struct ConsoleTilesView: View {
         let onPage = model.level != nil
         let gap = consoleGap(model.s, onPage: onPage)
         // `ConsoleDepth.place` leaves a gutter around the tiles; the widget's own margin is that gutter, so the place
-        // they are laid in is one gutter bigger all around, and the outer tiles meet the area's edges.
+        // they are laid in is one gutter bigger all around, and the outer tiles meet the area's edges. The shape is the
+        // same at every level, so what is inside a tile is its page in miniature.
         let bounds = CGRect(origin: .zero, size: area).insetBy(dx: -gap, dy: -gap)
-        let aspect = Self.aspect(area)
+        let aspect = WidgetTree.aspect(width: area.width + TileNest.gutter, height: area.height + TileNest.gutter)
         let units = ConsoleDepth.arrange(rows.map { WidgetTree.weight(count: $0.item.childCount) }, aspect: aspect)
         ZStack(alignment: .topLeading) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                 let r = Self.whole(ConsoleDepth.place(units[i], in: bounds, gutter: gap))
-                ConsoleWidgetTile(item: row.item, model: model, page: page, size: r.size, compact: compact,
+                ConsoleWidgetTile(item: row.item, model: model, page: page, size: r.size, compact: compact, titleSize: titleSize,
                                   radii: onPage ? ConsoleDepth.radii(units[i], page: shape) : shape,
                                   nest: model.tree.nest(under: row.id, showDone: model.setup.showDone, limit: model.rowsPerPage, aspect: aspect),
                                   nestAspect: aspect, opensInWidget: opensInWidget)
@@ -117,11 +121,6 @@ struct ConsoleTilesView: View {
         .frame(width: area.width, height: area.height, alignment: .topLeading)
     }
 
-    /// The shape of the place tiles are laid in, the same at every level, so what is inside a tile is its page in
-    /// miniature.
-    static func aspect(_ area: CGSize) -> CGFloat {
-        (area.width + TileNest.gutter) / max(1, area.height + TileNest.gutter)
-    }
     /// Edges on whole points, so neighboring gaps do not differ by a fraction.
     static func whole(_ r: CGRect) -> CGRect {
         let x = r.minX.rounded(), y = r.minY.rounded()
@@ -139,6 +138,7 @@ struct ConsoleWidgetTile: View {
     let page: WidgetPage
     let size: CGSize
     let compact: Bool
+    let titleSize: CGFloat
     let radii: TileNest.Radii
     let nest: [TileNest.Item]
     let nestAspect: CGFloat
@@ -148,11 +148,13 @@ struct ConsoleWidgetTile: View {
 
     private var shape: UnevenRoundedRectangle { widgetShape(radii) }
     private var onPage: Bool { model.level != nil }
-    private var hPad: CGFloat { compact ? 6 : 9 }
-    private var vPad: CGFloat { compact ? 5 : 7 }
-    /// Room for the bottom row under a line of title.
-    private var showsRow: Bool { size.height >= 44 }
-    private var checkable: Bool { size.width > 44 && size.height >= 24 }
+    private var hPad: CGFloat { compact ? 6 : titleSize < 15 ? 7 : 9 }
+    private var vPad: CGFloat { titleSize < 15 ? 5 : 7 }
+    private var circle: CGFloat { titleSize < 15 ? 11 : 12 }
+    private static let rowHeight: CGFloat = 13
+    /// Room for the bottom row under a line of title. A lower tile is one line: title, count, circle.
+    private var showsRow: Bool { size.height >= vPad * 2 + titleSize * 1.38 + 1 + Self.rowHeight }
+    private var checkable: Bool { size.width > 44 && size.height >= 20 }
 
     var body: some View {
         let fill = tileColor(item, in: model.tree)
@@ -178,19 +180,20 @@ struct ConsoleWidgetTile: View {
         .clipShape(shape)
     }
 
-    /// Checks the item off: at the start of the bottom row, or beside the title on a tile too low for the row.
+    /// Checks the item off: at the start of the bottom row, or at the end of a tile of one line.
     private func check(_ ink: Color) -> some View {
         Button(intent: ToggleItemDoneIntent(itemID: item.id, done: !item.isDone)) {
             Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: compact ? 11 : 12, weight: .bold))
+                .font(.system(size: circle, weight: .bold))
                 .foregroundStyle(ink.opacity(item.isDone ? 1 : 0.75))
-                .padding(.horizontal, hPad).padding(.vertical, vPad)
-                .frame(minWidth: 28, minHeight: 28, alignment: showsRow ? .bottomLeading : .topTrailing)
+                .frame(width: circle, height: Self.rowHeight)
+                .padding(.horizontal, hPad).padding(.vertical, showsRow ? vPad : 0)
+                .frame(minWidth: 28, minHeight: showsRow ? 28 : size.height, alignment: showsRow ? .bottomLeading : .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.isDone ? "Mark not done" : "Check off")
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: showsRow ? .bottomLeading : .topTrailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: showsRow ? .bottomLeading : .trailing)
     }
 
     private var doneKids: Int { model.tree.children(of: item.id).filter(\.isDone).count }
@@ -204,18 +207,29 @@ struct ConsoleWidgetTile: View {
     }
 
     private func label(_ ink: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // At the top of every tile, whatever else is on it, so titles line up; as many lines as fit, then cut.
-            Text(item.title.isEmpty ? "Untitled" : item.title)
-                .font(appFont(model.s, size: compact ? 12 : 15, relativeTo: compact ? .caption : .subheadline))
-                .strikethrough(item.isDone)
-                .multilineTextAlignment(.leading)
-                .padding(.trailing, checkable && !showsRow ? 16 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if showsRow { bottomRow }
+        Group {
+            if showsRow {
+                // At the top of every tile, whatever else is on it, so titles line up; as many lines as fit, then cut.
+                // The bottom row has its own place, so nothing above can push it down.
+                title.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.bottom, Self.rowHeight + 1)
+                    .overlay(alignment: .bottom) { bottomRow }
+            } else {
+                HStack(spacing: 4) {
+                    title.frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if size.width >= 150 { dateAndMarks(due: true, marks: true) }
+                        if size.width >= 90 { count }
+                    }
+                    .font(Self.rowFont)
+                    .fixedSize()
+                    if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
+                }
+                .frame(maxHeight: .infinity)
+            }
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, hPad).padding(.vertical, vPad)
+        .padding(.horizontal, hPad).padding(.vertical, showsRow ? vPad : 0)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .overlay(alignment: .bottom) {
             if showsRow && item.childCount > 0 && doneKids > 0 { progress(ink).padding(.horizontal, hPad).padding(.bottom, 2) }
@@ -223,26 +237,63 @@ struct ConsoleWidgetTile: View {
         .contentShape(Rectangle())
     }
 
+    /// The title. A word wider than the tile is cut short, not broken over two lines.
+    private var title: some View {
+        let text = item.title.isEmpty ? "Untitled" : item.title
+        return Text(showsRow ? WidgetTree.fitted(text, size: titleSize, width: size.width - hPad * 2) : text)
+            .font(appFont(model.s, size: titleSize, relativeTo: titleSize < 13 ? .caption : titleSize < 15 ? .footnote : .subheadline))
+            .strikethrough(item.isDone)
+            .multilineTextAlignment(.leading)
+            .lineLimit(showsRow ? nil : 1)
+    }
+
+    private static let rowFont = Font.system(.caption2, design: .default, weight: .bold).width(.condensed)
+
+    /// As much as fits, whole: what matters less goes first (attachments, links and notes; then status; then the
+    /// date), and the number of items under it last.
     private var bottomRow: some View {
-        HStack(spacing: compact ? 4 : 6) {
-            if checkable { Color.clear.frame(width: compact ? 11 : 12, height: 1) }   // the circle's place
-            if let due = item.due, size.width >= 90 { Text(due.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
-            if let statusSymbol { Image(systemName: statusSymbol) }
-            if item.holder == "ai" { Image(systemName: "sparkles") }
-            Spacer(minLength: 0)
-            if item.childCount > 0 {
-                HStack(spacing: 1) { Image(systemName: "rectangle.stack"); Text("\(item.childCount)").monospacedDigit() }
-            }
-            if size.width >= 80 {
-                badge("paperclip", item.attachmentCount)
-                badge("link", item.linkCount ?? 0)
-                if item.hasNotes { Image(systemName: "text.alignleft") }
-            }
+        ViewThatFits(in: .horizontal) {
+            row(due: true, marks: true, badges: true)
+            row(due: true, marks: true, badges: false)
+            row(due: true, marks: false, badges: false)
+            row(due: false, marks: true, badges: false)
+            row(due: false, marks: false, badges: false)
+            Color.clear
         }
-        .font(.system(.caption2, design: .default, weight: .bold).width(.condensed))
+        .font(Self.rowFont)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.rowHeight)
+    }
+
+    private func row(due: Bool, marks: Bool, badges: Bool) -> some View {
+        HStack(spacing: compact ? 4 : 6) {
+            if checkable { Color.clear.frame(width: circle, height: 1) }   // the circle's place
+            dateAndMarks(due: due, marks: marks).fixedSize()
+            Spacer(minLength: 0)
+            Group {
+                count
+                if badges {
+                    badge("paperclip", item.attachmentCount)
+                    badge("link", item.linkCount ?? 0)
+                    if item.hasNotes { Image(systemName: "text.alignleft") }
+                }
+            }
+            .fixedSize()
+        }
         .lineLimit(1)
-        .frame(height: 14)
-        .layoutPriority(1)
+    }
+
+    @ViewBuilder private func dateAndMarks(due: Bool, marks: Bool) -> some View {
+        if due, let date = item.due { Text(date.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
+        if marks, let statusSymbol { Image(systemName: statusSymbol) }
+        if marks && item.holder == "ai" { Image(systemName: "sparkles") }
+    }
+
+    /// The number of items under it.
+    @ViewBuilder private var count: some View {
+        if item.childCount > 0 {
+            HStack(spacing: 1) { Image(systemName: "rectangle.stack"); Text("\(item.childCount)").monospacedDigit() }
+        }
     }
 
     private func progress(_ ink: Color) -> some View {
@@ -281,7 +332,8 @@ struct WidgetNestView: View {
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii) {
+            // Pieces too small to read as tiles are left out: on a widget they are specks.
+            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii, minSide: 8) {
                 let path = widgetShape(b.radii).path(in: b.rect)
                 if b.done { ctx.stroke(path, with: .color(color), lineWidth: 1.5) } else { ctx.fill(path, with: .color(color)) }
             }

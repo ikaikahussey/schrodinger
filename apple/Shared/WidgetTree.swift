@@ -62,7 +62,32 @@ struct WidgetTree {
 
     /// A tile's share of the widget. Bigger with more under it, but by the square root and from a floor, so an item
     /// with nothing under it still gets a tile big enough to read (the app's linear weights make those slivers here).
-    static func weight(count: Int) -> Double { 2 + 1.5 * Double(max(0, count)).squareRoot() }
+    static func weight(count: Int) -> Double { 4 + Double(max(0, count)).squareRoot() }
+    /// Tiles are kept near this many times as wide as high, not square: a widget is small, and titles need width.
+    static let wide: CGFloat = 1.6
+    /// The shape to arrange tiles with (`ConsoleDepth.arrange`) in a place of this size: narrowed by `wide`, which
+    /// stretching it back to the place gives the tiles.
+    static func aspect(width: CGFloat, height: CGFloat) -> CGFloat { width / max(1, height) / wide }
+
+    /// `title` with each word that is wider than the line cut short ("Quarterl… taxes"), so none is broken over two
+    /// lines and the words after it still show. Widths are estimated, for bold text of this size.
+    static func fitted(_ title: String, size: CGFloat, width: CGFloat) -> String {
+        /// About how wide a letter is, as a share of the text's size.
+        func wide(_ c: Character) -> CGFloat {
+            if "iljtfrI.,:;'!|()-".contains(c) { return 0.35 }
+            if "mwMW".contains(c) { return 0.9 }
+            return c.isUppercase ? 0.68 : 0.6
+        }
+        let room = width / size
+        return title.split(separator: " ", omittingEmptySubsequences: false)
+            .map { word -> String in
+                guard word.reduce(0, { $0 + wide($1) }) > room else { return String(word) }
+                var used: CGFloat = 0.8   // the ellipsis
+                let start = word.prefix { used += wide($0); return used <= room }
+                return (start.isEmpty ? word.prefix(1) : start) + "\u{2026}"
+            }
+            .joined(separator: " ")
+    }
 
     /// The items drawn inside the tile of `id`: what the widget shows when it is opened there (its first page of
     /// `limit`), in the same arrangement, on a page of the shape `aspect`.
