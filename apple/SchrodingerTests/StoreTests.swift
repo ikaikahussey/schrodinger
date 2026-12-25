@@ -1038,7 +1038,15 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(Treemap.weight(count: 4), 5)
         XCTAssertEqual(Treemap.layout([], in: rect), [])
         XCTAssertEqual(Treemap.height(weights: [1, 1, 1], width: 140), CGFloat(3 * Treemap.unitArea / 140))
-        XCTAssertEqual(ConsoleTileShape(rawValue: "tessellation"), .tessellation)
+    }
+
+    /// Rectangle and Tessellation are one shape now; either saved choice is read as Rectangle.
+    func testSavedTileShape() {
+        XCTAssertEqual(ConsoleTileShape.allCases, [.rounded, .rectangle])
+        XCTAssertEqual(ConsoleTileShape(saved: "tessellation"), .rectangle)
+        XCTAssertEqual(ConsoleTileShape(saved: "rectangle"), .rectangle)
+        XCTAssertEqual(ConsoleTileShape(saved: "rounded"), .rounded)
+        XCTAssertEqual(ConsoleTileShape(saved: nil), .rounded)
     }
 
     /// Even rows: the space filled with no overlaps, in order, areas in proportion, and every tile in a row starting

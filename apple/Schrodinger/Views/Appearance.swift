@@ -180,7 +180,7 @@ final class Appearance {
     var compactRows: Bool { didSet { d.set(compactRows, forKey: "compactRows") } }
     /// List or Console grid. Independent of the color scheme.
     var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
-    /// The Console grid's tiles: rounded, rectangles, or a tessellation (ConsoleGrid.swift).
+    /// The Console grid's tiles: rounded or rectangles (ConsoleGrid.swift).
     var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
     var rowPadding: CGFloat { compactRows ? 2 : 6 }
@@ -213,7 +213,7 @@ final class Appearance {
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         compactRows = d.bool(forKey: "compactRows")
-        tileShape = ConsoleTileShape(rawValue: d.string(forKey: "consoleTileShape") ?? "") ?? .rounded
+        tileShape = ConsoleTileShape(saved: d.string(forKey: "consoleTileShape"))
         textScale = (d.object(forKey: "textScale") as? Double).map { CGFloat($0) } ?? 1
         let env = EnvironmentValues()
         customModes = Self.load("customModeColors", count: Palette.modeCount) ?? Palette.retro70s.modes.map { $0.resolve(in: env) }

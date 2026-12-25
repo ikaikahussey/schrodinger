@@ -105,12 +105,9 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertEqual(NodeRow.focusNotes("One\n  indented"), "One\n  indented")
     }
 
-    func testFocusFacts() {
-        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 0), "")
-        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 1), "1 ITEM")
-        XCTAssertEqual(NodeRow.focusFacts(due: nil, children: 4), "4 ITEMS")
+    func testFocusDue() {
         let due = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24))!
-        XCTAssertTrue(NodeRow.focusFacts(due: due, children: 2).hasPrefix("DUE "))
-        XCTAssertTrue(NodeRow.focusFacts(due: due, children: 2).hasSuffix("2 ITEMS"))
+        XCTAssertTrue(NodeRow.focusDue(due).hasPrefix("DUE "))
+        XCTAssertTrue(NodeRow.focusDue(due).hasSuffix("24"))
     }
 }

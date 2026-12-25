@@ -1566,13 +1566,22 @@ struct OutlineView: View {
                     .zIndex(1)
             }
             if let z = zoomed {
+                // The path above names the item, so its card is on show only for what the path can't say (notes,
+                // files, a date…) or while it is open to edit. It stays in place, with no height, when there is
+                // nothing: what was typed in it is saved as it closes.
+                let shows = isBeingEdited(z.id) || cardHasContent(z, files: files, links: links)
                 nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
+                    .frame(height: shows ? nil : 0, alignment: .top)
+                    .opacity(shows ? 1 : 0)
+                    .allowsHitTesting(shows)
+                    .accessibilityHidden(!shows)
+                    .padding(.bottom, shows ? 0 : -10)   // nor the stack's gap for it
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
             }
             ForEach(items.filter { isBeingEdited($0.id) }) { n in
-                nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false)
+                nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false, showsMark: false)
             }
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
@@ -1626,7 +1635,7 @@ struct OutlineView: View {
         let corners: [UUID: TileNest.Radii] = Dictionary(zip(shown, units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
             ? AnyLayout(ConsolePageLayout(units: units, height: ConsoleDepth.height(weights: weights, width: consoleWidth)))
-            : shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
+            : shape == .rectangle ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
                 placedTile(n, fill: tileColor(n, slot: childSlot(of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
@@ -1664,9 +1673,23 @@ struct OutlineView: View {
     /// The header's path as drawn: each step in its item's own color.
     private func consolePath(_ trail: [UUID], zoomed: Node?, kids: [UUID?: [Node]]) -> some View {
         let steps: [ConsolePath.Step] = trail.compactMap { id in
-            store.node(id).map { ConsolePath.Step(id: id, title: $0.title, color: pageColor($0, kids: kids)) }
+            store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: !$0.isProject && $0.state == .done, color: pageColor($0, kids: kids)) }
         }
-        return ConsolePath(steps: steps, current: zoomed?.id, go: { id in if !tileGestureActive { zoom(to: id) } })
+        return ConsolePath(steps: steps, current: zoomed?.id, go: { id in if !tileGestureActive { zoom(to: id) } }, edit: {
+            guard let z = zoomed else { return }
+            if isBeingEdited(z.id) { finishItem() }
+            else { withAnimation(.snappy(duration: 0.22)) { sel.nodeID = z.id; sel.infoID = z.id } }
+        })
+    }
+
+    /// Whether a zoomed item has anything to show under its name: a date, notes, files, a result, links, people, or
+    /// the AI at work on it (or back with something).
+    private func cardHasContent(_ n: Node, files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> Bool {
+        let notes = n.isProject ? n.goal : n.notes
+        if n.due != nil || n.isYourTurn || NodeRow.focusNotes(notes) != nil || !(n.artifact ?? "").isEmpty { return true }
+        if !(files[n.id] ?? []).isEmpty || !(links[n.id] ?? []).isEmpty || !n.people.isEmpty { return true }
+        let jobs = JobQueue.shared
+        return jobs.isLive(n.id) || jobs.failure(for: n.id) != nil || jobs.unseen.contains(n.id)
     }
 
     /// The items from the top level down to `id`, `id` last. Empty for the whole outline.
@@ -1934,8 +1957,8 @@ struct OutlineView: View {
         }
     }
 
-    /// Tiles here are sized by area, not in grid cells: a tessellation, or a zoomed item's page.
-    private var sizedByArea: Bool { zoomID != nil || look.tileShape == .tessellation }
+    /// Tiles here are sized by area, not in grid cells: rectangles, or a zoomed item's page.
+    private var sizedByArea: Bool { zoomID != nil || look.tileShape == .rectangle }
     private func tileResizeBegan(_ id: UUID, kids: [UUID?: [Node]], most: Int) {
         guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
         let span = tileSpan(id, kids: kids, most: most), weight = tileWeight(id)
@@ -1964,7 +1987,7 @@ struct OutlineView: View {
         }
     }
 
-    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false, tint: Color? = nil) -> AnyView {
+    private func nodeTree(_ n: Node, depth: Int, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory? = nil, trail: [Color], context: Color, active: Bool, showChildren: Bool = true, focusCard: Bool = false, showsMark: Bool = true, tint: Color? = nil) -> AnyView {
         let children = kids[n.id] ?? []
         // Own color: hue by level (the same in every project), strength by status, darkness by holder (Appearance.itemColor).
         let sibling = look.palette.varied ? ((kids[n.parentID] ?? []).firstIndex { $0.id == n.id } ?? 0) : 0
@@ -1993,9 +2016,9 @@ struct OutlineView: View {
                     attachments: files[n.id] ?? [],
                     links: links[n.id] ?? [],
                     suggestions: advice[n.id] ?? [],
-                    focusCard: focusCard)
+                    focusCard: focusCard, showsMark: showsMark && !focusCard)
                 // Rails: one per ancestor, and the item's own from under its mark while its children are on screen.
-                .background { RailLines(trail: trail, own: open && !children.isEmpty && !focusCard ? own : nil) }
+                .background { RailLines(trail: trail, own: open && !children.isEmpty && !focusCard && showsMark ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
                 .id(n.id)   // scroll target for reveal()
             if open && showChildren {   // a search looks inside collapsed items
@@ -2567,6 +2590,8 @@ struct NodeRow: View {
     /// The Console theme's focused (zoomed-into) item: shown closed as a card, its title large, with its notes,
     /// attachments and linked items on show without opening it. Tapping it opens it to edit, as any row.
     var focusCard = false
+    /// The item's oval is drawn. Not in the Console grid, where tiles take its place.
+    var showsMark = true
     @Environment(\.openURL) private var openURL
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotos = false
@@ -2683,12 +2708,31 @@ struct NodeRow: View {
         while lines.last?.isEmpty == true { lines.removeLast() }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
-    /// The focus card's line of facts under the title: the due date and how many items are under it.
-    nonisolated static func focusFacts(due: Date?, children: Int) -> String {
-        var parts: [String] = []
-        if let due { parts.append("DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()) }
-        if children > 0 { parts.append("\(children) \(children == 1 ? "ITEM" : "ITEMS")") }
-        return parts.joined(separator: "  \u{00B7}  ")
+    /// The focus card's due date, as text.
+    nonisolated static func focusDue(_ due: Date) -> String {
+        "DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()
+    }
+    /// The focus card's first line: the due date, with a check box to its left where the item can be checked off.
+    private func focusDate(_ due: Date) -> some View {
+        HStack(spacing: 6) {
+            if checkable {
+                Button { toggleChecked() } label: {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(color)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(done ? "Mark not done" : "Mark done")
+                .accessibilityLabel(done ? "Mark not done" : "Mark done")
+            }
+            Text(NodeRow.focusDue(due))
+                .font(PanelPalette.label(.caption))
+                .tracking(0.6)
+                .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     /// The notes with inline Markdown (bold, italics, code, links) drawn; plain text when they don't parse.
     private func styledNotes(_ text: String) -> AttributedString {
@@ -2883,21 +2927,19 @@ struct NodeRow: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-        // The Console's focused item is the page's header: its mark sits on a line of its own above the card, so the
-        // card starts at the left margin instead of after the mark.
-        if focusCard { mark.padding(.bottom, 2) }
         HStack(alignment: .rowLine, spacing: 0) {
-            if !focusCard { mark }
+            if showsMark { mark }
 
             VStack(alignment: .leading, spacing: 2) {
             // Closed: plain text. Tap: open the item. Hold: zoom in, as on the oval. Hold and move: drag.
             // Open: the text is a field, inside the item field.
-            if !open {
+            if showcase {
+                // The path above the card names the item; the card starts with its date, if it has one.
+                if let due = node.due { focusDate(due) }
+            } else if !open {
                 // An empty quick note shows only its blinking mark, with no placeholder text beside it.
                 Text(title.isEmpty ? (node.isQuickNote ? " " : "New item") : title)
-                    .font(showcase ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
-                    .lineSpacing(showcase ? 2 : 0)
-                    .fixedSize(horizontal: false, vertical: showcase)
+                    .font(titleFont)
                     .strikethrough(done)
                     .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2910,16 +2952,6 @@ struct NodeRow: View {
                     #else
                     .simultaneousGesture(handleGesture())
                     #endif
-                if showcase {
-                    let facts = NodeRow.focusFacts(due: node.due, children: hasChildren ? childCount : 0)
-                    if !facts.isEmpty {
-                        Text(facts)
-                            .font(PanelPalette.label(.caption))
-                            .tracking(0.6)
-                            .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
-                            .padding(.top, 2)
-                    }
-                }
             } else {
             // Open: the title at the field's full width, with the item's controls on their own line below it.
             VStack(alignment: .leading, spacing: 6) {
@@ -3001,9 +3033,9 @@ struct NodeRow: View {
                     .foregroundStyle(Color.ink.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
+                    .padding(.top, node.due == nil ? 0 : 8)
                     .padding(.bottom, 2)
-                    .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) }
+                    .overlay(alignment: .top) { if node.due != nil { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) } }
                     .contentShape(Rectangle())
                     .onTapGesture { tapped() }
                     .accessibilityLabel("Notes")
@@ -3043,7 +3075,7 @@ struct NodeRow: View {
             .overlay(alignment: .leading) {
                 if showcase { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
             }
-            .padding(.leading, focusCard ? StatusBar.margin : open ? -ItemField.inset : 0)
+            .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : showcase ? ItemField.top + 4 : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
             Spacer(minLength: 6)
