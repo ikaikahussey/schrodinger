@@ -135,5 +135,12 @@ struct TextSizeCommands: Commands {
 /// changed in Settings.
 struct ThemeAppearance: ViewModifier {
     @State private var look = Appearance.shared
-    func body(content: Content) -> some View { content.preferredColorScheme(look.colorScheme) }
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(look.colorScheme)
+            // The day's palette, for an app left open past midnight.
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
+                look.refreshDay()
+                WidgetPublisher.applyPendingAndPublish()
+            }
+    }
 }

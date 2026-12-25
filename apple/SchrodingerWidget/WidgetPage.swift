@@ -13,7 +13,7 @@ struct WidgetPage {
     var layers: [Color] = []
 
     /// The scheme's page color: its own, or white or black.
-    var canvas: Color { s.canvas.flatMap(hexColor) ?? (dark ? .black : .white) }
+    var canvas: Color { s.canvas.map(Color.init(widgetHex:)) ?? (dark ? .black : .white) }
     /// What the page looks like behind the tiles.
     var color: Color { layers.reduce(canvas) { laid($1, over: $0) } }
 
@@ -49,17 +49,12 @@ func appFont(_ s: WidgetSnapshot, size: CGFloat, relativeTo style: Font.TextStyl
     }
 }
 
-/// A 6-digit hex color; nil if it is not one.
-func hexColor(_ hex: String) -> Color? {
-    guard hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
-    return Color(widgetHex: v)
-}
-
 /// The scheme's color at a palette place ("" there: the text color).
 func paletteColor(_ index: Int, in s: WidgetSnapshot) -> Color {
     let c = s.levelColors
     guard !c.isEmpty else { return .accentColor }
-    return hexColor(c[((index % c.count) + c.count) % c.count]) ?? .primary
+    let hex = c[((index % c.count) + c.count) % c.count]
+    return hex.count == 6 ? Color(widgetHex: hex) : .primary
 }
 
 /// An item's color as a tile and as a page, as the app's `tileColor`: the scheme's color for its slot, strength by
@@ -67,24 +62,22 @@ func paletteColor(_ index: Int, in s: WidgetSnapshot) -> Color {
 func tileColor(_ item: WidgetItem, in tree: WidgetTree) -> Color {
     let s = tree.s, shade = ItemShade(item), index = tree.paletteIndex(depth: tree.slot(of: item.id))
     let base = paletteColor(index, in: s)
-    guard base != .primary else { return base.opacity(shade.grayOpacity) }
     let r = base.resolve(in: EnvironmentValues())
+    if base == .primary || ItemShade.isGray(Double(r.red), Double(r.green), Double(r.blue)) { return base.opacity(shade.grayOpacity) }
     return Color(red: shade.channel(Double(r.red)), green: shade.channel(Double(r.green)), blue: shade.channel(Double(r.blue)))
 }
 
 // MARK: - Background
 
-/// The page behind everything, and the light or dark appearance the scheme always draws in.
+/// The page behind everything, and the light or dark appearance the palette's page asks for.
 struct WidgetBackdrop: ViewModifier {
     let snapshot: WidgetSnapshot?
-    let colors: WidgetColors
     /// See `WidgetPage.layers`.
     var layers: [Color] = []
 
-    /// Nil: the system's.
+    /// Nil: the system's (custom colors, as in the app).
     private var scheme: ColorScheme? {
-        if colors != .app { return colors.dark ? .dark : .light }
-        return snapshot?.darkTheme == true ? .dark : snapshot?.lightTheme == true ? .light : nil
+        snapshot?.darkTheme == true ? .dark : snapshot?.canvas != nil ? .light : nil
     }
 
     func body(content: Content) -> some View {
@@ -95,9 +88,7 @@ struct WidgetBackdrop: ViewModifier {
 
     private var page: some View {
         ZStack {
-            if let g = colors.background { g }
-            else if let c = snapshot?.canvas.flatMap(hexColor) { c }
-            else { SystemPage() }
+            if let c = snapshot?.canvas { Color(widgetHex: c) } else { SystemPage() }
             ForEach(Array(layers.enumerated()), id: \.offset) { $0.element.opacity(TileNest.opacity) }
         }
     }

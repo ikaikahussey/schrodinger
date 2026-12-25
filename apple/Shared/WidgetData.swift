@@ -47,13 +47,9 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// The app's Console tile shape: "rounded" or "rectangle" ("tessellation" in data from
     /// older versions, drawn the same as "rectangle").
     var tileShape: String? = nil
-    /// The color scheme draws the app dark whatever the system setting (the Console scheme).
+    /// The color scheme draws the app dark whatever the system setting (a palette with a dark page).
     var darkTheme: Bool? = nil
-    /// The color scheme draws the app light whatever the system setting (Candy, Paper).
-    var lightTheme: Bool? = nil
-    /// Neighbors take different colors of the scheme at every level (`PaletteKind.varied`).
-    var varied: Bool? = nil
-    /// The scheme's own page color, as hex. Nil: the system's.
+    /// The palette's page color, as hex. Nil: the system's (custom colors, or an older app).
     var canvas: String? = nil
     /// The app's typeface: a font family's name, or "rounded" or "condensed" for those of the system's. Nil: the system's.
     var typeface: String? = nil

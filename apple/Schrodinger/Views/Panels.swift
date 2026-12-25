@@ -403,10 +403,17 @@ struct AppearanceSection: View {
                 }
             }
             colorsRow
-            if choosingColors { ForEach(PaletteKind.allCases) { schemeRow($0) } }
+            Toggle("New palette every day", isOn: $look.rotates).disabled(look.palette == .custom)
+            if choosingColors {
+                ForEach(Array(TrendingPalettes.all.enumerated()), id: \.element.id) { i, s in
+                    schemeRow(s.name, colors: Palette(s).contexts, canvas: s.canvas, on: look.suite?.id == s.id) { look.choose(suite: i) }
+                }
+                schemeRow("Custom", colors: look.customPalette.contexts, canvas: nil, on: look.palette == .custom) { look.palette = .custom }
+                if let source = URL(string: TrendingPalettes.source) { Link("Trending palettes on Coolors", destination: source) }
+            }
             if look.palette == .custom {
-                Menu("Start from preset") {
-                    ForEach(PaletteKind.allCases.filter { $0 != .custom }) { k in Button(k.label) { look.copyToCustom(k) } }
+                Menu("Start from a palette") {
+                    ForEach(TrendingPalettes.all) { s in Button(s.name) { look.copyToCustom(s) } }
                 }
                 ForEach(0..<Palette.contextCount, id: \.self) { i in
                     ColorPicker("Level \(i + 1) color", selection: contextBinding(i), supportsOpacity: false)
@@ -425,8 +432,8 @@ struct AppearanceSection: View {
         } header: {
             Text("Appearance")
         } footer: {
-            if look.palette.forcedScheme == .dark { Text("These colors keep the app dark.") }
-            else if look.palette.forcedScheme == .light { Text("These colors keep the app light.") }
+            if look.colorScheme == .dark { Text("This palette keeps the app dark.") }
+            else if look.colorScheme == .light { Text("This palette keeps the app light.") }
         }
     }
     /// The current scheme; a tap opens or closes the list of schemes below it. A list in the page rather than a pop-up
@@ -437,12 +444,12 @@ struct AppearanceSection: View {
                 HStack {
                     Text("Colors")
                     Spacer()
-                    Text(look.palette.label).foregroundStyle(.secondary)
+                    Text(look.paletteLabel).foregroundStyle(.secondary)
                     Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(choosingColors ? 180 : 0))
                 }
                 HStack(spacing: 8) {
-                    SchemeSwatches(colors: look.current.contexts, canvas: look.palette.canvasHex)
+                    SchemeSwatches(colors: look.current.contexts, canvas: look.suite?.canvas)
                     // Set apart at the end: the color of a selected tag or focus.
                     Capsule().fill(look.selectedColor).frame(width: 28, height: 16)
                 }
@@ -451,26 +458,25 @@ struct AppearanceSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Colors")
-        .accessibilityValue(look.palette.label)
+        .accessibilityValue(look.paletteLabel)
         .accessibilityHint(choosingColors ? "Hides the color schemes" : "Shows the color schemes")
         .accessibilityAddTraits(.isButton)
     }
     /// One scheme in the list: its name and its colors. The list stays open after a choice, so schemes can be compared.
-    private func schemeRow(_ k: PaletteKind) -> some View {
-        let on = look.palette == k
-        return Button { look.choose(k) } label: {
+    private func schemeRow(_ name: String, colors: [Color], canvas: String?, on: Bool, choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").font(.caption.weight(.semibold)).opacity(on ? 1 : 0)
                 // Large text: the swatches go under the name.
                 ViewThatFits(in: .horizontal) {
-                    HStack { Text(k.label).fixedSize(); Spacer(minLength: 8); SchemeSwatches(colors: look.colors(of: k).contexts, canvas: k.canvasHex) }
-                    VStack(alignment: .leading, spacing: 4) { Text(k.label); SchemeSwatches(colors: look.colors(of: k).contexts, canvas: k.canvasHex) }
+                    HStack { Text(name).fixedSize(); Spacer(minLength: 8); SchemeSwatches(colors: colors, canvas: canvas) }
+                    VStack(alignment: .leading, spacing: 4) { Text(name); SchemeSwatches(colors: colors, canvas: canvas) }
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(k.label)
+        .accessibilityLabel(name)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
     private var selectedBinding: Binding<Color> {

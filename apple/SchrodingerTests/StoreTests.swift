@@ -802,73 +802,49 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TopBarMotion.stretch(pull: 200), 1)
     }
 
-    /// Console, the sci-fi theme: a full set of colors, always dark, its own typeface; no other scheme changes the
-    /// appearance or the typeface. Choosing it brings its typeface; choosing another keeps the typeface as it is.
-    func testConsoleThemeIsDarkWithItsOwnTypeface() {
-        XCTAssertEqual(Palette.console.contexts.count, Palette.contextCount)
-        XCTAssertEqual(Palette.console.modes.count, Palette.modeCount)
-        XCTAssertTrue(PaletteKind.console.forcesDark)
-        XCTAssertEqual(PaletteKind.console.typeface, .condensed)
-        for k in PaletteKind.allCases where k != .console {
-            XCTAssertNil(k.typeface, k.label)
-            if !k.varied { XCTAssertFalse(k.forcesDark, k.label) }
-        }
-        let look = Appearance.shared
-        let (palette, font) = (look.palette, look.font)
-        defer { look.palette = palette; look.font = font }
-        look.font = .futura
-        look.choose(.console)
-        XCTAssertEqual(look.font, .condensed)
-        XCTAssertEqual(look.colorScheme, .dark)
-        look.font = .gillSans
-        look.choose(.reef)
-        XCTAssertEqual(look.font, .gillSans)
-        XCTAssertNil(look.colorScheme)
-        XCTAssertEqual(PaletteKind(rawValue: "console"), .console)
-        XCTAssertEqual(PaletteKind(rawValue: "lcars"), .pastel, "a saved Pastel choice still loads")
+    /// Saved schemes of earlier versions give the trending suite; Custom stays Custom.
+    func testOldSchemesBecomeTheTrendingSuite() {
+        for old in [nil, "retro70s", "lcars", "console", "neon", "trending"] { XCTAssertEqual(PaletteKind(stored: old), .trending) }
+        XCTAssertEqual(PaletteKind(stored: "custom"), .custom)
     }
 
-    /// The widget's schemes in the app: eight hues each, a page color, a fixed light or dark appearance, and siblings
-    /// in different colors (the others stay one color per level).
-    func testVariedSchemesGiveSiblingsDifferentColors() {
-        let varied: [PaletteKind] = [.sunset, .ocean, .aurora, .neon, .forest, .candy, .ember, .paper]
-        XCTAssertEqual(PaletteKind.allCases.filter(\.varied), varied)
-        for k in varied {
-            XCTAssertEqual(Palette.preset(k).contexts.count, 8, k.label)
-            XCTAssertNotNil(k.canvasHex, k.label)
-            XCTAssertNotNil(k.forcedScheme, k.label)
-        }
-        XCTAssertEqual(PaletteKind.paper.forcedScheme, .light)
-        XCTAssertEqual(PaletteKind.neon.forcedScheme, .dark)
-        XCTAssertNil(PaletteKind.reef.canvasHex)
+    /// A palette brings its page color and a fixed light or dark appearance, and siblings differ; custom colors have
+    /// neither, and are one per level.
+    func testTrendingPaletteSetsPageAndVariesSiblings() {
         let look = Appearance.shared
-        let palette = look.palette
-        defer { look.palette = palette }
+        let (palette, rotation) = (look.palette, look.rotation)
+        defer { look.restore(palette: palette, rotation: rotation) }
         func hex(_ c: Color) -> String { let r = c.resolve(in: EnvironmentValues()); return "\(r.red),\(r.green),\(r.blue)" }
-        look.palette = .neon
-        let a = hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 0))
-        let b = hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 1))
-        XCTAssertNotEqual(a, b)
-        XCTAssertNotNil(Color.canvasOverride)
-        look.palette = .reef
+        for (i, s) in TrendingPalettes.all.enumerated() {
+            look.choose(suite: i)
+            XCTAssertEqual(look.suite, s)
+            XCTAssertEqual(look.colorScheme, s.dark ? .dark : .light, s.name)
+            XCTAssertNotNil(Color.canvasOverride, s.name)
+            let tone = { (d: Int, n: Int) in hex(look.itemColor(depth: d, state: .todo, assignee: .human, sibling: n)) }
+            XCTAssertNotEqual(tone(1, 0), tone(1, 1), s.name)
+            XCTAssertNotEqual(tone(0, 0), tone(1, 0), "\(s.name): a first child differs from its parent")
+        }
+        look.palette = .custom
+        XCTAssertNil(look.colorScheme)
+        XCTAssertNil(Color.canvasOverride)
         XCTAssertEqual(hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 0)),
                        hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 1)))
-        XCTAssertNil(Color.canvasOverride)
     }
 
-    /// Settings lists every scheme with its swatches: each has colors to show without being chosen, Custom shows the
-    /// user's own, and looking a scheme up does not change the current one.
-    func testEverySchemeHasSwatches() {
+    /// With rotation on, the next day shows the next palette; off, the one showing is held.
+    func testAppMovesToTheDaysPalette() {
         let look = Appearance.shared
-        let (palette, custom) = (look.palette, look.customContexts)
-        defer { look.palette = palette; look.customContexts = custom }
-        func hex(_ c: Color) -> String { let r = c.resolve(in: EnvironmentValues()); return "\(r.red),\(r.green),\(r.blue)" }
-        look.palette = .reef
-        for k in PaletteKind.allCases { XCTAssertGreaterThanOrEqual(look.colors(of: k).contexts.count, Palette.contextCount, k.label) }
-        XCTAssertEqual(look.palette, .reef)
-        XCTAssertEqual(look.current.contexts.map(hex), Palette.reef.contexts.map(hex))
-        look.customContexts = Palette.pastel.contexts.map { $0.resolve(in: EnvironmentValues()) }
-        XCTAssertEqual(look.colors(of: .custom).contexts.map(hex), Palette.pastel.contexts.map(hex))
+        let (palette, rotation) = (look.palette, look.rotation)
+        defer { look.refreshDay(); look.restore(palette: palette, rotation: rotation) }
+        let now = Date(), tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
+        look.refreshDay(now)
+        look.rotates = true
+        look.choose(suite: 3)
+        look.refreshDay(tomorrow)
+        XCTAssertEqual(look.suiteIndex, 4)
+        look.rotates = false
+        look.refreshDay(now)
+        XCTAssertEqual(look.suiteIndex, 4)
     }
 
     /// The Console display mode shows the outline as a grid, except while searching, filtering, in History or
@@ -890,22 +866,21 @@ final class StoreTests: XCTestCase {
     /// the Console colors before the split starts in Console mode; a stored mode always wins.
     func testDisplayModeIsSeparateFromColors() {
         let look = Appearance.shared
-        let (palette, font, mode) = (look.palette, look.font, look.displayMode)
-        defer { look.palette = palette; look.font = font; look.displayMode = mode }
+        let (palette, rotation, mode) = (look.palette, look.rotation, look.displayMode)
+        defer { look.restore(palette: palette, rotation: rotation); look.displayMode = mode }
         look.displayMode = .list
-        look.choose(.console)
+        look.choose(suite: 1)
         XCTAssertEqual(look.displayMode, .list)
         look.displayMode = .console
-        look.choose(.reef)
+        look.choose(suite: 0)
         XCTAssertEqual(look.displayMode, .console)
-        XCTAssertEqual(look.palette, .reef)
-        XCTAssertNil(look.colorScheme)
+        XCTAssertEqual(look.suiteIndex, 0)
         XCTAssertEqual(UserDefaults.standard.string(forKey: "displayMode"), "console")
-        XCTAssertEqual(DisplayMode.initial(stored: nil, palette: .console), .console)
-        XCTAssertEqual(DisplayMode.initial(stored: nil, palette: .reef), .list)
-        XCTAssertEqual(DisplayMode.initial(stored: "list", palette: .console), .list)
-        XCTAssertEqual(DisplayMode.initial(stored: "console", palette: .mono), .console)
-        XCTAssertEqual(DisplayMode.initial(stored: "bogus", palette: .mono), .list)
+        XCTAssertEqual(DisplayMode.initial(stored: nil, storedPalette: "console"), .console)
+        XCTAssertEqual(DisplayMode.initial(stored: nil, storedPalette: "reef"), .list)
+        XCTAssertEqual(DisplayMode.initial(stored: "list", storedPalette: "console"), .list)
+        XCTAssertEqual(DisplayMode.initial(stored: "console", storedPalette: "mono"), .console)
+        XCTAssertEqual(DisplayMode.initial(stored: "bogus", storedPalette: nil), .list)
     }
 
     /// Console's Move controls: earlier and later among siblings, out a level (just after the parent), into the
@@ -1305,9 +1280,9 @@ final class StoreTests: XCTestCase {
             XCTAssertEqual(x.blue, y.blue, accuracy: 0.002, line: line)
         }
         let pick = Color(hex: "112233")
-        // A preset keeps its own "on" color (its second level color), whatever the custom scheme holds.
-        look.palette = .retro70s; look.customSelected = pick.resolve(in: env)
-        same(look.selectedColor, Palette.retro70s.contexts[1])
+        // A trending palette keeps its own "on" color (its second level color), whatever the custom scheme holds.
+        look.palette = .trending; look.customSelected = pick.resolve(in: env)
+        same(look.selectedColor, look.contextColor(1))
         // The custom scheme uses the color chosen for selections.
         look.palette = .custom
         same(look.selectedColor, pick)
@@ -1315,11 +1290,11 @@ final class StoreTests: XCTestCase {
         // None chosen: the scheme's second level color, as before.
         look.customSelected = nil
         same(look.selectedColor, look.contextColor(1))
-        // Starting again from a preset drops the chosen color.
+        // Starting again from a palette drops the chosen color.
         look.customSelected = pick.resolve(in: env)
-        look.copyToCustom(.reef)
+        look.copyToCustom(TrendingPalettes.all[2])
         XCTAssertNil(look.customSelected)
-        same(look.selectedColor, Palette.reef.contexts[1])
+        same(look.selectedColor, Color(hex: TrendingPalettes.all[2].items[1]))
     }
 }
 

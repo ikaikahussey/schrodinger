@@ -37,7 +37,8 @@ struct OutlineProvider: AppIntentTimelineProvider {
     private func entry(for configuration: OutlineWidgetSetup, preview: Bool) -> OutlineEntry {
         let setup = WidgetSetupValues(configuration)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
-        snap?.take(setup.colors)
+        // The widget's own Colors replace the app's.
+        if let suite = setup.colors.suite { snap?.use(suite) }
         return OutlineEntry(date: Date(), snapshot: snap, setup: setup, place: WidgetVault.place(for: setup.key))
     }
 }
@@ -46,8 +47,7 @@ struct OutlineWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "OutlineWidget", intent: OutlineWidgetSetup.self, provider: OutlineProvider()) { entry in
             OutlineWidgetView(entry: entry)
-                .modifier(WidgetBackdrop(snapshot: entry.snapshot, colors: entry.setup.colors,
-                                         layers: OutlineModel(entry: entry, rowsPerPage: 1).layers))
+                .modifier(WidgetBackdrop(snapshot: entry.snapshot, layers: OutlineModel(entry: entry, rowsPerPage: 1).layers))
         }
         .configurationDisplayName("Outline")
         .description("Check items off, open an item to see what is under it, and add a quick note.")
@@ -260,14 +260,6 @@ struct DueLabel: View {
 }
 
 extension WidgetSnapshot {
-    /// Draws in the widget's own Colors in place of the app's scheme.
-    mutating func take(_ colors: WidgetColors) {
-        guard let levels = colors.levels else { return }
-        levelColors = levels
-        varied = true
-        canvas = colors.canvas
-    }
-
     /// What the widget gallery shows before the app has written anything.
     static var sample: WidgetSnapshot {
         let home = UUID(), work = UUID(), garden = UUID()

@@ -28,9 +28,13 @@ struct WidgetTree {
 
     // MARK: Colors
 
+    /// Neighbors take different colors at every level, as the app's `varied`: with a palette (which comes with its page
+    /// color), not with custom colors.
+    private var varied: Bool { s.canvas != nil }
+
     /// The place in the palette of an item at this level (Console: in this color slot), as the app's `paletteIndex`.
     func paletteIndex(depth: Int, sibling: Int = 0) -> Int {
-        s.varied == true ? max(depth, 0) * 5 + max(sibling, 0) : max(depth, 0)
+        varied ? max(depth, 0) * ColorSuite.levelStep(count: s.levelColors.count) + max(sibling, 0) : max(depth, 0)
     }
     /// The color slot that shows the color picked by hand at `picked`, as the app's `colorSlot(showing:)`.
     func slot(showing picked: Int) -> Int {
@@ -50,7 +54,7 @@ struct WidgetTree {
     /// The palette place of an item in a list: by its level and, in a varied scheme, its place among its siblings.
     func listIndex(of item: WidgetItem, level: Int) -> Int {
         if let picked = item.color { return picked }
-        guard s.varied == true else { return max(level, 0) }
+        guard varied else { return max(level, 0) }
         return paletteIndex(depth: level, sibling: children(of: item.parent).firstIndex { $0.id == item.id } ?? 0)
     }
 
@@ -92,6 +96,10 @@ struct ItemShade: Equatable {
     init(_ i: WidgetItem) { self.init(state: i.state, holder: i.holder, top: i.parent == nil) }
 
     func channel(_ c: Double) -> Double { (c + (1 - c) * pale) * darker }
-    /// The strength of a gray scheme's color, which is the text color and has no shades of its own.
+    /// The strength of a gray, which has no shades of its own.
+    static func isGray(_ r: Double, _ g: Double, _ b: Double) -> Bool {
+        let mx = max(r, g, b)
+        return mx == 0 || (mx - min(r, g, b)) / mx < 0.08
+    }
     var grayOpacity: Double { (1 - pale * 0.8) * (darker < 1 ? 1 : 0.8) }
 }
