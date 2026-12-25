@@ -83,6 +83,12 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertNil(ShortTitle.opening(long))
     }
 
+    func testRanked() {
+        XCTAssertEqual(ShortTitle.ranked(["Roof claim", "Call the", "Call the insurance company"], for: long), ["Call the insurance company", "Roof claim"])
+        let title = "Call the insurer: ask what the roof claim still needs"
+        XCTAssertEqual(ShortTitle.ranked(["Insurer: roof claim", "Call the insurer"], for: title), ["Call the insurer", "Insurer: roof claim"])
+    }
+
     func testBalance() {
         XCTAssertEqual(ShortTitle.balance(of: long, short: "Call the insurance company"), "about the claim for the roof")
         XCTAssertEqual(ShortTitle.balance(of: "Plan the trip \u{2014} flights, hotel #travel", short: "Plan the trip"), "flights, hotel #travel")

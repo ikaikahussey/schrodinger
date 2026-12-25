@@ -135,9 +135,11 @@ struct ShortTitleOffer: View {
     private func line(_ offer: String) -> some View {
         HStack(spacing: 2) {
             Button { accept(offer) } label: {
-                Text("\(Image(systemName: "sparkle")) \(offer)")
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "sparkle")
+                    Text(offer).multilineTextAlignment(.leading)
+                }
                     .font(Appearance.shared.font.font(.subheadline, weight: .semibold))
-                    .multilineTextAlignment(.leading)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(minHeight: 34)
                     .background(PanelPalette.field, in: RoundedRectangle(cornerRadius: 8))

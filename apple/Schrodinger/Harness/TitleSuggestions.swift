@@ -64,13 +64,32 @@ enum ShortTitle {
         return nil
     }
 
+    /// Where `short` ends in `title` when it is the title's own opening words. Nil: it is not.
+    static func openingEnd(_ short: String, of title: String) -> String.Index? {
+        guard !short.isEmpty, let r = title.range(of: short, options: [.anchored, .caseInsensitive]),
+              r.upperBound == title.endIndex || !(title[r.upperBound].isLetter || title[r.upperBound].isNumber) else { return nil }
+        return r.upperBound
+    }
+
+    /// Words an English title is not cut after ("Pick up the").
+    private static let dangling: Set<String> = ["a", "an", "the", "to", "of", "for", "from", "with", "at", "on", "in", "by", "and", "or", "about", "my", "our", "their", "his", "her", "your", "before", "after"]
+
+    /// The options in the order to offer them. First the title's own opening, up to a natural break, then opening words
+    /// the model picked: with those only the rest of the title goes in the notes. Then the reworded ones.
+    static func ranked(_ options: [String], for title: String) -> [String] {
+        let own = opening(title)
+        let cuts = options.filter { o in
+            o != own && openingEnd(o, of: title) != nil && !dangling.contains(o.split(separator: " ").last?.lowercased() ?? "")
+        }
+        return [own].compactMap { $0 } + cuts + options.filter { openingEnd($0, of: title) == nil }
+    }
+
     /// What `short` leaves out of `title`, in the title's own words: the rest of it when the short title is its
     /// opening; otherwise its sentences and clauses, whole, from the first to the last that has a word the short one
     /// has not. When in doubt all of it, so that nothing is lost.
     static func balance(of title: String, short: String) -> String {
-        if let r = title.range(of: short, options: [.anchored, .caseInsensitive]),
-           r.upperBound == title.endIndex || !(title[r.upperBound].isLetter || title[r.upperBound].isNumber) {
-            let rest = String(title[r.upperBound...])
+        if let end = openingEnd(short, of: title) {
+            let rest = String(title[end...])
             return rest.replacingOccurrences(of: "^[\\s,;:.!?\u{2013}\u{2014}]*(-\\s+)?", with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
         }
@@ -129,10 +148,9 @@ final class TitleSuggestions {
     func options(for id: UUID, title: String) -> [String] {
         let e = entries[id].flatMap { $0.title == title ? $0 : nil }
         if e?.dismissed == true { return [] }
-        // The model's come first. While it is still to answer nothing is offered, so an offer never changes under a tap.
+        // While the model is still to answer nothing is offered, so an offer never changes under a tap.
         guard e != nil || !modelReady else { return [] }
-        let own = ShortTitle.opening(title)
-        return (e?.options ?? []) + [own].compactMap { $0 }.filter { e?.options.contains($0) != true }
+        return ShortTitle.ranked(e?.options ?? [], for: title)
     }
 
     /// Whether to ask for titles of at most `limit` characters: not asked yet for this title, or its tile has become
@@ -196,8 +214,10 @@ final class TitleSuggestions {
         """
         Title: \(title.prefix(1000))
 
-        Write 3 shorter titles, the best first. Each has at most \(limit) characters; make one of them much shorter than that.
-        If the title's own opening words are enough to name the item, use exactly those words.
+        Write 3 shorter titles. Each has at most \(limit) characters.
+        The first is the opening words of the title, copied exactly and cut where they make sense alone.
+        For "Buy a birthday present for Leilani at the mall before Friday" that is "Buy a birthday present for Leilani".
+        The second and third may be reworded; make the third much shorter.
         Leave out words that start with # or @. Reply with the 3 titles only, one on each line, with no numbers, quotes or comments.
         """
     }
