@@ -2945,6 +2945,18 @@ struct NodeRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+    /// The line through a checked item's title while it is a field: a text field does not draw a strikethrough, so the
+    /// same text lies over it with only its line showing.
+    private var fieldStrike: some View {
+        Text(title)
+            .font(focusCard ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
+            .strikethrough(true, color: Color.ink.opacity(0.6))
+            .foregroundStyle(.clear)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
     /// The notes with inline Markdown (bold, italics, code, links) drawn; plain text when they don't parse.
     private func styledNotes(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
@@ -3185,8 +3197,8 @@ struct NodeRow: View {
                 .font(focusCard ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
                 .fixedSize(horizontal: false, vertical: true)   // wraps to as many lines as it needs
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .strikethrough(done)
                 .foregroundStyle(done ? Color.ink.opacity(0.4) : Color.ink)
+                .overlay(alignment: .topLeading) { if done { fieldStrike } }
                 .focused(focused, equals: node.id)
                 .onAppear { if editRequest == node.id { claimEdit() } }
                 .onChange(of: editRequest) { _, r in if r == node.id { claimEdit() } }
