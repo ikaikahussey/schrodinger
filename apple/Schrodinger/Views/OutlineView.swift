@@ -540,8 +540,8 @@ struct OutlineView: View {
     }
 
     /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
-    /// justified to the bottom. The main button (+, or the checkmark while an item is open) on top; under it the Outline/Console selector, search, fold
-    /// all (hold: xylophone), the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
+    /// justified to the bottom. In lists, fold all (hold: xylophone) at the very top; then the main button (+, or the
+    /// checkmark while an item is open); under it the Outline/Console selector, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
     /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
@@ -550,6 +550,10 @@ struct OutlineView: View {
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
         VStack(spacing: Self.navSpacing) {
             if !searchFocused && (shown || editing) {
+                // Fold all is for lists only (the grid shows one level, with nothing to fold; it also leaves
+                // xylophone mode, which the menu turns on). It sits at the top of the column, which is justified to
+                // the bottom, so that it comes and goes with the mode without moving any other button.
+                if shown && !gridShown { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -620,7 +624,7 @@ struct OutlineView: View {
         }
     }
 
-    /// The nav's controls, one above another: Outline/Console, search, fold all, menu, up a level.
+    /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
     private func navCluster(_ z: Node?, tall: Bool) -> some View {
         VStack(spacing: Self.navSpacing) {
             if !searchShown { modeSelector(tall: tall) }
@@ -628,9 +632,6 @@ struct OutlineView: View {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
-            // The grid shows one level at a time, so there is nothing to fold: the button is for lists (and for
-            // leaving xylophone mode, which the menu also turns on).
-            if !gridShown { foldAllButton }
             if !searchShown { filterMenu }
             navPlace(z)
         }
