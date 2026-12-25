@@ -186,10 +186,6 @@ struct OutlineView: View {
         .ignoresSafeArea()
     }
 
-    /// A nav button's color: the text color for every button (glyphs in the page color), whatever the scheme's
-    /// color for it, since the screen behind the nav takes each item's color in turn.
-    private func nav(_ color: Color) -> Color { Color.ink }
-
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
     /// The items each item is linked to. A link is one record and shows on both of its items.
@@ -495,7 +491,7 @@ struct OutlineView: View {
                 HStack(spacing: 8) {
                     searchField(z)
                     if searchFocused {
-                        smallNavButton("checkmark", fill: nav(PanelPalette.peach), label: "Done", help: "Finish searching") { finishTyping() }
+                        smallNavButton("checkmark", label: "Done", help: "Finish searching") { finishTyping() }
                     } else {
                         filterMenu
                     }
@@ -508,8 +504,10 @@ struct OutlineView: View {
         .animation(.snappy(duration: 0.25), value: zoomID)
     }
 
-    /// Size of the main buttons (+, the checkmark), at the top of the nav column.
-    private static let cornerSize: CGFloat = 46
+    /// Size of every round button in the nav column.
+    private static let navButtonSize: CGFloat = 36
+    /// Space between them.
+    private static let navSpacing: CGFloat = 8
     /// Room the outline leaves at its right for the nav column, where there is no system strip to put it in.
     private static let navColumnWidth: CGFloat = 56
     /// The right-edge inset is a system strip (status and dock down the side), wide enough to hold the column.
@@ -529,8 +527,8 @@ struct OutlineView: View {
         .ignoresSafeArea(.container, edges: .trailing)
     }
 
-    /// The one nav, the same on every device: round buttons one above another, justified to the bottom. The main
-    /// button (+, or the checkmark while an item is open) on top; under it the Outline/Console selector, search, fold
+    /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
+    /// justified to the bottom. The main button (+, or the checkmark while an item is open) on top; under it the Outline/Console selector, search, fold
     /// all (hold: xylophone), the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
     /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
@@ -538,7 +536,7 @@ struct OutlineView: View {
     private func navColumn(zoomed z: Node?, tall: Bool) -> some View {
         let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
-        VStack(spacing: 10) {
+        VStack(spacing: Self.navSpacing) {
             if !searchFocused && (shown || editing) {
                 cornerControl(barShown: shown)
                 if shown {
@@ -561,37 +559,33 @@ struct OutlineView: View {
         let reviewing = toReview
         let flagged = FlaggedItem.items(from: openProposals, store: store)
         if !calendared.isEmpty || !reviewing.isEmpty || !flagged.isEmpty {
-            VStack(spacing: 6) {
+            VStack(spacing: Self.navSpacing) {
                 if !flagged.isEmpty {
-                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, fill: nav(PanelPalette.rose), label: "Flagged for deletion") {
+                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, label: "Flagged for deletion") {
                         FlagBox(items: flagged, onOpen: { id in navBox = nil; sel.open(id) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
                                 onPush: { navBox = nil })
                     }
                 }
                 if !reviewing.isEmpty {
-                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, fill: nav(PanelPalette.lavender), label: "Results to review") {
+                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, label: "Results to review") {
                         ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil })
                     }
                 }
                 if !calendared.isEmpty {
-                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, fill: nav(PanelPalette.periwinkle), label: "Calendar") {
+                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, label: "Calendar") {
                         AgendaBox(items: calendared, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil },
                                   onExpand: { navBox = nil; finishTyping(); openAgenda() })
                     }
                 }
             }
-            .padding(4)
-            .background { Capsule().fill(Color.canvas) }
-            .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
-            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         }
     }
 
     /// One of the nav's box buttons: a round button with the box's glyph and a count badge; its box opens in a
     /// popover beside it (a popover on iPhone too, not a sheet).
-    private func navBoxButton<Box: View>(_ box: NavBox, systemImage: String, count: Int, fill: Color, label: String, @ViewBuilder content: @escaping () -> Box) -> some View {
+    private func navBoxButton<Box: View>(_ box: NavBox, systemImage: String, count: Int, label: String, @ViewBuilder content: @escaping () -> Box) -> some View {
         let open = Binding(get: { navBox == box }, set: { if !$0, navBox == box { navBox = nil } })
-        return smallNavButton(systemImage, fill: fill, label: "\(label), \(count)", help: label) {
+        return smallNavButton(systemImage, label: "\(label), \(count)", help: label) {
             finishTyping(); navBox = navBox == box ? nil : box
         }
         .overlay(alignment: .topLeading) {
@@ -614,12 +608,12 @@ struct OutlineView: View {
         }
     }
 
-    /// The nav's small controls, one above another on a capsule: Outline/Console, search, fold all, menu, up a level.
+    /// The nav's controls, one above another: Outline/Console, search, fold all, menu, up a level.
     private func navCluster(_ z: Node?, tall: Bool) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Self.navSpacing) {
             if !searchShown { modeSelector(tall: tall) }
             if !searchShown {
-                smallNavButton("magnifyingglass", fill: Color.primary.opacity(0.1), label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
+                smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
             // The grid shows one level at a time, so there is nothing to fold: the button is for lists (and for
@@ -628,44 +622,29 @@ struct OutlineView: View {
             if !searchShown { filterMenu }
             navPlace(z)
         }
-        .padding(4)
-        .background { Capsule().fill(Color.canvas) }
-        .overlay { Capsule().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
     /// Room for both halves of the Outline/Console selector: not on a phone on its side, or over a keyboard.
     nonisolated static func fitsModeSelector(height: CGFloat) -> Bool { height >= 480 }
 
-    /// Outline or Console: both glyphs, one above the other, with the one on screen filled in; tap the other to move
+    /// Outline or Console: both glyphs, one above the other, with the one on screen in reversed colors; tap the other to move
     /// to it. Where the nav is short of room it is one button, showing the mode it goes to.
     @ViewBuilder
     private func modeSelector(tall: Bool) -> some View {
         let shown: DisplayMode = gridShown ? .console : .list
         if tall {
-            VStack(spacing: 0) {
+            VStack(spacing: Self.navSpacing) {
                 ForEach(DisplayMode.allCases) { mode in
                     let on = mode == shown
-                    Button { show(mode) } label: {
-                        Image(systemName: mode.symbol)
-                            .font(.system(size: 13, weight: .heavy))
-                            .foregroundStyle(on ? PanelPalette.text(on: nav(PanelPalette.peach)) : Color.ink)
-                            .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                            .background { if on { Circle().fill(nav(PanelPalette.peach)) } }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(mode.label)
-                    .accessibilityLabel(mode.label)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    smallNavButton(mode.symbol, on: on, label: mode.label, help: mode.label) { show(mode) }
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .background { Capsule().fill(Color.primary.opacity(0.1)) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Display")
         } else {
             let other: DisplayMode = shown == .console ? .list : .console
-            smallNavButton(other.symbol, fill: Color.primary.opacity(0.1), label: "Show as \(other.label)", help: "Show as \(other.label)") { show(other) }
+            smallNavButton(other.symbol, label: "Show as \(other.label)", help: "Show as \(other.label)") { show(other) }
         }
     }
 
@@ -684,18 +663,18 @@ struct OutlineView: View {
     @ViewBuilder
     private func navPlace(_ z: Node?) -> some View {
         if let z {
-            smallNavButton("chevron.left", fill: nav(PanelPalette.rose), label: "Up one level",
+            smallNavButton("chevron.left", label: "Up one level",
                            help: "Up one level, out of \u{201C}\((z.title.isEmpty ? "Untitled" : z.title))\u{201D}") { backOneLevel() }
         }
     }
 
-    /// The foot of the nav: the logo (tap it for the whole outline) on a block in the accent color, rounded on the
+    /// The foot of the nav: the logo (tap it for the whole outline) on a block in the page color, rounded on the
     /// left and running out to the right edge of the screen.
     private func logoTab(_ z: Node?) -> some View {
         Button { zoom(to: nil) } label: {
             CatLogo().frame(width: 30, height: 30)
                 .frame(maxWidth: .infinity).frame(height: 48)
-                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(Color.canvas).panelBlink(34) }   // the logo, drawn in the text color, on the page color
+                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(Color.canvas) }   // the logo, drawn in the text color, on the page color
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -705,18 +684,29 @@ struct OutlineView: View {
         .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
     }
 
-    /// A small round button of the nav, the size of the menu and fold buttons.
-    private func smallNavButton(_ systemImage: String, fill: Color, label: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.ink)
-                .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                .background { Circle().fill(fill) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label)
+    /// A round button of the nav. `on`: it is the state in effect (see `navDisc`).
+    private func smallNavButton(_ systemImage: String, on: Bool = false, label: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { navGlyph(systemImage, on: on) }
+            .buttonStyle(.plain)
+            .help(help)
+            .accessibilityLabel(label)
+    }
+    /// A nav button's face with a symbol on it.
+    private func navGlyph(_ systemImage: String, on: Bool = false) -> some View {
+        navDisc(on: on) { Image(systemName: systemImage).font(.system(size: 15, weight: .bold)) }
+    }
+    /// The one look of the nav's round buttons: a disc in the page color with its glyph in the text color, so it
+    /// reads on any item's color. A state in effect (the display mode on screen, a filter that is on) swaps the two.
+    private func navDisc<Glyph: View>(on: Bool = false, @ViewBuilder glyph: () -> Glyph) -> some View {
+        glyph()
+            .foregroundStyle(on ? Color.canvas : Color.ink)
+            .frame(width: Self.navButtonSize, height: Self.navButtonSize)
+            .background {
+                Circle().fill(on ? Color.ink : Color.canvas)
+                    .overlay { Circle().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+            }
+            .contentShape(Circle())
     }
 
     /// Brings out the search field and puts the cursor in it (once it is on screen: a field that is not there yet
@@ -853,20 +843,19 @@ struct OutlineView: View {
     /// Long press: xylophone mode (the icon becomes a harp; tap it to leave).
     private var foldAllButton: some View {
         let folded = allFolded
-        let ink = PanelPalette.text(on: nav(PanelPalette.orange))
-        return ZStack {
-            Circle().fill(nav(PanelPalette.orange)).panelBlink(30)
-            if harp {
-                HarpIcon().stroke(ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .frame(width: 16, height: 18)
-                    .transition(.scale.combined(with: .opacity))
-            } else {
-                Capsule().fill(ink.opacity(folded ? 0.5 : 0)).frame(width: 16, height: 8).offset(x: 1.5, y: 2.5)
-                Capsule().fill(ink).frame(width: 16, height: 8).offset(y: folded ? -1.5 : 0)
+        return navDisc {
+            ZStack {
+                if harp {
+                    HarpIcon().stroke(Color.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .frame(width: 16, height: 18)
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    Capsule().fill(Color.ink.opacity(folded ? 0.5 : 0)).frame(width: 16, height: 8).offset(x: 1.5, y: 2.5)
+                    Capsule().fill(Color.ink).frame(width: 16, height: 8).offset(y: folded ? -1.5 : 0)
+                }
             }
+            .opacity(!harp && foldable.isEmpty ? 0.4 : 1)
         }
-        .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-        .opacity(!harp && foldable.isEmpty ? 0.4 : 1)
         .contentShape(Circle())
         .animation(.snappy(duration: 0.2), value: folded)
         .animation(.snappy(duration: 0.2), value: harp)
@@ -1023,9 +1012,8 @@ struct OutlineView: View {
     /// A drag on the bottom row that puts it away: clearly downward, and more down than sideways.
     nonisolated static func isBottomBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { isBarDismissSwipe(dx: dx, dy: -dy) }
 
-    /// The header menu: saved views, import and export, and the rest of the app. The icon fills in while a filter
+    /// The header menu: saved views, import and export, and the rest of the app. Its colors are reversed while a filter
     /// is on (filters themselves are picked under the search field).
-    private static let headerHeight: CGFloat = 28
     private var filterMenu: some View {
         Menu {
             // What to show (Mine, AI, Review…) and the tags are picked under the search field: tap it.
@@ -1103,12 +1091,8 @@ struct OutlineView: View {
             Button { finishTyping(); sel.panel = .settings } label: { Label("Settings", systemImage: "gear") }
             #endif
         } label: {
-            // A circle in the nav with an ellipsis. It takes the "on" color while a filter is on.
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? nav(PanelPalette.selected) : nav(PanelPalette.orange)))
-                .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                .background { Circle().fill(filtering ? nav(PanelPalette.selected) : nav(PanelPalette.orange)).panelBlink(31) }
-                .contentShape(Circle())
+            // One of the nav's buttons, with an ellipsis; reversed while a filter is on.
+            navGlyph("ellipsis", on: filtering)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help(filtering ? "Menu (a filter is on)" : "Menu")
@@ -1201,7 +1185,7 @@ struct OutlineView: View {
     }
     /// The + button: a circle with a plus. It makes a quick note.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
-        cornerButton("QUICK NOTE", systemImage: "plus", fill: nav(PanelPalette.orange), help: "Quick note: jot it down now, drag it into the outline later (\u{21E7}\u{2318}N)", action: action)
+        smallNavButton("plus", label: "Quick Note", help: "Quick note: jot it down now, drag it into the outline later (\u{21E7}\u{2318}N)", action: action)
             .keyboardShortcut("n", modifiers: [.command, .shift])
     }
 
@@ -1296,22 +1280,6 @@ struct OutlineView: View {
         #endif
     }
 
-    /// The bottom-right button: a plain filled circle with one glyph.
-    private func cornerButton(_ title: String, systemImage: String, fill: Color, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(PanelPalette.text(on: fill))
-                .frame(width: Self.cornerSize, height: Self.cornerSize)
-                .background { Circle().fill(fill).panelBlink(32) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        .help(help)
-        .accessibilityLabel(title.capitalized)
-    }
-
     /// An item is open (its field is showing) or being typed in: the corner "OK" is there to finish with it.
     nonisolated static func showsOK(focused: UUID?, editRequest: UUID?, open: UUID?) -> Bool {
         focused != nil || editRequest != nil || open != nil
@@ -1323,18 +1291,8 @@ struct OutlineView: View {
     }
     /// A checkmark ("OK"), bottom right: saves what was typed and closes the open item. Same place and size as the + button.
     private func okButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 20, weight: .heavy))
-                .foregroundStyle(PanelPalette.text(on: nav(PanelPalette.peach)))
-                .frame(width: Self.cornerSize, height: Self.cornerSize)
-                .background { Circle().fill(nav(PanelPalette.peach)) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        .help("Done typing")
-        .accessibilityLabel("Done").accessibilityHint("Saves the text and puts the keyboard away")
+        smallNavButton("checkmark", label: "Done", help: "Done typing", action: action)
+            .accessibilityHint("Saves the text and puts the keyboard away")
     }
 
     /// Search, in the nav at the bottom: a capsule the width of the screen, a magnifying glass at its start. Type
