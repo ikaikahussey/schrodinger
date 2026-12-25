@@ -1881,7 +1881,7 @@ struct OutlineView: View {
                     let r = g[offer.bounds]
                     TileTitleBar(text: offer.text) {
                         guard !tileGestureActive else { return }
-                        withAnimation(.snappy(duration: 0.22)) { store.shorten(n, from: n.title, to: offer.text) }
+                        withAnimation(.snappy(duration: 0.22)) { store.shorten(n, from: offer.title, to: offer.text) }
                     } dismiss: {
                         guard !tileGestureActive else { return }
                         withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id) }
