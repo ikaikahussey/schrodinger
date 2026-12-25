@@ -3639,7 +3639,8 @@ struct NodeRow: View {
     private var colorControl: some View {
         FieldIcon(systemImage: "paintpalette", on: pickedColor != nil, width: ItemField.compact) { commit(); showColors = true }
             .help("Pick a color").accessibilityLabel("Color")
-            .popover(isPresented: $showColors, arrowEdge: .bottom) {
+            // No side is asked for: the box goes above or below the strip, wherever there is room for all of it.
+            .popover(isPresented: $showColors) {
                 ItemColorPicker(node: node, picked: pickedColor) { place in
                     withAnimation(.easeOut(duration: 0.2)) { store.setColor(place, for: node.id); store.save() }
                     showColors = false
