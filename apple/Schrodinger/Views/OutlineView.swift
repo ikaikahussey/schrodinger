@@ -2912,11 +2912,12 @@ struct NodeRow: View {
     nonisolated static func focusDue(_ due: Date) -> String {
         "DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()
     }
-    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none (tap
+    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none and is open (tap
     /// either for the calendar).
     private var todoLine: some View {
         HStack(spacing: 6) {
             TodoBox(node: node, size: 20)
+            if node.due != nil || !done {
             Button { commit(); showCalendar = true } label: {
                 Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
                     .font(PanelPalette.label(.caption))
@@ -2928,6 +2929,7 @@ struct NodeRow: View {
             .buttonStyle(.plain)
             .help("Pick a date")
             .accessibilityHint("Opens the calendar")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

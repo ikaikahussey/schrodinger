@@ -61,6 +61,25 @@ final class TodoTests: XCTestCase {
         XCTAssertEqual(todo.state, .todo); XCTAssertEqual(plain.state, .unset)
     }
 
+    /// Early versions stored "todo" on every item: only the ones made to-dos on purpose, or dated, stay to-dos.
+    func testTodosNobodyChoseBecomeOrdinaryItems() throws {
+        let (c, s) = try makeStore(); _ = c
+        let p = s.create(title: "P"); p.stateRaw = "todo"
+        func item(_ title: String, _ raw: String) -> Node { let n = s.create(title: title, parentID: p.id); n.stateRaw = raw; return n }
+        let old = item("Old", "todo"), review = item("Review", "review+todo"), done = item("Done", "done")
+        let dated = item("Dated", "todo"); dated.due = Date()
+        let target = item("Target", "none"); s.setTodo(target, true)
+        let typed = item("Typed", "none"); s.setTitle(typed: "Typed #todo", on: typed)
+        let entries = s.recentActivity(limit: 1000).count
+        XCTAssertEqual(s.clearUnchosenTodos(), 3)
+        for n in [p, old, review] { XCTAssertFalse(n.isTodo, n.title) }
+        XCTAssertEqual(review.state, .review)
+        for n in [dated, target, typed, done] { XCTAssertTrue(n.isTodo, n.title) }
+        XCTAssertTrue(done.isChecked)
+        XCTAssertEqual(s.recentActivity(limit: 1000).count, entries, "History does not show it")
+        XCTAssertEqual(s.clearUnchosenTodos(), 0)
+    }
+
     func testUnseenTopLevelCompletionsAreCleared() throws {
         let (c, s) = try makeStore(); _ = c
         let old = s.create(title: "Old"), checked = s.create(title: "Checked"), child = s.create(title: "Child", parentID: old.id)
