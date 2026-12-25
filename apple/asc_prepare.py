@@ -101,10 +101,10 @@ def ensure_device():
     udid = provisioning_udid()
     if not udid: print("device: could not read UDID; skipping"); return
     devs = api("GET", "/devices?filter[platform]=MAC_OS&limit=200")["data"]
-    if any(d["attributes"]["udid"].lower() == udid.lower() for d in devs): print(f"device: already registered ({udid})"); return
+    if any(d["attributes"]["udid"].lower() == udid.lower() for d in devs): print("device: already registered"); return
     name = sh("scutil", "--get", "ComputerName", check=False).stdout.strip() or "Mac"
     api("POST", "/devices", {"data": {"type": "devices", "attributes": {"name": name[:50], "platform": "MAC_OS", "udid": udid}}})
-    print(f"device: registered {name} ({udid})")
+    print(f"device: registered {name}")
 
 # ---------- 2. Certificates ----------
 WANT = {  # keychain identity name prefix -> ASC certificateType
