@@ -168,6 +168,17 @@ struct OutlineView: View {
     /// Items in review (the AI returned a result the owner has not approved yet), newest first. The same set as the
     /// Review filter.
     private var toReview: [Node] { ReviewBox.items(in: all) }
+    /// Behind everything: the page color. In the Console grid, inside an item, the whole screen takes that item's
+    /// color, as its tile had on the level above (the same translucent layer over the page color).
+    private var pageBackdrop: some View {
+        let z = gridShown ? zoomID.flatMap { store.node($0) } : nil
+        return ZStack {
+            Color.canvas
+            if let z { pageColor(z, kids: childrenMap).opacity(TileNest.opacity).transition(.opacity) }
+        }
+        .ignoresSafeArea()
+    }
+
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
     /// The items each item is linked to. A link is one record and shows on both of its items.
@@ -283,7 +294,7 @@ struct OutlineView: View {
         .modifier(FileDrop(nodeID: zoomID, onQuickNote: { id in sel.open(id) }))
         // The people on file, for the avatars on the rows (people only tagged so far get initials from their tag).
         .environment(\.peopleDirectory, peopleDirectory)
-        .background(Color.canvas)
+        .background { pageBackdrop }
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
         #else
@@ -1704,10 +1715,10 @@ struct OutlineView: View {
         .animation(TileMotion.resize, value: sizing)
         .animation(TileMotion.resize, value: tileResize?.weight)
         // The item's own layer of color: the tile that was moved into, now the size of the page.
-        // An item with nothing under it has no page to show: a blinking cursor stands where its first item would go.
-        .background { if let page, !shown.isEmpty { shape.outline.fill(page.opacity(TileNest.opacity)) } }
+        // The item's own layer of color is the whole screen's (`pageBackdrop`). An item with nothing under it shows a
+        // blinking cursor where its first item would go.
         .overlay(alignment: .topLeading) {
-            if let zoomed, let page, items.isEmpty { emptyCursor(under: zoomed, color: page) }
+            if let zoomed, items.isEmpty { emptyCursor(under: zoomed, color: Color.ink) }
         }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
@@ -1718,7 +1729,7 @@ struct OutlineView: View {
         .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
     }
 
-    /// The page of an item with nothing under it: a block cursor in the item's color, blinking as a quick note's mark
+    /// The page of an item with nothing under it: a block cursor, blinking as a quick note's mark
     /// does. Tap it to start the first item here.
     private func emptyCursor(under z: Node, color: Color) -> some View {
         Button {
