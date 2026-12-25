@@ -1574,16 +1574,8 @@ struct OutlineView: View {
                     .zIndex(1)
             }
             if let z = zoomed {
-                // The path above names the item, so its card is on show only for what the path can't say (notes,
-                // files, a date…) or while it is open to edit. It stays in place, with no height, when there is
-                // nothing: what was typed in it is saved as it closes.
-                let shows = isBeingEdited(z.id) || cardHasContent(z, files: files, links: links)
+                // The item's own card: its title, then its date, notes and files. The path above stops at its parent.
                 nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
-                    .frame(height: shows ? nil : 0, alignment: .top)
-                    .opacity(shows ? 1 : 0)
-                    .allowsHitTesting(shows)
-                    .accessibilityHidden(!shows)
-                    .padding(.bottom, shows ? 0 : -10)   // nor the stack's gap for it
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
@@ -1706,25 +1698,12 @@ struct OutlineView: View {
 
     /// The header's path as drawn: each step in its item's own color.
     private func consolePath(_ trail: [UUID], zoomed: Node?, kids: [UUID?: [Node]]) -> some View {
-        let steps: [ConsolePath.Step] = trail.compactMap { id in
+        // The steps above the item on screen; the item itself is the card under the path.
+        let steps: [ConsolePath.Step] = trail.dropLast().compactMap { id in
             store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: !$0.isProject && $0.state == .done, color: pageColor($0, kids: kids)) }
         }
-        return ConsolePath(steps: steps, current: zoomed?.id, go: { id in if !tileGestureActive { zoom(to: id) } }, edit: {
-            guard let z = zoomed else { return }
-            if isBeingEdited(z.id) { finishItem() }
-            else { withAnimation(.snappy(duration: 0.22)) { sel.nodeID = z.id; sel.infoID = z.id } }
-        }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
+        return ConsolePath(steps: steps, go: { id in if !tileGestureActive { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.path) { _, new in new != nil }
-    }
-
-    /// Whether a zoomed item has anything to show under its name: a date, notes, files, a result, links, people, or
-    /// the AI at work on it (or back with something).
-    private func cardHasContent(_ n: Node, files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> Bool {
-        let notes = n.isProject ? n.goal : n.notes
-        if n.due != nil || n.isYourTurn || NodeRow.focusNotes(notes) != nil || !(n.artifact ?? "").isEmpty { return true }
-        if !(files[n.id] ?? []).isEmpty || !(links[n.id] ?? []).isEmpty || !n.people.isEmpty { return true }
-        let jobs = JobQueue.shared
-        return jobs.isLive(n.id) || jobs.failure(for: n.id) != nil || jobs.unseen.contains(n.id)
     }
 
     /// The items from the top level down to `id`, `id` last. Empty for the whole outline.
@@ -2994,7 +2973,17 @@ struct NodeRow: View {
             // Closed: plain text. Tap: open the item. Hold: zoom in, as on the oval. Hold and move: drag.
             // Open: the text is a field, inside the item field.
             if showcase {
-                // The path above the card names the item; the card starts with its date, if it has one.
+                // The item's name, large. Tap it to open the item.
+                Text(title.isEmpty ? "Untitled" : title)
+                    .font(Appearance.shared.font.font(.title2, weight: .bold))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .strikethrough(done)
+                    .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { tapped() }
+                    .accessibilityAddTraits(.isHeader)
                 if let due = node.due { focusDate(due) }
             } else if !open {
                 // An empty quick note shows only its blinking mark, with no placeholder text beside it.
@@ -3093,9 +3082,9 @@ struct NodeRow: View {
                     .foregroundStyle(Color.ink.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, node.due == nil ? 0 : 8)
+                    .padding(.top, 8)
                     .padding(.bottom, 2)
-                    .overlay(alignment: .top) { if node.due != nil { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) } }
+                    .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) }
                     .contentShape(Rectangle())
                     .onTapGesture { tapped() }
                     .accessibilityLabel("Notes")
