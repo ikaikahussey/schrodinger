@@ -223,6 +223,13 @@ def ensure_profile(bid, cert, ptype, name, ext):
 
 WIDGET_ID = BUNDLE_ID + ".widget"   # the iOS widget extension (apple/SchrodingerWidget)
 
+def profile_suffix():
+    """Nothing on the Mac mini, else this Mac's name. Each Mac signs with its own certificate, and ensure_profile deletes a
+    profile of the same name made for another certificate: with one name, two Macs would delete each other's profiles."""
+    host = sh("scutil", "--get", "LocalHostName", check=False).stdout.strip()
+    if host.lower() == "ikaikas-mac-mini": return ""
+    return " " + (re.sub(r"[^A-Za-z0-9]+", " ", host).strip() or "other Mac")
+
 def ensure_profiles():
     bid = bundle_id_record(BUNDLE_ID)
     if not bid: print(f"profiles: bundle id {BUNDLE_ID} not found"); return {}
@@ -231,13 +238,14 @@ def ensure_profiles():
     if not cert: print("profiles: local Apple Distribution certificate not found in the team; cannot build profiles"); return {}
     os.makedirs(PROFILE_DIR, exist_ok=True)
     out = {}
+    suffix = profile_suffix()
     for ptype, name, ext in (("IOS_APP_STORE", "Schrodinger iOS App Store", "mobileprovision"), ("MAC_APP_STORE", "Schrodinger macOS App Store", "provisionprofile")):
-        out[ptype] = ensure_profile(bid, cert, ptype, name, ext)
+        out[ptype] = ensure_profile(bid, cert, ptype, name + suffix, ext)
     # The widget extension is signed with a profile of its own. Its Keychain group needs no capability: every
     # profile allows the team's groups.
     try:
         wid = bundle_id_record(WIDGET_ID, create_as="IOS")
-        out["WIDGET"] = ensure_profile(wid, cert, "IOS_APP_STORE", "Schrodinger Widget iOS App Store", "mobileprovision")
+        out["WIDGET"] = ensure_profile(wid, cert, "IOS_APP_STORE", "Schrodinger Widget iOS App Store" + suffix, "mobileprovision")
     except SystemExit as e:
         print(f"profiles: widget profile failed: {e}")
     return out
