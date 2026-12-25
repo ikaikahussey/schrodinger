@@ -146,11 +146,11 @@ struct LeftEdgePanGesture: UIGestureRecognizerRepresentable {
 /// A drag on a Console tile or its resize handle that starts as soon as the touch moves (no press and hold). A
 /// pointer (an iPad's trackpad or mouse) always drags; a finger only when `touch` is true.
 /// While it runs the page doesn't scroll under it. `first`: the drags of the views around it wait for this one.
-/// Reports the movement since it began, and on end whether it was cancelled.
+/// Reports where on the view it began, the movement since, and on end whether it was cancelled.
 struct TilePanGesture: UIGestureRecognizerRepresentable {
     var touch: Bool
     var first = false
-    var onBegan: () -> Void
+    var onBegan: (CGPoint) -> Void
     var onChanged: (CGSize) -> Void
     var onEnded: (Bool) -> Void
 
@@ -174,7 +174,9 @@ struct TilePanGesture: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
         let t = g.translation(in: nil)
         switch g.state {
-        case .began: onBegan(); onChanged(CGSize(width: t.x, height: t.y))
+        case .began:
+            let p = context.converter.localLocation
+            onBegan(CGPoint(x: p.x - t.x, y: p.y - t.y)); onChanged(CGSize(width: t.x, height: t.y))
         case .changed: onChanged(CGSize(width: t.x, height: t.y))
         case .ended: onEnded(false)
         case .cancelled, .failed: onEnded(true)
@@ -202,9 +204,10 @@ struct TilePanGesture: UIGestureRecognizerRepresentable {
 /// A finger's drag on a Console tile: press and hold a moment, then move. A quick swipe (moving before the hold)
 /// scrolls the page; holding still a while longer opens the tile's menu instead. The tile's menu (and its lift
 /// preview) waits for this to fail, so moving after the hold always drags rather than being taken by the menu.
-/// Reports the movement since the finger came down, so the tile stays under it; on end, whether it was cancelled.
+/// Reports where on the tile the finger came down and the movement since, so the tile stays under it; on end, whether
+/// it was cancelled.
 struct TileHoldGesture: UIGestureRecognizerRepresentable {
-    var onBegan: () -> Void
+    var onBegan: (CGPoint) -> Void
     var onChanged: (CGSize) -> Void
     var onEnded: (Bool) -> Void
 
@@ -220,7 +223,8 @@ struct TileHoldGesture: UIGestureRecognizerRepresentable {
         switch g.state {
         case .began:
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            onBegan(); onChanged(g.translation)
+            let p = context.converter.localLocation
+            onBegan(CGPoint(x: p.x - g.translation.width, y: p.y - g.translation.height)); onChanged(g.translation)
         case .changed: onChanged(g.translation)
         case .ended: onEnded(false)
         case .cancelled: onEnded(true)

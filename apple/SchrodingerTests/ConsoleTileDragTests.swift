@@ -49,6 +49,44 @@ final class ConsoleTileDragTests: XCTestCase {
         XCTAssertNil(drop(50, 50), "over itself")
     }
 
+    /// A step of the path takes a drop on it or just outside its edge; a step not offered (the last) takes none.
+    func testDropOnAStepOfThePath() {
+        let frames: [PathDrop: CGRect] = [.top: CGRect(x: 0, y: 0, width: 50, height: 36),
+                                          .item(a): CGRect(x: 56, y: 0, width: 80, height: 36),
+                                          .item(b): CGRect(x: 142, y: 0, width: 80, height: 36)]
+        func drop(_ x: CGFloat, _ y: CGFloat) -> PathDrop? {
+            TileArrange.pathDrop(at: CGPoint(x: x, y: y), steps: [.top, .item(a)], frames: frames)
+        }
+        XCTAssertEqual(drop(25, 18), .top)
+        XCTAssertEqual(drop(90, 18), .item(a))
+        XCTAssertEqual(drop(90, 38), .item(a), "just below its edge")
+        XCTAssertNil(drop(180, 18), "the item the tiles are in")
+        XCTAssertNil(drop(90, 60), "below the path")
+        XCTAssertNil(PathDrop.top.parentID)
+        XCTAssertEqual(PathDrop.item(a).parentID, a)
+    }
+
+    /// The finger's place is where it picked the tile up plus how far it has moved, not the tile's center.
+    func testPointerFollowsWhereTheTileWasPickedUp() {
+        var drag = TileDragState(id: a, start: CGRect(x: 10, y: 100, width: 200, height: 160), grab: CGPoint(x: 20, y: 30), order: [a])
+        drag.translation = CGSize(width: 5, height: -140)
+        XCTAssertEqual(drag.pointer, CGPoint(x: 35, y: -10))
+    }
+
+    /// Dropped on a step of the path, the item becomes the last one at that level.
+    func testDroppedOnThePathMovesTheItemUp() throws {
+        let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let store = Store(container.mainContext)
+        let top = store.create(title: "Top")
+        let mid = store.create(title: "Mid", parentID: top.id)
+        let x = store.create(title: "X", parentID: mid.id)
+        XCTAssertTrue(store.moveToEnd(x, under: PathDrop.item(top.id).parentID))
+        XCTAssertEqual(store.children(of: top.id).map(\.title), ["Mid", "X"])
+        XCTAssertTrue(store.moveToEnd(x, under: PathDrop.top.parentID))
+        XCTAssertEqual(store.children(of: nil).map(\.title), ["Top", "X"])
+    }
+
     /// Dropped into another tile, the item becomes that item's last child and leaves its siblings in order.
     func testDroppedIntoATileNestsTheItem() throws {
         let schema = Schema([Node.self, Proposal.self, ActivityEntry.self, Digest.self, WorkspaceFile.self, HarnessRun.self, Attachment.self])

@@ -34,6 +34,10 @@ struct OutlineView: View {
     @State private var camera = ConsoleCamera()
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
     @State private var tileDrag: TileDragState? = nil
+    /// Where the steps of the path are, and where the grid starts, both in `ConsolePath.space`: a tile can be dropped
+    /// on a step.
+    @State private var pathFrames: [PathDrop: CGRect] = [:]
+    @State private var gridOrigin: CGPoint = .zero
     @State private var tileResize: TileResizeState? = nil
     /// The wait, while a dragged tile rests on another tile's edge, before the tiles make room.
     @State private var tileBesideWait: Task<Void, Never>? = nil
@@ -1601,6 +1605,7 @@ struct OutlineView: View {
             }
             .contentShape(Rectangle())
             .modifier(ConsolePinch { spread, at in consolePinched(spread: spread, at: at) })
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(ConsolePath.space)).origin } action: { gridOrigin = $0 }
             .padding(.leading, Self.gridIndent)
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
@@ -1611,6 +1616,7 @@ struct OutlineView: View {
                 }
             }
         }
+        .coordinateSpace(name: ConsolePath.space)
         .padding(.top, 6)
     }
 
@@ -1679,7 +1685,8 @@ struct OutlineView: View {
             guard let z = zoomed else { return }
             if isBeingEdited(z.id) { finishItem() }
             else { withAnimation(.snappy(duration: 0.22)) { sel.nodeID = z.id; sel.infoID = z.id } }
-        })
+        }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
+        .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.path) { _, new in new != nil }
     }
 
     /// Whether a zoomed item has anything to show under its name: a date, notes, files, a result, links, people, or
@@ -1779,13 +1786,13 @@ struct OutlineView: View {
         .scaleEffect(intoTarget == n.id ? 1.04 : 1)
         .animation(TileMotion.lift, value: intoTarget == n.id)
         // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
-        .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, order: order) },
+        .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, at: $0, order: order) },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
         // Its bottom-right corner: drag to make it bigger or smaller.
         .overlay(alignment: .bottomTrailing) {
             if grip && tileDrag == nil {
                 TileResizeGrip(ink: PanelPalette.text(on: fill))
-                    .modifier(TilePan(touch: true, first: true, began: { tileResizeBegan(n.id, kids: kids, most: most) },
+                    .modifier(TilePan(touch: true, first: true, began: { _ in tileResizeBegan(n.id, kids: kids, most: most) },
                                       changed: { tileResizeChanged($0) }, ended: { _ in tileResizeEnded() }))
                     .transition(.opacity)
             }
@@ -1865,16 +1872,16 @@ struct OutlineView: View {
             .scaleEffect(d.lifted ? 1.05 : 1)
             .rotationEffect(.degrees(d.lifted ? min(2, max(-2, d.translation.width / 80)) : 0))
             .shadow(color: .black.opacity(d.lifted ? 0.28 : 0), radius: d.lifted ? 18 : 0, y: d.lifted ? 10 : 0)
-            .opacity(d.landing != nil && d.into != nil ? 0 : 1)   // dropped into a tile: it shrinks into it and fades
+            .opacity(d.landing != nil && (d.into != nil || d.path != nil) ? 0 : 1)   // dropped into a tile or on the path: it shrinks into it and fades
             .offset(x: frame.minX, y: frame.minY)
             .allowsHitTesting(false)
     }
 
-    private func tileDragBegan(_ id: UUID, order: [UUID]) {
+    private func tileDragBegan(_ id: UUID, at grab: CGPoint, order: [UUID]) {
         guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
         finishTyping()
         var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { tileDrag = TileDragState(id: id, start: start, order: order) }
+        withTransaction(t) { tileDrag = TileDragState(id: id, start: start, grab: grab, order: order) }
         withAnimation(TileMotion.lift) { tileDrag?.lifted = true }
         Xylophone.shared.play(OutlinePitch.depth(1))
     }
@@ -1882,9 +1889,11 @@ struct OutlineView: View {
         guard var d = tileDrag, d.landing == nil else { return }
         d.translation = translation
         let center = CGPoint(x: d.start.midX + translation.width, y: d.start.midY + translation.height)
+        // The finger or pointer on a step of the path above: it would go to that level, whatever tile it is over.
+        d.path = pathStep(at: d.pointer)
         // Over another tile's middle: it would go into that tile. Resting on another tile's edge: after a moment
         // the tiles make room for it there (a drag passing over on its way elsewhere moves nothing).
-        switch TileArrange.drop(for: center, dragged: d.id, order: d.order, frames: tileFrames) {
+        switch d.path != nil ? nil : TileArrange.drop(for: center, dragged: d.id, order: d.order, frames: tileFrames) {
         case .into(let id):
             d.into = id; d.beside = nil
         case .beside(let id):
@@ -1896,6 +1905,13 @@ struct OutlineView: View {
         if d.beside == nil { tileBesideWait?.cancel(); tileBesideWait = nil }
         var t = Transaction(); t.disablesAnimations = true   // the tile follows the pointer exactly; the others ease
         withTransaction(t) { tileDrag = d }
+    }
+    /// The step of the path at `p` (in the grid) that a tile here can be dropped on: any but the last, the item the
+    /// tiles are already in.
+    private func pathStep(at p: CGPoint) -> PathDrop? {
+        guard zoomID != nil else { return nil }
+        let steps = [PathDrop.top] + path(to: zoomID).dropLast().map { PathDrop.item($0) }
+        return TileArrange.pathDrop(at: CGPoint(x: p.x + gridOrigin.x, y: p.y + gridOrigin.y), steps: steps, frames: pathFrames)
     }
     /// After the dragged tile has rested on tile `id`'s edge a moment, it takes that tile's place (the others ease
     /// over to make room), unless it has moved off by then.
@@ -1915,6 +1931,22 @@ struct OutlineView: View {
         guard let d = tileDrag, d.landing == nil else { return }
         tileGestureEnded = Date()
         tileBesideWait?.cancel(); tileBesideWait = nil
+        if !cancelled, let step = d.path, let frame = pathFrames[step] {
+            // On a step of the path: it shrinks into that step, then the item becomes the last one at that level.
+            let landing = frame.offsetBy(dx: -gridOrigin.x, dy: -gridOrigin.y).insetBy(dx: frame.width * 0.3, dy: frame.height * 0.3)
+            withAnimation(TileMotion.drop, completionCriteria: .logicallyComplete) {
+                tileDrag?.landing = landing
+                tileDrag?.lifted = false
+            } completion: {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) {
+                    if let node = store.node(d.id), store.moveToEnd(node, under: step.parentID) { store.save() }
+                    tileDrag = nil
+                }
+                tileGestureEnded = Date()
+            }
+            return
+        }
         let into = cancelled ? nil : d.into.flatMap { id in tileFrames[id].map { (id, $0) } }
         if case let (target, frame)? = into {
             // Into another tile: it shrinks into that tile's middle, then the item becomes that item's last child.
