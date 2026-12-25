@@ -446,7 +446,6 @@ struct AppearanceSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Colors")
         .accessibilityValue(look.palette.label)
         .accessibilityHint(choosingColors ? "Hides the color schemes" : "Shows the color schemes")
@@ -467,7 +466,6 @@ struct AppearanceSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(k.label)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
