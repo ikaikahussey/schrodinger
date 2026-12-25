@@ -91,6 +91,11 @@ signing_details() {
     python3 asc_prepare.py 2>&1 | tail -20
     PREP=${PIPESTATUS[0]}
     PLATFORMS="iOS macOS"; [ "$PREP" = 3 ] && { PLATFORMS=""; echo "--- signing keychain is locked: skipping archive and upload"; }
+    # A Mac without the installer certificate (Apple allows few of them, and its key may be on another Mac) can still
+    # upload iOS; the macOS upload is left to the Mac that has it.
+    if [ -n "$PLATFORMS" ] && ! security find-identity -v ~/Library/Keychains/schrodinger-build.keychain-db 2>/dev/null | grep -q "3rd Party Mac Developer Installer"; then
+      PLATFORMS="iOS"; echo "--- no Mac installer certificate on this Mac: uploading iOS only"
+    fi
     source ~/.schrodinger-asc.env 2>/dev/null || true
     [ -n "${SCHRODINGER_KC_PASS:-}" ] && security unlock-keychain -p "$SCHRODINGER_KC_PASS" ~/Library/Keychains/schrodinger-build.keychain-db 2>/dev/null
     AUTH=(-allowProvisioningUpdates -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" -authenticationKeyPath "$ASC_KEY_PATH")
@@ -141,7 +146,7 @@ EOP
   fi
   python3 asc_crashes.py 2>&1 | head -200
   echo "=== done $(date) ==="
-} 2>&1 | tee "$LOG"
+} 2>&1 | sed -l -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' | tee "$LOG"   # the log is public: no addresses
 cd "$REPO"
 git rev-parse HEAD > "$REPO/apple/build/.last-sha"
 git add -f apple/build-log.txt && git commit -q -m "build log $(date +%F_%T)" -- apple/build-log.txt && GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push -q origin HEAD:build-logs --force 2>&1 | tail -1
