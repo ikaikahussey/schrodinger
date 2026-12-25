@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 // Short titles for items whose title is long: in a row of the outline, on the title card, and on a Console tile whose
-// title is cut short (Views/TileTitle.swift). The on-device model is asked for shorter ones; where it has none, the
-// title's own first sentence or clause is offered. Nothing changes until the owner taps the offer: then what the short
+// title is cut short (Views/TileTitle.swift). The title's own opening words are offered if they make a short title;
+// if not, the on-device model is asked for one. Nothing changes until the owner taps the offer: then what the short
 // title leaves out goes in the item's notes. Only Apple Intelligence is used: this runs without being asked for, so it
 // must not send the outline anywhere or use up an API key.
 
@@ -71,17 +71,40 @@ enum ShortTitle {
         return r.upperBound
     }
 
-    /// Words an English title is not cut after ("Pick up the").
-    private static let dangling: Set<String> = ["a", "an", "the", "to", "of", "for", "from", "with", "at", "on", "in", "by", "and", "or", "about", "my", "our", "their", "his", "her", "your", "before", "after"]
+    /// Words an English title is not cut after ("Pick up the", "Figure out how").
+    private static let dangling: Set<String> = [
+        "a", "an", "the", "to", "of", "for", "from", "with", "at", "on", "in", "by", "near", "about", "before", "after", "until", "and", "or", "but", "not",
+        "my", "our", "their", "his", "her", "your", "its", "this", "that", "how", "what", "who", "which", "where", "when", "why", "whether", "if",
+        "is", "are", "be", "do", "does", "can", "will", "should", "need", "needs", "want", "wants", "have", "has", "try", "remember", "going"]
+    /// Words that start a detail an English title can do without: it is cut before them.
+    private static let details: Set<String> = [
+        "from", "at", "before", "after", "until", "when", "while", "during", "because", "since", "whether", "if", "so", "by", "for", "about",
+        "with", "without", "to", "on", "in", "near", "together", "which", "that"]
 
-    /// The options in the order to offer them. First the title's own opening, up to a natural break, then opening words
-    /// the model picked: with those only the rest of the title goes in the notes. Then the reworded ones.
-    static func ranked(_ options: [String], for title: String) -> [String] {
-        let own = opening(title)
-        let cuts = options.filter { o in
-            o != own && openingEnd(o, of: title) != nil && !dangling.contains(o.split(separator: " ").last?.lowercased() ?? "")
+    /// The title's opening words up to a detail ("Pick up the repaired bicycle" | "from the shop" | ...), longest first.
+    static func cuts(_ title: String) -> [String] {
+        var out: [String] = [], before = ""
+        for m in title.matches(of: /\S+/) {
+            let word = m.output.lowercased()
+            if details.contains(word), !dangling.contains(before), m.range.lowerBound > title.startIndex {
+                let t = title[..<m.range.lowerBound].trimmingCharacters(in: CharacterSet(charactersIn: ",;:-\u{2013}\u{2014}").union(.whitespaces))
+                if t.count > limit { break }
+                if t.count >= 10 && t.contains(" ") { out.insert(t, at: 0) }
+            }
+            before = word
         }
-        return [own].compactMap { $0 } + cuts + options.filter { openingEnd($0, of: title) == nil }
+        return out
+    }
+
+    /// The options in the order to offer them. First the title's own opening words, up to a natural break or a detail,
+    /// then those the model picked: with these only the rest of the title goes in the notes. Then the reworded ones.
+    static func ranked(_ options: [String], for title: String) -> [String] {
+        var out: [String] = []
+        let picked = options.filter { openingEnd($0, of: title) != nil && !dangling.contains($0.split(separator: " ").last?.lowercased() ?? "") }
+        for o in [opening(title)].compactMap({ $0 }) + cuts(title) + picked + options.filter({ openingEnd($0, of: title) == nil }) where !out.contains(o) {
+            out.append(o)
+        }
+        return out
     }
 
     /// What `short` leaves out of `title`, in the title's own words: the rest of it when the short title is its
@@ -125,8 +148,6 @@ final class TitleSuggestions {
     static let capacity = 300
 
     private(set) var entries: [UUID: Entry] = [:]
-    /// The on-device model can be asked.
-    private(set) var modelReady: Bool
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let provider: any LanguageModelProvider
     @ObservationIgnored private let available: @MainActor () -> Bool
@@ -138,7 +159,6 @@ final class TitleSuggestions {
         self.defaults = defaults
         self.provider = provider
         self.available = available
-        modelReady = available()
         if let data = defaults.data(forKey: Self.key), let raw = try? JSONDecoder().decode([String: Entry].self, from: data) {
             for (k, v) in raw { if let id = UUID(uuidString: k) { entries[id] = v } }
         }
@@ -148,8 +168,6 @@ final class TitleSuggestions {
     func options(for id: UUID, title: String) -> [String] {
         let e = entries[id].flatMap { $0.title == title ? $0 : nil }
         if e?.dismissed == true { return [] }
-        // While the model is still to answer nothing is offered, so an offer never changes under a tap.
-        guard e != nil || !modelReady else { return [] }
         return ShortTitle.ranked(e?.options ?? [], for: title)
     }
 
@@ -163,10 +181,7 @@ final class TitleSuggestions {
 
     /// Asks for titles that fit, one item at a time, in the order asked.
     func ask(_ id: UUID, title: String, limit: Int) {
-        guard needs(id, title: title, limit: limit) else { return }
-        let ready = available()
-        if modelReady != ready { modelReady = ready }
-        guard ready else { return }
+        guard needs(id, title: title, limit: limit), available() else { return }
         queue.removeAll { $0.id == id }
         queue.append(Request(id: id, title: title, limit: limit))
         guard worker == nil else { return }

@@ -49,8 +49,8 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertFalse(t.needs(id, title: "Buy milk", limit: 5), "short titles are left alone")
         t.ask(id, title: long, limit: 25)
         await t.worker?.value
-        XCTAssertEqual(t.options(for: id, title: long), ["Call about roof claim", "Roof claim"])
-        XCTAssertEqual(t.options(for: id, title: long + "s"), [], "only for the title they were made for")
+        XCTAssertEqual(t.options(for: id, title: long), ["Call the insurance company", "Call about roof claim", "Roof claim"])
+        XCTAssertEqual(t.options(for: id, title: long + "s"), ["Call the insurance company"], "the model's only for the title they were made for")
         XCTAssertFalse(t.needs(id, title: long, limit: 25))
         XCTAssertTrue(t.needs(id, title: long, limit: 12), "the tile got much smaller")
         t.dismiss(id, title: long)
@@ -67,8 +67,8 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertTrue(t.entries.isEmpty)
         // The title's own opening still is, until it is turned down.
         let id = UUID(), title = "Call the insurer: ask what the roof claim still needs"
-        XCTAssertEqual(t.options(for: id, title: title), ["Call the insurer"])
-        XCTAssertEqual(t.options(for: id, title: long), [])
+        XCTAssertEqual(t.options(for: id, title: title).first, "Call the insurer")
+        XCTAssertEqual(t.options(for: id, title: "Reorganize everything stored underneath the basement stairs"), [])
         t.dismiss(id, title: title)
         XCTAssertEqual(t.options(for: id, title: title), [])
     }
@@ -81,6 +81,15 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertEqual(ShortTitle.opening("Renew passport (bring two photos)"), "Renew passport")
         XCTAssertNil(ShortTitle.opening("After lunch, call Bo about the roof"))
         XCTAssertNil(ShortTitle.opening(long))
+    }
+
+    func testCuts() {
+        XCTAssertEqual(ShortTitle.cuts("Pick up the repaired bicycle from the shop on King Street before they close on Saturday"), ["Pick up the repaired bicycle"])
+        XCTAssertEqual(ShortTitle.cuts("Ask the landlord whether the kitchen sink can be replaced before the new tenants move in"), ["Ask the landlord"])
+        XCTAssertEqual(ShortTitle.cuts("Send the signed lease agreement to the property manager together with the deposit receipt"), ["Send the signed lease agreement"])
+        XCTAssertEqual(ShortTitle.cuts("Book a table for six people at the noodle restaurant near the harbor for next Thursday evening"), ["Book a table for six people", "Book a table"])
+        XCTAssertEqual(ShortTitle.cuts("Figure out how to fix the leaking faucet in the upstairs bathroom"), ["Figure out how to fix the leaking faucet"])
+        XCTAssertEqual(ShortTitle.cuts("After lunch, call Bo"), [])
     }
 
     func testRanked() {

@@ -3803,7 +3803,7 @@ struct NodeRow: View {
     private var noteSource: String { node.isProject ? node.goal : node.notes }
     /// A long title: a shorter one is offered under it. Not while it is being typed, nor once the item is done.
     @ViewBuilder private var shortTitleOffer: some View {
-        if !typing && !done { ShortTitleOffer(nodeID: node.id, title: node.title) { useShortTitle($0) } }
+        if !typing && !done && ShortTitle.isLong(node.title) { ShortTitleOffer(nodeID: node.id, title: node.title) { useShortTitle($0) } }
     }
     /// Takes the shorter title offered; what it leaves out goes above the notes.
     private func useShortTitle(_ short: String) {

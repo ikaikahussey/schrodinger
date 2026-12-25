@@ -37,7 +37,7 @@ struct TileTitle: View {
         let height = heights[title] ?? 0
         let cut = on && room.height > 0 && !TileTitleFit.fits(height, room: room.height)
         let offer = cut && room.height >= TileTitleBar.minRoom ? TileTitleFit.best(options, heights: heights, room: room.height) : nil
-        let ask = Ask(title: title, limit: cut ? TileTitleFit.limit(count: title.count, height: height, room: room.height) : nil)
+        let ask = Ask(title: title, limit: cut && offer == nil ? TileTitleFit.limit(count: title.count, height: height, room: room.height) : nil)
         VStack(alignment: .leading, spacing: TileTitleBar.gap) {
             Text(title).strikethrough(done)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -87,9 +87,10 @@ struct TileTitleBar: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: accept) {
-                Text("\(Image(systemName: "sparkle")) \(text)")
-                    .lineLimit(2).minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.leading)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Image(systemName: "sparkle")
+                    Text(text).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.leading, 6)
                     .contentShape(Rectangle())
@@ -123,8 +124,9 @@ struct ShortTitleOffer: View {
         VStack(alignment: .leading, spacing: 0) {
             if let offer { line(offer) }
         }
-        .task(id: long ? title : nil) {
-            guard long else { return }
+        // The model is asked only when the title has no short opening of its own.
+        .task(id: long && offer == nil ? title : nil) {
+            guard long, offer == nil else { return }
             // Not for rows on their way past.
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
