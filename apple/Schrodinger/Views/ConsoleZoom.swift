@@ -80,10 +80,11 @@ struct ConsoleZoomEffect: ViewModifier, Animatable {
     }
 }
 
-/// An item's page: its pieces where `ConsoleDepth.arrange` puts them, the same as in the miniature inside its tile.
+/// A level in rows: its pieces where `ConsoleDepth.page` puts them, the same as in the miniature inside an item's tile.
 struct ConsolePageLayout: Layout {
     var units: [CGRect]
     var height: CGFloat
+    var gutter: CGFloat = ConsoleDepth.gutter
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? 360, height: height)
@@ -91,7 +92,7 @@ struct ConsolePageLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (v, unit) in zip(subviews, units) {
-            let r = ConsoleDepth.place(unit, in: bounds, gutter: ConsoleDepth.gutter)
+            let r = ConsoleDepth.place(unit, in: bounds, gutter: gutter)
             v.place(at: r.origin, proposal: ProposedViewSize(r.size))
         }
     }

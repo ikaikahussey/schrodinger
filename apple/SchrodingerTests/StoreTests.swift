@@ -1032,7 +1032,6 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(Treemap.weight(count: 0), 1)
         XCTAssertEqual(Treemap.weight(count: 4), 5)
         XCTAssertEqual(Treemap.layout([], in: rect), [])
-        XCTAssertEqual(Treemap.height(weights: [1, 1, 1], width: 140), CGFloat(3 * Treemap.unitArea / 140))
     }
 
     /// Rectangle and Tessellation are one shape now; either saved choice is read as Rectangle.
@@ -1042,29 +1041,6 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(ConsoleTileShape(saved: "rectangle"), .rectangle)
         XCTAssertEqual(ConsoleTileShape(saved: "rounded"), .rounded)
         XCTAssertEqual(ConsoleTileShape(saved: nil), .rounded)
-    }
-
-    /// Even rows: the space filled with no overlaps, in order, areas in proportion, and every tile in a row starting
-    /// and ending at the same height, each row spanning the full width.
-    func testTessellationRowsAreEven() {
-        let rect = CGRect(x: 0, y: 0, width: 1056, height: 331)
-        let weights: [Double] = [2, 5, 2, 1, 3, 2, 3, 2, 1, 1, 1, 1, 1]
-        let rects = Treemap.rows(weights, in: rect)
-        XCTAssertEqual(rects.count, weights.count)
-        let total = weights.reduce(0, +)
-        for (r, w) in zip(rects, weights) {
-            XCTAssertTrue(rect.insetBy(dx: -0.5, dy: -0.5).contains(r), "inside: \(r)")
-            XCTAssertEqual(Double(r.width * r.height), w / total * Double(rect.width * rect.height), accuracy: 1)
-        }
-        let rows = Dictionary(grouping: rects, by: { Int($0.minY.rounded()) })
-        XCTAssertEqual(rows.count, 3)
-        for (_, row) in rows {
-            XCTAssertEqual(Set(row.map { Int($0.height.rounded()) }).count, 1, "one height per row")
-            XCTAssertEqual(row.map(\.width).reduce(0, +), rect.width, accuracy: 0.5, "full width")
-        }
-        XCTAssertEqual(rects.map(\.maxY).max()!, rect.maxY, accuracy: 0.5, "flat bottom")
-        XCTAssertEqual(Treemap.rows([], in: rect), [])
-        XCTAssertEqual(Treemap.rows([4], in: rect), [rect])
     }
 
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.

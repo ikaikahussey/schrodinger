@@ -16,8 +16,9 @@ import SwiftData
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
 // pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
-// → Tile shape): rounded tiles with gaps, or rectangles that fill the page edge to edge with a hairline between them,
-// areas in proportion (a tessellation: Treemap, below).
+// → Tile shape): rounded tiles with gaps, or rectangles that fill the page edge to edge with a hairline between them.
+// Rectangles, and every item's own page, are laid in rows that fill the screen, each tile wide enough to read
+// (ConsoleDepth.page).
 
 /// The shape of the Console theme's tiles.
 enum ConsoleTileShape: String, CaseIterable, Identifiable {
@@ -62,8 +63,8 @@ struct ConsoleTileInfo: Equatable {
     var doneKids = 0
     /// The items under it, and theirs, as nested pieces.
     var nest: [TileNest.Item] = []
-    /// The shape of the item's own page, which the pieces are a miniature of.
-    var nestAspect: CGFloat? = nil
+    /// The width of the item's own page, which the pieces are a miniature of.
+    var nestWidth: CGFloat? = nil
 }
 
 /// One item as a tile: its title at the top, and along the bottom its due date, its status marks, the number of
@@ -168,7 +169,7 @@ struct ConsoleTile: View {
                 // A done piece of a page is an outline only, as it was inside the tile.
                 if onPage && done { outline.stroke(fill.opacity(TileNest.opacity), lineWidth: 3) }
                 else { outline.fill(fill.opacity(TileNest.opacity)) }
-                if !info.nest.isEmpty { TileNestView(items: info.nest, aspect: info.nestAspect, fill: fill, radii: radii) }
+                if !info.nest.isEmpty { TileNestView(items: info.nest, pageWidth: info.nestWidth, fill: fill, radii: radii) }
             }
         }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
@@ -263,7 +264,7 @@ extension TileNest {
         return (kids[id] ?? []).map { c in
             Item(weight: Treemap.weight(count: kids[c.id]?.count ?? 0) * scale(c.id), done: c.state == .done,
                  children: items(under: c.id, kids: kids, levels: levels - 1, width: width, scale: scale),
-                 aspect: ConsoleDepth.aspect(weights: weights(under: c.id, kids: kids, scale: scale), width: width))
+                 pageWidth: width)
         }
     }
 
@@ -288,7 +289,7 @@ extension TileNest {
 /// Draws a tile's nest of pieces (`TileNest`) in the tile's color.
 struct TileNestView: View {
     let items: [TileNest.Item]
-    var aspect: CGFloat? = nil
+    var pageWidth: CGFloat? = nil
     let fill: Color
     /// The tile's corner radii, which the pieces in its corners follow.
     var radii = TileNest.Radii.zero
@@ -296,7 +297,7 @@ struct TileNestView: View {
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, aspect: aspect, in: CGRect(origin: .zero, size: size), radii: radii) {
+            for b in TileNest.boxes(items, pageWidth: pageWidth, in: CGRect(origin: .zero, size: size), radii: radii) {
                 let r = b.radii
                 let path = UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading,
                                                   bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing,
@@ -450,32 +451,6 @@ struct BackSwipe: ViewModifier {
         return OutlineView.isBackSwipe(dx: t.width, dy: t.height, vx: 0, allowSlow: allowSlow)
     }
     #endif
-}
-
-// MARK: - Tessellation
-
-// `Treemap` (the tessellation's arithmetic) is in Shared/Treemap.swift: the widget lays its Console tiles out with it.
-
-/// A tile's weight, read by `TreemapLayout`.
-struct TileWeightKey: LayoutValueKey { static let defaultValue: Double = 1 }
-
-/// Lays tiles out as a tessellation: the whole width, no gaps, areas by weight, in even rows (every tile in a row as
-/// tall as the row, so row lines run straight across; `Treemap.rows`). A hairline of the page shows between tiles.
-struct TreemapLayout: Layout {
-    var line: CGFloat = 2
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 360
-        return CGSize(width: width, height: Treemap.height(weights: subviews.map { $0[TileWeightKey.self] }, width: width))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rects = Treemap.rows(subviews.map { $0[TileWeightKey.self] }, in: bounds)
-        for (v, r) in zip(subviews, rects) {
-            let inner = r.insetBy(dx: line / 2, dy: line / 2)
-            v.place(at: inner.origin, proposal: ProposedViewSize(width: max(0, inner.width), height: max(0, inner.height)))
-        }
-    }
 }
 
 // MARK: - Moving items

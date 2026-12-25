@@ -30,6 +30,10 @@ struct OutlineView: View {
     @State private var tileFrames: [UUID: CGRect] = [:]
     /// Console grid: how wide a level is drawn (an item's page, which sets how its items are arranged).
     @State private var consoleWidth: CGFloat = 340
+    /// Console grid: how tall the page's visible part is (keyboard away), and how far down it the tiles start. The
+    /// tiles fill what is between.
+    @State private var viewHeight: CGFloat = 0
+    @State private var consoleTop: CGFloat = 0
     /// Console grid: where the levels on screen are in the zoom that is running (ConsoleZoom.swift).
     @State private var camera = ConsoleCamera()
     /// Console grid: the tile being dragged to a new place, and the tile whose corner is being dragged.
@@ -252,6 +256,10 @@ struct OutlineView: View {
         // column ignores it to reach the edge, so it reads 0 there. With a strip the nav sits in it and the outline
         // runs to the strip (the full width it has); without one the outline leaves room for the nav.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideStrip = $0 }
+        // The height the Console's tiles fill. Not while the keyboard is up: they keep their size behind it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            if !keyboardUp, abs(h - viewHeight) > 0.5 { viewHeight = h }
+        }
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
@@ -1699,6 +1707,9 @@ struct OutlineView: View {
                 // The places of tiles not on screen now were for the old width.
                 tileFrames = tileFrames.filter { store.node($0.key)?.parentID == zoomID }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("outline")).minY } action: { y in
+                if abs(y - consoleTop) > 0.5 { consoleTop = y }
+            }
             .contentShape(Rectangle())
             .modifier(ConsolePinch { spread, at in consolePinched(spread: spread, at: at) })
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(ConsolePath.space)).origin } action: { gridOrigin = $0 }
@@ -1718,6 +1729,9 @@ struct OutlineView: View {
         .onAppear { if let id = sel.infoID, isTile(id) { sel.infoID = nil } }
     }
 
+    /// The height left on screen for a level's tiles, under the path and the title card.
+    private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
+
     /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
     /// tile, in the same arrangement, on a page of the tile's shape and color, each now in a color of its own.
     private func consoleLevel(zoomed: Node?, items: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> some View {
@@ -1735,11 +1749,14 @@ struct OutlineView: View {
         let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
         let page: Color? = zoomed.map { pageColor($0, kids: kids) }
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
-        let units: [CGRect] = page == nil ? [] : ConsoleDepth.arrange(weights, aspect: ConsoleDepth.aspect(weights: weights, width: consoleWidth))
-        let corners: [UUID: TileNest.Radii] = Dictionary(zip(shown, units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
+        let plan = ConsoleDepth.page(weights, width: consoleWidth)
+        // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
+        let fills = page != nil || (kids[Node.quickNotesID] ?? []).isEmpty
+        let height = plan.height(filling: fills ? consoleRoom : nil)
+        let corners: [UUID: TileNest.Radii] = page == nil ? [:] : Dictionary(zip(shown, plan.units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
-            ? AnyLayout(ConsolePageLayout(units: units, height: ConsoleDepth.height(weights: weights, width: consoleWidth)))
-            : shape == .rectangle ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
+            ? AnyLayout(ConsolePageLayout(units: plan.units, height: height))
+            : shape == .rectangle ? AnyLayout(ConsolePageLayout(units: plan.units, height: height, gutter: 2)) : AnyLayout(MosaicLayout())
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
                 placedTile(n, fill: tileColor(n, slot: childSlot(n, of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
@@ -1787,14 +1804,12 @@ struct OutlineView: View {
     /// A tile in its place in the level: its size for the layout, its frame for drags and the zoom.
     private func placedTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?, order: [UUID], most: Int) -> some View {
         let span = tileSpan(n.id, kids: kids, most: most)
-        let weight = Treemap.weight(count: Self.childCount(of: n.id, kids: kids)) * tileWeight(n.id)
         // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
         let lifted = tileDrag?.id == n.id
         return consoleTile(n, fill: fill, kids: kids, info: info, span: span, shape: shape, radii: radii, page: page, order: order, most: most)
             .opacity(lifted ? 0 : 1)
             .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(radii ?? shape.radii)) } }
             .layoutValue(key: TileSpanKey.self, value: span)
-            .layoutValue(key: TileWeightKey.self, value: weight)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
     }
 
@@ -1865,13 +1880,13 @@ struct OutlineView: View {
         let kids = childrenMap
         let scale: (UUID) -> Double = { TileSizes.shared.weight($0) ?? 1 }
         func page(_ id: UUID) -> CGRect {
-            CGRect(x: 0, y: 0, width: consoleWidth, height: ConsoleDepth.height(weights: TileNest.weights(under: id, kids: kids, scale: scale), width: consoleWidth))
+            CGRect(x: 0, y: 0, width: consoleWidth, height: ConsoleDepth.page(TileNest.weights(under: id, kids: kids, scale: scale), width: consoleWidth).height(filling: consoleRoom))
         }
         /// Where `child` sits in its parent, drawn in `container`.
         func piece(_ child: UUID, of parent: UUID, in container: CGRect, gutter: CGFloat) -> CGRect? {
             guard let i = kids[parent]?.firstIndex(where: { $0.id == child }) else { return nil }
             let w = TileNest.weights(under: parent, kids: kids, scale: scale)
-            return ConsoleDepth.place(ConsoleDepth.arrange(w, aspect: ConsoleDepth.aspect(weights: w, width: consoleWidth))[i], in: container, gutter: gutter)
+            return ConsoleDepth.place(ConsoleDepth.page(w, width: consoleWidth).units[i], in: container, gutter: gutter)
         }
         // The first step is a tile on the outer level; each one after it is a piece inside the last.
         var far: CGRect? = nil
@@ -1990,7 +2005,7 @@ struct OutlineView: View {
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
-                               nestAspect: ConsoleDepth.aspect(weights: TileNest.weights(under: n.id, kids: kids, scale: { tileWeight($0) }), width: consoleWidth))
+                               nestWidth: consoleWidth)
     }
 
     /// The coordinate space of the Console grid's tiles.
