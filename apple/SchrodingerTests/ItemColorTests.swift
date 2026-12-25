@@ -73,26 +73,31 @@ final class ItemColorTests: XCTestCase {
         XCTAssertEqual(s2.itemColors().picked, [a.id: 3])
     }
 
-    /// In every scheme: a picked color shows whatever the item's level, and as a tile through its slot.
-    func testPickedColorShowsInEveryScheme() {
+    /// In every palette: a picked color shows whatever the item's level, and as a tile through its slot; tiles side by
+    /// side go through every color of the palette.
+    func testPickedColorShowsInEveryPalette() {
         let look = Appearance.shared
-        let palette = look.palette
-        defer { look.palette = palette }
-        for k in PaletteKind.allCases {
-            look.palette = k
-            XCTAssertFalse(look.paletteChoices.isEmpty, k.label)
+        let (palette, rotation, contexts, modes, selected) = (look.palette, look.rotation, look.customContexts, look.customModes, look.customSelected)
+        defer { look.restore(palette: palette, rotation: rotation); look.customContexts = contexts; look.customModes = modes; look.customSelected = selected }
+        func check(_ name: String) {
+            XCTAssertFalse(look.paletteChoices.isEmpty, name)
             for place in look.paletteChoices {
                 let want = look.itemColor(depth: 0, state: .todo, assignee: .human, picked: place)
-                assertSame(look.itemColor(depth: 3, state: .todo, assignee: .human, sibling: 2, picked: place), want, k.label)
-                assertSame(look.itemColor(depth: look.colorSlot(showing: place), state: .todo, assignee: .human), want, k.label)
-                XCTAssertEqual(look.paletteChoice(for: place), place, k.label)
+                assertSame(look.itemColor(depth: 3, state: .todo, assignee: .human, sibling: 2, picked: place), want, name)
+                assertSame(look.itemColor(depth: look.colorSlot(showing: place), state: .todo, assignee: .human), want, name)
+                XCTAssertEqual(look.paletteChoice(for: place), place, name)
             }
-            // Picked in a scheme with more colors: still one of the swatches.
-            XCTAssertTrue(look.paletteChoices.contains(look.paletteChoice(for: 7)), k.label)
+            // Picked in a palette with more colors: still one of the swatches.
+            XCTAssertTrue(look.paletteChoices.contains(look.paletteChoice(for: 7)), name)
         }
-        look.palette = .swiss
-        XCTAssertEqual(look.paletteChoices, [0, 1])
-        look.palette = .mono
-        XCTAssertEqual(look.paletteChoices, [0])
+        for (i, s) in TrendingPalettes.all.enumerated() {
+            look.choose(suite: i)
+            check(s.name)
+            XCTAssertEqual(look.paletteChoices.count, s.items.count, s.name)
+        }
+        look.palette = .custom
+        look.copyToCustom(TrendingPalettes.all[0])   // four colors in six slots: two repeat
+        XCTAssertEqual(look.paletteChoices, [0, 1, 2, 3])
+        check("Custom")
     }
 }

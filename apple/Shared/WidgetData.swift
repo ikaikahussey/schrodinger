@@ -47,8 +47,10 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// The app's Console tile shape: "rounded" or "rectangle" ("tessellation" in data from
     /// older versions, drawn the same as "rectangle").
     var tileShape: String? = nil
-    /// The color scheme draws the app dark whatever the system setting (the Console scheme).
+    /// The color scheme draws the app dark whatever the system setting (a palette with a dark page).
     var darkTheme: Bool? = nil
+    /// The palette's page color, as hex. Nil: the system's (custom colors, or an older app).
+    var canvas: String? = nil
 
     /// The id quick notes are kept under (`Node.quickNotesID`).
     static let quickNotesID = UUID(uuidString: "00000000-0000-0000-0000-0000514E4F54")!

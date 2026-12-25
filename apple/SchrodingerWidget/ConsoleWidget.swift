@@ -3,7 +3,7 @@ import WidgetKit
 import AppIntents
 
 // The widget's Console look: the items at the level shown as tiles that fill the widget edge to edge, each tile's
-// area in proportion to the number of items under it (the app's tessellation, `Treemap`), on black, in the color
+// area in proportion to the number of items under it (the app's tessellation, `Treemap`), on the palette's page color, in the color
 // scheme's colors, with the Console's condensed capitals. Tap a tile with items under it to open it inside the
 // widget (back arrow to go out); tap one without to open it in the app; its corner check checks it off.
 
@@ -132,8 +132,8 @@ struct ConsoleWidgetTile: View {
     var body: some View {
         let fill = model.color(for: row, at: index)
         let pieces = nest
-        // Ink for the color most of the tile shows: one layer over black, or two where the pieces sit.
-        let ink = inkColor(on: consoleComposite(fill, layers: pieces.isEmpty ? 1 : 2))
+        // Ink for the color most of the tile shows: one layer over the page, or two where the pieces sit.
+        let ink = inkColor(on: consoleComposite(fill, layers: pieces.isEmpty ? 1 : 2, over: model.s.canvas))
         ZStack(alignment: .topLeading) {
             shape.fill(fill.opacity(TileNest.opacity))
             if !pieces.isEmpty { WidgetNestView(items: pieces, fill: fill, radii: radii) }
@@ -260,13 +260,15 @@ struct WidgetNestView: View {
     }
 }
 
-/// The color `layers` of `fill` at the nest's opacity make over the Console's black.
-func consoleComposite(_ fill: Color, layers: Int) -> Color {
+/// The color `layers` of `fill` at the nest's opacity make over the palette's page (hex; nil: the Console's black).
+func consoleComposite(_ fill: Color, layers: Int, over canvas: String?) -> Color {
     var env = EnvironmentValues()
     env.colorScheme = .dark
     let r = fill.resolve(in: env)
     let a = 1 - pow(1 - TileNest.opacity * Double(r.opacity), Double(max(1, layers)))
-    return Color(red: Double(r.red) * a, green: Double(r.green) * a, blue: Double(r.blue) * a)
+    let page = ColorSuite.rgb(canvas ?? "000000")
+    func over(_ c: Float, _ p: Double) -> Double { Double(c) * a + p * (1 - a) }
+    return Color(red: over(r.red, page[0]), green: over(r.green, page[1]), blue: over(r.blue, page[2]))
 }
 
 /// The Console's accent: the first level color, or amber when the scheme has none.
@@ -277,7 +279,7 @@ func consoleAccent(_ s: WidgetSnapshot) -> Color {
 /// Black or white text, whichever reads on the fill (as the app's tiles do).
 func inkColor(on fill: Color) -> Color {
     var env = EnvironmentValues()
-    env.colorScheme = .dark   // the Console is always dark: a gray scheme's "text color" is white
+    env.colorScheme = .dark   // without a palette the Console is always dark: a gray scheme's "text color" is white
     let r = fill.resolve(in: env)
     let luminance = 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
     return luminance > 0.30 ? .black : .white

@@ -40,11 +40,13 @@ enum WidgetPublisher {
         #if os(iOS)
         let store = Store(container.mainContext)
         applyPending(store)
+        Appearance.shared.refreshDay()   // the day's palette, also when iOS wakes the app in the background
         var next = snapshot(of: store, levelColors: levelColorHexes())
         let look = Appearance.shared
         next.display = look.displayMode.rawValue
         next.tileShape = look.tileShape.rawValue
-        next.darkTheme = look.palette.forcesDark
+        next.darkTheme = look.colorScheme == .dark
+        next.canvas = look.suite?.canvas
         if var old = WidgetVault.snapshot() {
             old.generated = next.generated
             if old == next { return }
@@ -125,10 +127,11 @@ enum WidgetPublisher {
         return WidgetSnapshot(items: items, levelColors: levelColors, truncated: max(0, all.count - items.count))
     }
 
-    /// The color scheme's level colors as hex. A gray (Mono, Swiss's black) is "": the widget uses its text color,
+    /// The color scheme's level colors as hex. A gray is "": the widget uses its text color,
     /// which follows light and dark.
     static func levelColorHexes() -> [String] {
-        Appearance.shared.current.contexts.map { c in
+        if let suite = Appearance.shared.suite { return suite.items }   // its page color comes with it, so grays read
+        return Appearance.shared.current.contexts.map { c in
             let r = c.resolve(in: EnvironmentValues())
             let (red, green, blue) = (Double(r.red), Double(r.green), Double(r.blue))
             let mx = max(red, green, blue), mn = min(red, green, blue)
