@@ -7,17 +7,6 @@ import CoreGraphics
 enum Treemap {
     /// A tile's weight: 1 for an item with nothing under it, plus one for each item under it.
     static func weight(count: Int) -> Double { 1 + Double(max(0, count)) }
-    /// Points of area for each unit of weight: about the size of a small rounded tile.
-    static let unitArea: Double = 140 * 100
-
-    /// The height that gives each unit of weight `unitArea` across `width`, never less than one unit's height.
-    static func height(weights: [Double], width: CGFloat) -> CGFloat {
-        guard width > 0 else { return 0 }
-        let total = weights.reduce(0, +)
-        guard total > 0 else { return 0 }
-        return max(CGFloat(unitArea / 140), CGFloat(total * unitArea) / width)
-    }
-
     /// The rectangles, in order, for these weights in `rect`.
     static func layout(_ weights: [Double], in rect: CGRect) -> [CGRect] {
         let total = weights.reduce(0, +)
@@ -57,38 +46,6 @@ enum Treemap {
             else { place(row); row = [] }
         }
         if !row.isEmpty { place(row) }
-        return out
-    }
-
-    /// Rectangles in even rows: the tiles are split, in order, into rows of about `rowHeight`, every tile in a row
-    /// as tall as the row and each row the full width, so row lines run straight across. Areas stay in proportion to
-    /// weight (a row's height follows its share of the total; a tile's width, its share of the row).
-    static func rows(_ weights: [Double], in rect: CGRect, rowHeight: CGFloat = 110) -> [CGRect] {
-        let ws = weights.map { max(0, $0) }
-        let total = ws.reduce(0, +)
-        guard total > 0, rect.width > 0, rect.height > 0 else { return weights.map { _ in .zero } }
-        let n = max(1, min(ws.count, Int((rect.height / max(1, rowHeight)).rounded())))
-        // Each tile goes in the row its middle falls in, by running total, so rows carry about equal weight.
-        var row = Array(repeating: 0, count: ws.count)
-        var run = 0.0
-        for (i, w) in ws.enumerated() {
-            row[i] = min(n - 1, Int((run + w / 2) / (total / Double(n))))
-            run += w
-        }
-        var sums = Array(repeating: 0.0, count: n)
-        for (i, w) in ws.enumerated() { sums[row[i]] += w }
-        var out: [CGRect] = []
-        var y = rect.minY, x = rect.minX, current = -1
-        for (i, w) in ws.enumerated() {
-            if row[i] != current {
-                if current >= 0 { y += CGFloat(sums[current] / total) * rect.height }
-                current = row[i]; x = rect.minX
-            }
-            let h = CGFloat(sums[current] / total) * rect.height
-            let width = sums[current] > 0 ? CGFloat(w / sums[current]) * rect.width : 0
-            out.append(CGRect(x: x, y: y, width: width, height: h))
-            x += width
-        }
         return out
     }
 }
