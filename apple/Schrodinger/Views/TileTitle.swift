@@ -4,6 +4,8 @@ import SwiftUI
 
 /// The shorter title a tile offers, and the space kept for it on the tile.
 struct TileTitleOffer {
+    /// The title it was made for.
+    let title: String
     let text: String
     let bounds: Anchor<CGRect>
 }
@@ -40,7 +42,7 @@ struct TileTitle: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if let offer {
                 Color.clear.frame(height: TileTitleBar.height)
-                    .anchorPreference(key: TileTitleOfferKey.self, value: .bounds) { TileTitleOffer(text: offer, bounds: $0) }
+                    .anchorPreference(key: TileTitleOfferKey.self, value: .bounds) { TileTitleOffer(title: title, text: offer, bounds: $0) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
