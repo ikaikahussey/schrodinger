@@ -146,9 +146,9 @@ struct ConsolePinchGesture: UIGestureRecognizerRepresentable {
 
 // MARK: - The path
 
-/// The path in the header of the grid: the whole outline (the app's icon), then each item down to the one on screen, which is always
-/// the last and is the page's title. Tap one above it to move up to it; tap the title to open its item (notes, date,
-/// the AI…), and again to close it. (Moving down is tapping a tile.)
+/// The path in the header of the grid: the whole outline (the app's icon), then each item above the one on screen.
+/// Tap one to move up to it, or drop a tile on it. The item on screen is not a step: its card sits under the path.
+/// (Moving down is tapping a tile.)
 struct ConsolePath: View {
     struct Step: Identifiable, Equatable {
         let id: UUID
@@ -157,11 +157,7 @@ struct ConsolePath: View {
         var color = Color.ink
     }
     let steps: [Step]
-    /// The item on screen (nil: the whole outline).
-    let current: UUID?
     let go: (UUID?) -> Void
-    /// Open the item on screen, or close it.
-    let edit: () -> Void
     /// The step a dragged tile would go to if let go now: ringed, a little bigger.
     var target: PathDrop? = nil
     /// Reports where each step is, in `space`.
@@ -170,17 +166,14 @@ struct ConsolePath: View {
     nonisolated static let space = "consoleGrid"
 
     var body: some View {
-        let here = steps.firstIndex { $0.id == current } ?? -1
         WrapLayout(spacing: 6) {
-            crumb(at: -1, here: here, id: nil, fill: Color.ink, label: "Whole outline") { CatLogo().frame(width: 26, height: 26) }
-            ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
+            crumb(id: nil, fill: Color.ink, label: "Whole outline") { CatLogo().frame(width: 26, height: 26) }
+            ForEach(steps) { step in
                 let name = step.title.isEmpty ? "Untitled" : step.title
-                crumb(at: i, here: here, id: step.id, fill: step.color, label: name) {
+                crumb(id: step.id, fill: step.color, label: name) {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
-                        // The page's title is read in full; the steps above it are one line each.
-                        Text(name).strikethrough(step.done).lineLimit(i == here ? 4 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
-                        if i == here { Image(systemName: "pencil").font(.system(size: 11, weight: .heavy)).opacity(0.6) }
+                        Text(name).strikethrough(step.done).lineLimit(1).truncationMode(.tail)
                     }
                 }
             }
@@ -190,21 +183,23 @@ struct ConsolePath: View {
         .accessibilityLabel("Path")
     }
 
-    /// One step, in its item's color: solid for the one on screen, tinted for those above it.
-    private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
-        let isHere = i == here
+    /// One step, tinted in its item's color.
+    private func crumb<Label: View>(id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
         let spot: PathDrop = id.map { PathDrop.item($0) } ?? .top
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)   // a capsule, on one line
-        return Button { if isHere { edit() } else { go(id) } } label: {
+        let shape = Capsule()
+        return Button { go(id) } label: {
             content()
-                .font(PanelPalette.label(isHere ? .title3 : .subheadline))
-                .foregroundStyle(isHere ? (id == nil ? Color.canvas : PanelPalette.text(on: fill)) : Color.ink)
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .frame(minWidth: 40, minHeight: 36)
-                .background { shape.fill(fill.opacity(isHere ? 1 : id == nil ? 0.15 : 0.4)) }
+                .font(PanelPalette.label(.subheadline))
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 40, minHeight: 34)
+                .background { shape.fill(fill.opacity(id == nil ? 0.15 : 0.4)) }
                 .contentShape(shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        .help("Up to " + label)
+        .accessibilityLabel(label)
+        .accessibilityHint("Moves up to it")
         .overlay { if target == spot { shape.strokeBorder(Color.ink, lineWidth: 3).allowsHitTesting(false) } }
         .scaleEffect(target == spot ? 1.12 : 1)
         .animation(TileMotion.lift, value: target == spot)
