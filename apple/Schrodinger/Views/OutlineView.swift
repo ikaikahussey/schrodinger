@@ -92,9 +92,9 @@ struct OutlineView: View {
     @State private var agendaFull = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    #endif
     /// The app's own light or dark appearance (`pageScheme` is the one for an item's screen).
     @Environment(\.colorScheme) private var appScheme
-    #endif
     /// The full calendar view: on the Mac a window of its own, which can be resized and expanded; elsewhere a sheet.
     private func openAgenda() {
         #if os(macOS)
@@ -335,8 +335,8 @@ struct OutlineView: View {
         .environment(\.peopleDirectory, peopleDirectory)
         .background { pageBackdrop }
         #if os(iOS)
-        // The clock and battery sit on the item's color too.
-        .toolbarColorScheme(pageScheme(kids: childrenMap), for: .navigationBar)
+        // The clock and battery sit on the item's color too (a full-window result covers it with the page color).
+        .background { StatusBarInk(scheme: sel.resultID == nil ? pageScheme(kids: childrenMap) : nil) }
         #endif
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
