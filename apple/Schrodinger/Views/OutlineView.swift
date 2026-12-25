@@ -699,15 +699,16 @@ struct OutlineView: View {
         guard let id, let n = store.node(id) else { return }
         sel.revealID = nil
         if !matches(n) { filter = .all; tagFilter = nil }
-        // Zoom so the item is on screen: in the grid only the current level shows, so go to its parent's level.
-        if !store.isInQuickNotes(n), case .some(let place) = Self.revealZoom(target: id, parent: n.parentID, zoomed: zoomID, grid: gridShown,
+        // Zoom so the item is on screen: in the grid, into the item itself, where its controls and notes are.
+        if !store.isInQuickNotes(n), case .some(let place) = Self.revealZoom(target: id, zoomed: zoomID, grid: gridShown,
                                                                                inZoomedSubtree: zoomID.map { isInSubtree(id, of: $0) } ?? true) {
             zoom(to: place)
         }
         var p = n.parentID
         while let pid = p, let x = store.node(pid) { if x.collapsed { store.update(x) { $0.collapsed = false } }; p = x.parentID }
         store.save()
-        sel.nodeID = id; sel.infoID = id
+        // The item focused on shows its controls as it is; any other is opened.
+        sel.nodeID = id; sel.infoID = id == zoomID ? nil : id
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
@@ -715,23 +716,21 @@ struct OutlineView: View {
     }
 
     /// A breadcrumb was tapped: zoom into its item, so it is the top item on screen (the breadcrumb's item, not
-    /// wherever the outline was before), and open it if asked. A quick note has no place to zoom into: it is shown.
+    /// wherever the outline was before), its controls showing. A quick note has no place to zoom into: it is shown.
     private func goTo(_ id: UUID?) {
         guard let id else { return }
-        let opens = sel.zoomRequestOpens
-        sel.zoomRequest = nil; sel.zoomRequestOpens = false
+        sel.zoomRequest = nil
         guard let n = store.node(id) else { return }
         if id == Node.quickNotesID || store.isInQuickNotes(n) { sel.open(id); return }
         if !matches(n) { filter = .all; tagFilter = nil }
         if id != zoomID { zoom(to: id) }
-        if opens { sel.nodeID = id; sel.infoID = id }
     }
 
     /// Where the outline must zoom to show an item: `.some(place)` (`.some(nil)` = the whole outline), or nil to
-    /// stay put. The grid shows only the zoomed item and the level under it, so the item's parent is zoomed into;
+    /// stay put. The grid shows an item's controls and notes on its own page, so the item itself is zoomed into;
     /// the list shows everything under the zoomed item, so it zooms out only when the item is elsewhere.
-    nonisolated static func revealZoom(target: UUID, parent: UUID?, zoomed: UUID?, grid: Bool, inZoomedSubtree: Bool) -> UUID?? {
-        if grid { return zoomed == target || zoomed == parent ? nil : .some(parent) }
+    nonisolated static func revealZoom(target: UUID, zoomed: UUID?, grid: Bool, inZoomedSubtree: Bool) -> UUID?? {
+        if grid { return zoomed == target ? nil : .some(target) }
         guard zoomed != nil, !inZoomedSubtree else { return nil }
         return .some(nil)
     }
@@ -1282,8 +1281,8 @@ struct OutlineView: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        .help("Done: finish editing the item")
-        .accessibilityLabel("Done").accessibilityHint("Finishes editing the item")
+        .help("Done typing")
+        .accessibilityLabel("Done").accessibilityHint("Saves the text and puts the keyboard away")
     }
 
     /// Search, in the nav at the bottom: a capsule the width of the screen, a magnifying glass at its start. Type
@@ -1514,8 +1513,13 @@ struct OutlineView: View {
     }
     private func deleteView(_ v: SavedView) { store.deleteView(v.id); store.save() }
 
-    /// Open an item with the keyboard in its text.
-    private func beginEdit(_ id: UUID) { sel.nodeID = id; sel.infoID = id; editRequest = id }
+    /// Puts the keyboard in an item's text, where the item is: in its row, or in the grid in its tile.
+    private func beginEdit(_ id: UUID) { sel.nodeID = id; sel.infoID = isTile(id) ? nil : id; editRequest = id }
+    /// The item is a tile now: the grid is on screen, and the item is neither the one focused on nor a quick note.
+    private func isTile(_ id: UUID) -> Bool {
+        guard gridShown, id != zoomID, let n = store.node(id) else { return false }
+        return !store.isInQuickNotes(n)
+    }
     /// Done: put the keyboard away and close the open item.
     private func endEdit() { editRequest = nil; focused = nil; sel.infoID = nil; sel.nodeID = nil }
 
@@ -1590,8 +1594,14 @@ struct OutlineView: View {
         withAnimation(.snappy(duration: 0.28)) { if store.step(n, step) { store.save() } }
         Xylophone.shared.play(OutlinePitch.depth(step == .out ? 0 : step == .into ? 2 : 1))
     }
-    /// The item is being typed in, or is open: in the grid it shows as a full row so it can be edited.
-    private func isBeingEdited(_ id: UUID) -> Bool { focused == id || editRequest == id || sel.infoID == id }
+    /// The item's text is being typed in, or is about to be: in the grid, its tile's title is a field.
+    private func isTyped(_ id: UUID) -> Bool { focused == id || editRequest == id }
+    /// Command-Return in a tile: a new item after it, ready to type in its own tile.
+    private func addTile(after n: Node) {
+        let created = store.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1)
+        store.save()
+        withAnimation(.snappy(duration: 0.22)) { beginEdit(created.id) }
+    }
 
     /// How a zoom moves. Into an item: a balloon's overshoot in the list, none in the grid. Out: quick, no bounce.
     nonisolated static func zoomAnimation(inward: Bool, grid: Bool) -> Animation {
@@ -1605,11 +1615,11 @@ struct OutlineView: View {
     nonisolated static let gridIndent: CGFloat = 16
 
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
-    /// as tiles. Tap a tile to move into it. Items being edited show as rows above the tiles.
+    /// as tiles. Tap a tile to move into it. A new item is typed in its own tile.
     @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
         let items = zoomed.map { kids[$0.id] ?? [] } ?? roots
         let level = zoomed == nil ? 0 : 1
-        // Paused and archived projects don't run: zoomed in, every item here is in the zoomed item's project.
+        // Paused and archived projects don't run.
         let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
         let trail = path(to: zoomed?.id)
         VStack(alignment: .leading, spacing: 10) {
@@ -1626,9 +1636,6 @@ struct OutlineView: View {
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
-            }
-            ForEach(items.filter { isBeingEdited($0.id) }) { n in
-                nodeTree(n, depth: level, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? (n.projectStatus == .active), showChildren: false, showsMark: false)
             }
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
@@ -1661,6 +1668,8 @@ struct OutlineView: View {
         }
         .coordinateSpace(name: ConsolePath.space)
         .padding(.top, 6)
+        // Coming from the list with a row open: a tile has no open state, so nothing is left marked as open.
+        .onAppear { if let id = sel.infoID, isTile(id) { sel.infoID = nil } }
     }
 
     /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
@@ -1669,7 +1678,7 @@ struct OutlineView: View {
         // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
         // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
         // the tile itself floats over the grid under the pointer.
-        let tiles = Array(items.enumerated()).filter { !isBeingEdited($0.element.id) }
+        let tiles = Array(items.enumerated())
         let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
         let shape = look.tileShape
         let byID = Dictionary(tiles.map { ($0.element.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -1830,17 +1839,23 @@ struct OutlineView: View {
     private func consoleTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
         let done = !n.isProject && n.state == .done
         let grip = hoveredTile == n.id || tileResize?.id == n.id
-        return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, page: page, info: info,
-                        people: peopleDirectory.people(on: n))
+        let typed = isTyped(n.id)
+        let holdsMore = n.due != nil || n.artifact != nil || info.attachments > 0 || info.links > 0
+        let tile = ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, page: page, info: info,
+                        people: peopleDirectory.people(on: n),
+                        editor: typed ? AnyView(TileTitleField(node: n, store: store, focused: $focused, editRequest: $editRequest, saveRequest: sel.saveRequest,
+                                                               holdsMore: holdsMore, onDone: { endEdit() }, onNew: { addTile(after: n) })) : nil)
+        return Group {
+            if typed { tile } else {
+                Button { if !tileGestureActive { zoom(to: n.id) } } label: { tile }.buttonStyle(ConsoleTileButtonStyle())
+            }
         }
-        .buttonStyle(ConsoleTileButtonStyle())
         // The tile a dragged tile would go into if let go now: ringed, a little bigger.
         .overlay { if intoTarget == n.id { TileIntoMark(outline: ConsoleTileShape.outline(radii ?? shape.radii), ink: PanelPalette.text(on: fill)).transition(.opacity) } }
         .scaleEffect(intoTarget == n.id ? 1.04 : 1)
         .animation(TileMotion.lift, value: intoTarget == n.id)
         // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
-        .modifier(TilePan(touch: false, began: { tileDragBegan(n.id, at: $0, order: order) },
+        .modifier(TilePan(touch: false, began: { if !typed { tileDragBegan(n.id, at: $0, order: order) } },
                           changed: { tileDragChanged($0) }, ended: { tileDragEnded(n, cancelled: $0) }))
         // Its bottom-right corner: drag to make it bigger or smaller.
         .overlay(alignment: .bottomTrailing) {
@@ -1870,7 +1885,7 @@ struct OutlineView: View {
                     Label("Automatic Size", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
                 }
             }
-            Button { beginEdit(n.id) } label: { Label("Edit", systemImage: "pencil") }
+            Button { beginEdit(n.id) } label: { Label("Rename", systemImage: "character.cursor.ibeam") }
             Button { sel.promptID = n.id } label: { Label("Apply a Prompt\u{2026}", systemImage: PromptBrief.symbol) }
                 .disabled(n.title.trimmingCharacters(in: .whitespaces).isEmpty || JobQueue.shared.isLive(n.id))
             if !n.isProject {
@@ -2673,8 +2688,8 @@ struct NodeRow: View {
     var links: [ItemLink] = []
     /// The AI's open suggestions about this item, shown in its field with Accept and Dismiss buttons.
     var suggestions: [Proposal] = []
-    /// The Console theme's focused (zoomed-into) item: shown closed as a card, its title large, with its notes,
-    /// attachments and linked items on show without opening it. Tapping it opens it to edit, as any row.
+    /// The Console theme's focused (zoomed-into) item: a card, its title large, with its controls, notes, attachments
+    /// and linked items always on show. Tap its title or its notes to type in them where they are.
     var focusCard = false
     /// The item's oval is drawn. Not in the Console grid, where tiles take its place.
     var showsMark = true
@@ -2716,6 +2731,11 @@ struct NodeRow: View {
     @State private var note: String = ""
     @State private var showNote = false
     @FocusState private var noteFocused: Bool
+    /// The notes are being typed in, or about to be: the card shows them as a field, not as formatted text.
+    @State private var noteTyping = false
+    /// The text or the notes differ from what is stored: saved when the row goes, however it goes.
+    @State private var titleUnsaved = false
+    @State private var noteUnsaved = false
     /// Return was just pressed in the notes: the focus it takes away is put back instead of ending the edit.
     @State private var noteContinuing = false
     /// The notes as they were when the item opened. List lines typed since then become children when it closes;
@@ -2756,9 +2776,11 @@ struct NodeRow: View {
     }
     private var done: Bool { node.state == .done && isLeafTask }
     private var editing: Bool { focused.wrappedValue == node.id || editRequest == node.id }
-    /// Open the item with the keyboard in its text.
+    /// The keyboard is in the item's text or notes, or on its way there.
+    private var typing: Bool { editing || noteFocused || noteTyping }
+    /// Puts the keyboard in the item's text, where it is; its controls and children come up with it.
     private func startEdit() {
-        commit(); sel.nodeID = node.id; sel.infoID = node.id
+        commit(); openItem()
         editRequest = node.id; claimEdit()   // if the field is not on screen yet, its onAppear claims focus
     }
     /// Called once the text field is on screen: move focus into it (retry once in case the field isn't focusable yet).
@@ -2778,11 +2800,12 @@ struct NodeRow: View {
         if scale > 1.25 { commit(); onPinch(true) } else if scale < 0.8 { commit(); onPinch(false) }
     }
     private var infoOpen: Bool { sel.infoID == node.id }
-    /// The item is open: its row is the item field (text, notes, and the controls along the field's bottom edge).
-    private var open: Bool { infoOpen || editing }
-    /// The item is shown as the Console theme's focus card (focused on, and not open to edit).
-    private var showcase: Bool { NodeRow.showsFocusCard(focusCard: focusCard, open: open) }
-    nonisolated static func showsFocusCard(focusCard: Bool, open: Bool) -> Bool { focusCard && !open }
+    /// The item's field is showing: its text, its Control Strip and its notes.
+    private var open: Bool { NodeRow.showsControls(infoOpen: infoOpen, typing: editing, focusedOn: zoomed || focusCard) }
+    /// The Control Strip shows on an item that is open or being typed in, and always on the item focused on.
+    nonisolated static func showsControls(infoOpen: Bool, typing: Bool, focusedOn: Bool) -> Bool { infoOpen || typing || focusedOn }
+    /// The strip's checkmark: on the item focused on, only while typing (its strip stays, so there is nothing to close).
+    nonisolated static func showsDone(typing: Bool, focusedOn: Bool) -> Bool { typing || !focusedOn }
     /// The notes as the focus card shows them: trimmed, with runs of blank lines closed up; nil when there are none.
     nonisolated static func focusNotes(_ notes: String) -> String? {
         var lines: [String] = []
@@ -2927,22 +2950,24 @@ struct NodeRow: View {
     private func openItem() {
         withAnimation(.snappy(duration: 0.22)) {
             sel.nodeID = node.id; sel.infoID = node.id
-            if hasChildren && node.collapsed { toggleChildren() }
+            if hasChildren && node.collapsed && !zoomed { toggleChildren() }   // focused on, they are on screen anyway
         }
     }
     /// A tap on an open item's squares closes it: the field goes away and the children are hidden.
     private func closeItem() {
-        endEdit(); noteFocused = false
+        endEdit(); noteFocused = false; noteTyping = false
         withAnimation(.snappy(duration: 0.22)) {
             sel.infoID = nil; if sel.nodeID == node.id { sel.nodeID = nil }
             if hasChildren && !node.collapsed { toggleChildren() }
         }
     }
-    private func toggleInfo() { if open { closeItem() } else { openItem() } }
-    /// The field's Done: save what was typed and close the field. The children stay as they are.
+    /// The item focused on stays open: there, this only ends the typing.
+    private func toggleInfo() { if zoomed { if typing { doneItem() } } else if open { closeItem() } else { openItem() } }
+    /// Done: save what was typed, put the keyboard away and close the item (the one focused on stays open). The
+    /// children stay as they are.
     private func doneItem() {
         commit(); commitNote(convertLists: true)
-        endEdit(); noteFocused = false
+        endEdit(); noteFocused = false; noteTyping = false
         withAnimation(.snappy(duration: 0.22)) { sel.infoID = nil; if sel.nodeID == node.id { sel.nodeID = nil } }
     }
     /// Return in the item's text: OK, the same as the checkmark.
@@ -3002,10 +3027,10 @@ struct NodeRow: View {
             .simultaneousGesture(handleGesture())
             #endif
             .alignmentGuide(.rowLine) { _ in 4 + StatusBar.h / 2 }   // middle of the bars
-            .help(summary + (open ? " · tap to close" : hasChildren && childrenShown ? " · tap to hide children" : " · tap to open") + " · hold to zoom in · hold and drag to move")
+            .help(summary + (zoomed ? "" : open ? " · tap to close" : hasChildren && childrenShown ? " · tap to hide children" : " · tap to open") + (zoomed ? " · hold to zoom out" : " · hold to zoom in · hold and drag to move"))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summary)
-            .accessibilityHint(open ? "Closes the item" : hasChildren && childrenShown ? "Hides its children" : "Opens the item")
+            .accessibilityHint(zoomed ? "" : open ? "Closes the item" : hasChildren && childrenShown ? "Hides its children" : "Opens the item")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { commit(); toggleInfo() }
             .accessibilityAction(named: "Zoom in") { commit(); onZoom() }
@@ -3017,22 +3042,9 @@ struct NodeRow: View {
             if showsMark { mark }
 
             VStack(alignment: .leading, spacing: 2) {
-            // Closed: plain text. Tap: open the item. Hold: zoom in, as on the oval. Hold and move: drag.
-            // Open: the text is a field, inside the item field.
-            if showcase {
-                // The item's name, large. Tap it to open the item.
-                Text(title.isEmpty ? "Untitled" : title)
-                    .font(Appearance.shared.font.font(.title2, weight: .bold))
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .strikethrough(done)
-                    .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { tapped() }
-                    .accessibilityAddTraits(.isHeader)
-                if let due = node.due { focusDate(due) }
-            } else if !open {
+            // Closed: plain text. Tap: type in it, where it is. Hold: zoom in, as on the oval. Hold and move: drag.
+            // Open, or the item focused on: the text is a field, with the item's controls under it.
+            if !open {
                 // An empty quick note shows only its blinking mark, with no placeholder text beside it.
                 Text(title.isEmpty ? (node.isQuickNote ? " " : "New item") : title)
                     .font(titleFont)
@@ -3054,9 +3066,9 @@ struct NodeRow: View {
             // The title, and in the field's upper right corner the button that focuses on this item (zooms in to it;
             // on the item already zoomed into, it zooms back out). The same as holding the item's oval.
             HStack(alignment: .top, spacing: 4) {
-            TextField("", text: $title, axis: .vertical)
+            TextField(focusCard ? "Untitled" : "", text: $title, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(titleFont)
+                .font(focusCard ? Appearance.shared.font.font(.title2, weight: .bold) : titleFont)
                 .fixedSize(horizontal: false, vertical: true)   // wraps to as many lines as it needs
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .strikethrough(done)
@@ -3093,10 +3105,11 @@ struct NodeRow: View {
                 .onKeyPress(.return, phases: .down) { p in if p.modifiers.contains(.shift) { commit(); openNote(); return .handled }; return .ignored }
                 #endif
             FieldIcon(systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", width: ItemField.compact) { commit(); onZoom() }
-                .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!zoomed && title.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help(zoomed ? "Zoom back out" : "Focus on this item")
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
             }
+                if focusCard, let due = node.due { focusDate(due) }
                 controlRow
             }
             }
@@ -3105,43 +3118,25 @@ struct NodeRow: View {
             // The item's notes, read and edited here in the row, only while the item is open, and only once there
             // are notes or the notes button in the controls was tapped (`showNote`): an item with no notes has no
             // empty notes line. Closed, a row is just its title.
+            // On the item focused on they are formatted until they are tapped, then typed in where they are.
             if open && showNote {
-                TextField("", text: $note, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(Appearance.shared.font.font(.body))
-                    .foregroundStyle(Color.ink)   // same as the title
-                    .accessibilityLabel("Notes")
-                    .focused($noteFocused)
-                    // A list typed here stays text while the item is open; it becomes child items when the item closes.
-                    // Return ends the field's editing (a text field's rule); here it means "next line", so typing goes on.
-                    .onChange(of: noteFocused) { _, f in
-                        // Typing in the notes of a closed item opens it, so the controls are there with the text.
-                        if f { if !infoOpen { withAnimation(.snappy(duration: 0.22)) { sel.nodeID = node.id; sel.infoID = node.id } }; return }
-                        if noteContinuing { noteContinuing = false; noteFocused = true } else { commitNote(convertLists: false) }
-                    }
-                    .onSubmit { noteReturn() }
-            }
-            // The focus card's notes: read here without opening the item; a tap opens it to edit them.
-            if showcase, let text = NodeRow.focusNotes(noteSource) {
-                Text(styledNotes(text))
-                    .font(Appearance.shared.font.font(.body))
-                    .lineSpacing(4)
-                    .foregroundStyle(Color.ink.opacity(0.78))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
-                    .padding(.bottom, 2)
-                    .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) }
-                    .contentShape(Rectangle())
-                    .onTapGesture { tapped() }
-                    .accessibilityLabel("Notes")
-                    .accessibilityValue(text)
-                    .accessibilityHint("Opens the item to edit its notes")
+                if focusCard && !noteTyping, let text = NodeRow.focusNotes(note) {
+                    noteStyle(Text(styledNotes(text)).fixedSize(horizontal: false, vertical: true))
+                        .contentShape(Rectangle())
+                        .onTapGesture { openNote() }
+                        .accessibilityLabel("Notes")
+                        .accessibilityValue(text)
+                        .accessibilityHint("Tap to type in the notes")
+                } else if focusCard {
+                    noteStyle(noteField)
+                } else {
+                    noteField.foregroundStyle(Color.ink)   // same as the title
+                }
             }
             // The item's result (what the AI brought back, a woven piece included) is listed with its attachments,
-            // as a file; its text is shown under its row when asked for. The focus card lists them too.
-            let resultFile = open || showcase ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact, wovenDate: WeaveLinks.isWoven(node.artifact) ? store.wovenDate(of: node) : nil) : nil
-            if (open || showcase) && (!attachments.isEmpty || resultFile != nil) {
+            // as a file; its text is shown under its row when asked for.
+            let resultFile = open ? AttachmentInfo.resultRow(title: node.title, artifact: node.artifact, wovenDate: WeaveLinks.isWoven(node.artifact) ? store.wovenDate(of: node) : nil) : nil
+            if open && (!attachments.isEmpty || resultFile != nil) {
                 AttachmentList(nodeID: node.id, items: attachments, result: resultFile, onOpenResult: { commit(); sel.resultID = node.id },
                                onDeleteResult: { store.removeResult(of: node); store.save() }, editing: open,
                                onOpen: { a in openAttachment(a) },
@@ -3151,7 +3146,7 @@ struct NodeRow: View {
                                resultText: { ItemSheetBody(node: node) })
             }
             peopleChips
-            if (open || showcase) && !links.isEmpty {
+            if open && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
                 ItemLinkList(links: links,
                              onOpen: { other in let id = other.id; commit(); sel.open(id) },
@@ -3164,23 +3159,33 @@ struct NodeRow: View {
             // Open: the column is the item field, one rounded block holding the text and, along its bottom edge, the
             // controls. It reaches left by its own inset so the text stays where it was.
             // The focus card is a field too, a little roomier, with a stripe of the item's color down its left edge.
-            .padding(.horizontal, open || showcase ? ItemField.inset : 0)
-            .padding(.top, open ? ItemField.top : showcase ? ItemField.top + 4 : 0)
-            .padding(.bottom, open ? ItemField.top : showcase ? ItemField.top + 2 : 0)
-            .background(open || showcase ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, open ? ItemField.inset : 0)
+            .padding(.top, fieldTop)
+            .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
+            .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
             .overlay(alignment: .leading) {
-                if showcase { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
+                if focusCard { Capsule().fill(color).frame(width: 3).padding(.vertical, 10).offset(x: 1) }
             }
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
-            .alignmentGuide(.rowLine) { d in let top = open ? ItemField.top : showcase ? ItemField.top + 4 : 0; return (d[.firstTextBaseline] - top) * 0.65 + top }
+            .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
             Spacer(minLength: 6)
             rowAvatars.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] }
             marker.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] }
             if showsAIControl { aiControl.alignmentGuide(.rowLine) { d in d[VerticalAlignment.center] } }
         }
         .padding(.vertical, Appearance.shared.rowPadding)
-        .onAppear { title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource }
+        .onAppear {
+            title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource
+            if open { jobs.markSeen(node.id) }   // focused on: its result is on show
+        }
+        // Text is saved however the typing ends: also when the row goes away with the keyboard still in it.
+        // On the item focused on there is nothing to close: the end of the typing is the end of the edit.
+        .modifier(TypedTextWatch(title: title, note: note, typing: typing,
+                                 titleChanged: { v in if !gone { titleUnsaved = v != node.title } },
+                                 noteChanged: { v in if !gone { noteUnsaved = v != noteSource } },
+                                 typingEnded: { if zoomed && infoOpen { sel.infoID = nil } },
+                                 left: { saveUnsaved() }))
         .onChange(of: node.title) { _, v in if v != title { title = v } }
         // Opening the item remembers its notes; closing it saves the notes and turns list lines typed since into children.
         .onChange(of: infoOpen) { _, open in
@@ -3188,9 +3193,9 @@ struct NodeRow: View {
         }
         .onChange(of: noteSource) { _, v in if v != note && !noteFocused { note = v; showNote = !v.isEmpty } }
         // The outline's OK: save everything typed here (text, then notes) and close, as this row's own Done does.
-        .onChange(of: sel.saveRequest) { _, _ in if !gone && open { doneItem() } }
+        .onChange(of: sel.saveRequest) { _, _ in if !gone && (infoOpen || typing) { doneItem() } }
         // A result that comes in while the item is open has been seen.
-        .onChange(of: jobs.unseen) { _, u in if infoOpen && u.contains(node.id) { jobs.markSeen(node.id) } }
+        .onChange(of: jobs.unseen) { _, u in if open && u.contains(node.id) { jobs.markSeen(node.id) } }
         .onChange(of: handleActive) { _, active in if !active { finishDrag() } }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifting) { _, now in now }
         .sheet(isPresented: $showCalendar) {
@@ -3295,13 +3300,11 @@ struct NodeRow: View {
         holdFired = true
         pull = 0; commit(); drag.origin = drag.frames[node.id]; drag.id = node.id; drag.dx = 0; drag.dy = 0
     }
-    /// Single tap on the text opens the item; on an item with no text it also brings up the keyboard.
+    /// Single tap on the text: type in it, right there, with the item's controls under it.
     /// Releasing a long press also completes a tap; that tap is ignored.
     private func tapped() {
         if holdFired { holdFired = false; return }
-        // An item with no text yet ("New item"): a tap starts typing.
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { startEdit(); return }
-        commit(); openItem()
+        startEdit()
     }
     /// Tap on the squares: open the item, or close it if it is open. Same hold guard as `tapped()`.
     /// Tap on the oval: open the item (its notes and controls) and show its children. Tap again: close it and hide
@@ -3359,15 +3362,15 @@ struct NodeRow: View {
 
     /// A closed row: the avatars of the people on it, at its right.
     @ViewBuilder private var rowAvatars: some View {
-        if !open && !showcase {
+        if !open {
             let people = taggedPeople
             if !people.isEmpty { AvatarStack(people: people).padding(.trailing, 6) }
         }
     }
 
-    /// The open item (and the focus card): the people on it, each an avatar and name.
+    /// The open item: the people on it, each an avatar and name.
     @ViewBuilder private var peopleChips: some View {
-        if open || showcase {
+        if open {
             let people = taggedPeople
             if !people.isEmpty {
                 ItemPeopleRow(people: people,
@@ -3503,22 +3506,26 @@ struct NodeRow: View {
             Spacer(minLength: 0)
             // OK: saves what was typed and closes the item. At the end of the item's own controls, so it travels
             // with the field (above the keyboard) and is never pushed off screen or under a system strip. Return and Esc too.
-            Button { doneItem(); store.save() } label: {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
-                    .frame(width: Self.okSize, height: Self.okSize)
-                    .background { Circle().fill(PanelPalette.peach) }
-                    .contentShape(Circle().inset(by: -6))
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.escape, modifiers: [])
-            .help("Done: finish editing the item")
-            .accessibilityLabel("Done").accessibilityHint("Finishes editing the item")
+            // On the item focused on it is here only while typing.
+            if NodeRow.showsDone(typing: typing, focusedOn: zoomed) { doneButton }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: Self.okSize)   // the same height with and without the checkmark
         // The first glyph lines up with the text's left edge.
         .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    private var doneButton: some View {
+        Button { doneItem(); store.save() } label: {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
+                .frame(width: Self.okSize, height: Self.okSize)
+                .background { Circle().fill(PanelPalette.peach) }
+                .contentShape(Circle().inset(by: -6))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.escape, modifiers: [])
+        .help(typing ? "Done typing" : "Close the item")
+        .accessibilityLabel("Done").accessibilityHint(typing ? "Puts the keyboard away" : "Closes the item")
     }
     /// What is behind the AI glyph: apply a prompt, and on an item with items under it, weave.
     @ViewBuilder private func aiMenuItems(empty: Bool) -> some View {
@@ -3575,30 +3582,6 @@ struct NodeRow: View {
         if p.type == .decompose && node.collapsed { store.update(node) { $0.collapsed = false } }   // show the new children
         store.save()
     }
-    /// List lines typed in the field become children of the item, in order; an indented line goes under the line above it.
-    private func addListChildren(_ items: [ListText.Item]) {
-        guard !gone, !items.isEmpty else { return }
-        for item in items {
-            while let last = listTrail.last, last.indent >= item.indent || store.node(last.id) == nil { listTrail.removeLast() }
-            let child = store.create(title: item.title, parentID: listTrail.last?.id ?? node.id, assignee: node.isProject ? nil : node.assignee)
-            if item.done { store.update(child) { $0.state = .done } }
-            listTrail.append((item.indent, child.id))
-        }
-        if node.collapsed { store.update(node) { $0.collapsed = false } }
-        store.save()
-    }
-    /// Web addresses typed in the text are taken out of it and kept on the item as links (shown as chips under the text).
-    private func popLinks(from text: String) -> String {
-        let (rest, links) = LinkText.extract(from: text)
-        var kept = rest
-        for link in links {
-            if let a = store.addLink(link, to: node.id) {
-                // Text that was nothing but a link: the site's name stands in for it.
-                if kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text == title { kept = a.displayTitle }
-            } else { kept += (kept.isEmpty ? "" : " ") + link }
-        }
-        return kept
-    }
     // Bindings for the strip pickers; they write through the store so undo and save work.
     private var assigneeBinding: Binding<Assignee> { Binding(get: { node.assignee }, set: { v in store.update(node) { $0.assignee = v }; store.save() }) }
     private var stateBinding: Binding<TaskState> { Binding(get: { node.state }, set: { v in store.update(node) { $0.state = v }; store.save() }) }
@@ -3633,7 +3616,6 @@ struct NodeRow: View {
             }
             Divider()
         }
-        Button { startEdit() } label: { Label("Edit text", systemImage: "pencil") }
         if node.isQuickNote { Button { commit(); onKey(.shiftTab) } label: { Label("Move into Outline", systemImage: "arrow.up.to.line") } }
         if hasChildren { Button(node.collapsed ? "Show children" : "Hide children") { toggleChildren() } }
         if !node.isProject && !node.isQuickNote {
@@ -3648,9 +3630,42 @@ struct NodeRow: View {
         Button(showNote ? "Edit notes" : "Add notes") { openNote() }
         Button { showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
         Divider()
-        Button(infoOpen ? "Hide info" : "Info") { toggleInfo() }
+        if !zoomed { Button(open ? "Hide Controls" : "Show Controls") { commit(); toggleInfo() } }
         Button("Delete", role: .destructive) { askDelete() }
     }
+
+    /// The notes, as a field to type in.
+    private var noteField: some View {
+        TextField("", text: $note, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(Appearance.shared.font.font(.body))
+            .accessibilityLabel("Notes")
+            .focused($noteFocused)
+            // A list typed here stays text while the item is open; it becomes child items when the item closes.
+            // Return ends the field's editing (a text field's rule); here it means "next line", so typing goes on.
+            .onChange(of: noteFocused) { _, f in
+                if f {
+                    noteTyping = true
+                    if !infoOpen { withAnimation(.snappy(duration: 0.22)) { sel.nodeID = node.id; sel.infoID = node.id } }
+                    return
+                }
+                if noteContinuing { noteContinuing = false; noteFocused = true } else { commitNote(convertLists: false); noteTyping = false }
+            }
+            .onSubmit { noteReturn() }
+    }
+    /// The notes on the card of the item focused on: the same place and size whether read or typed in.
+    private func noteStyle(_ notes: some View) -> some View {
+        notes
+            .font(Appearance.shared.font.font(.body))
+            .lineSpacing(4)
+            .foregroundStyle(Color.ink.opacity(0.78))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+            .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 1) }
+    }
+    /// Space above the text in its field.
+    private var fieldTop: CGFloat { focusCard ? ItemField.top + 4 : open ? ItemField.top : 0 }
 
     /// Return in the notes: start a new line and keep typing. A list line just finished becomes a child item.
     /// Return in the notes: a new line, and typing goes on (list lines become children only when the item closes).
@@ -3662,7 +3677,7 @@ struct NodeRow: View {
     }
     /// Shows the notes under the title and puts the cursor there. The field is only in the row once `showNote` is
     /// set, so the cursor goes to it a moment later.
-    private func openNote() { showNote = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { noteFocused = true } }
+    private func openNote() { showNote = true; noteTyping = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { noteFocused = true } }
     /// Clear focus and selection first so nothing reads the node after it is gone, then delete.
     /// Deletes at once when there are no children; otherwise asks whether they go too.
     /// The question is asked by the outline (this row's field closes when the dialog takes focus).
@@ -3687,42 +3702,45 @@ struct NodeRow: View {
         var n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if convertLists {
             let (rest, items) = ListText.extract(from: n, includeLastLine: true, keeping: Set(notesAtOpen.components(separatedBy: "\n")))
-            addListChildren(items)
+            store.addListChildren(items, to: node, trail: &listTrail)
             n = rest.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty || items.isEmpty }.joined(separator: "\n")
             notesAtOpen = n
         }
-        if n != noteSource { n = popLinks(from: n).trimmingCharacters(in: .whitespacesAndNewlines) }
+        if n != noteSource { n = store.popLinks(from: n, on: node, isTitle: false).trimmingCharacters(in: .whitespacesAndNewlines) }
         if n != noteSource { store.update(node) { if $0.isProject { $0.goal = n } else { $0.notes = n } }; store.save() }
         note = n
         showNote = !n.isEmpty
     }
 
+    /// The row is going away: what was typed and not saved yet is saved.
+    private func saveUnsaved() {
+        if titleUnsaved { commit() }
+        if noteUnsaved { commitNote(convertLists: true) }
+    }
+
     private func commit() {
         guard !gone else { return }
-        var t = title.trimmingCharacters(in: .whitespaces)
-        var assignee: Assignee? = nil, state: TaskState? = nil
-        if let r = t.range(of: "\\s*@(ai|me|human|both|shared|none)\\b", options: [.regularExpression, .caseInsensitive]) {
-            let tag = t[r].trimmingCharacters(in: .whitespaces).dropFirst().lowercased()
-            assignee = ["ai": .ai, "me": .human, "human": .human, "both": .shared, "shared": .shared, "none": .unassigned][String(tag)]
-            t.removeSubrange(r)
-        }
-        // Tags that act: a status (#done #doing #blocked #todo) is applied and removed from the text. Any other #tag
-        // stays in the text: it is the item's tag, searchable and filterable. So does any other @name: a person tag.
-        for tag in Tags.hashtags(in: t) {
-            guard let st = Tags.status[tag] else { continue }
-            state = st
-            if let r = t.range(of: "\\s*#" + tag + "(?![\\p{L}\\p{N}_-])", options: [.regularExpression, .caseInsensitive]) { t.removeSubrange(r) }
-        }
-        t = t.trimmingCharacters(in: .whitespaces)
-        if t != node.title { t = popLinks(from: t).trimmingCharacters(in: .whitespaces) }
-        if t != node.title || assignee != nil || state != nil {
-            store.update(node) { n in
-                n.title = t
-                if let a = assignee, !n.isProject { n.assignee = a }
-                if let st = state, !n.isProject { n.state = st }
-            }
-            store.save(); title = t
-        }
+        let kept = store.setTitle(typed: title, on: node)
+        if kept != title.trimmingCharacters(in: .whitespaces) { title = kept }
+    }
+}
+
+/// Follows the typing in a row. (One modifier, so the row's long chain stays quick to type-check.)
+private struct TypedTextWatch: ViewModifier {
+    let title: String
+    let note: String
+    let typing: Bool
+    let titleChanged: (String) -> Void
+    let noteChanged: (String) -> Void
+    let typingEnded: () -> Void
+    let left: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: title) { _, v in titleChanged(v) }
+            .onChange(of: note) { _, v in noteChanged(v) }
+            .onChange(of: typing) { _, now in if !now { typingEnded() } }
+            .onDisappear { left() }
     }
 }
 

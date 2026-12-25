@@ -204,10 +204,6 @@ struct ConsolePath: View {
         .scaleEffect(target == spot ? 1.12 : 1)
         .animation(TileMotion.lift, value: target == spot)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { placed(spot, $0) }
-        .help(isHere ? "Open " + label : "Up to " + label)
-        .accessibilityLabel(label)
-        .accessibilityHint(isHere ? "Opens it to edit" : "Moves up to it")
-        .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 }
 

@@ -6,8 +6,8 @@ import SwiftData
 // later, out a level, into the tile before, and Move To (the whole outline in a sheet). Tap a tile to zoom
 // into its item: the page moves into the tile until it fills the page, and the pieces that were drawn inside it are
 // now the tiles, in the same arrangement, each in a color of its own and with its own pieces inside (ConsoleZoom.swift). The item sits
-// above them as its own row (to read, edit, hand to the AI). Back out with a swipe left or a pinch, as anywhere.
-// An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
+// above them as its own card, its controls on show and its text and notes typed in where they are. Back out with a swipe left or a pinch, as anywhere.
+// A new item (or Rename in a tile's menu) is typed in its own tile (TileTitleField.swift).
 // Drag a tile to put it somewhere else among the tiles (rest it on another tile's edge: the others make room; it
 // settles into place when let go), or onto the middle of another tile to put it inside that tile's item (the tile
 // shows a ring; let go and the item becomes that item's last child), and drag its bottom-right corner to make it
@@ -86,6 +86,8 @@ struct ConsoleTile: View {
     var info = ConsoleTileInfo()
     /// The people tagged on the item: their avatars at the start of the bottom row.
     var people: [Person] = []
+    /// The field the title is being typed in, in the title's place (see `TileTitleField`).
+    var editor: AnyView? = nil
     @Environment(\.colorScheme) private var scheme
 
     /// The text sizes, the same on every tile whatever its size: the title, the status marks, the rest of the bottom row.
@@ -107,9 +109,10 @@ struct ConsoleTile: View {
         let outline = ConsoleTileShape.outline(radii)
         VStack(alignment: .leading, spacing: 3) {
             // The title starts at the top of every tile, whatever else is on it, so titles line up across the grid.
-            Text(title.isEmpty ? "Untitled" : title)
+            Group {
+                if let editor { editor } else { Text(title.isEmpty ? "Untitled" : title).strikethrough(done) }
+            }
                 .font(Appearance.shared.font.font(Self.titleStyle, weight: .bold))
-                .strikethrough(done)
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -157,10 +160,10 @@ struct ConsoleTile: View {
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
         .clipShape(outline)
         .contentShape(outline)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: editor == nil ? .ignore : .contain)
         .accessibilityLabel(accessibilityText)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
+        .accessibilityAddTraits(editor == nil ? .isButton : [])
+        .accessibilityHint(editor != nil ? "" : count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
 
     private var onPage: Bool { page != nil }
