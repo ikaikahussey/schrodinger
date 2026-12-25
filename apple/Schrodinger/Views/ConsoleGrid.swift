@@ -591,6 +591,11 @@ struct MovePicker: View {
 
 /// The arithmetic of dragging a tile to a new place among the tiles, and of dragging its corner to resize it.
 enum TileArrange {
+    /// The step of the path under `point`, a little outside its edges included (the steps are small), or nil.
+    static func pathDrop(at point: CGPoint, steps: [PathDrop], frames: [PathDrop: CGRect]) -> PathDrop? {
+        steps.first { frames[$0]?.insetBy(dx: -3, dy: -3).contains(point) == true }
+    }
+
     /// Mosaic gap between tiles (MosaicLayout's spacing).
     static let spacing: CGFloat = 8
     /// The largest span a tile can be dragged to (MosaicLayout still keeps it within the grid's columns).
@@ -721,6 +726,8 @@ final class TileSizes {
 struct TileDragState: Equatable {
     let id: UUID
     let start: CGRect
+    /// Where on the tile it was picked up.
+    var grab: CGPoint = .zero
     var translation: CGSize = .zero
     var order: [UUID]
     /// Picked up (scaled up, with a shadow); false while it is set down.
@@ -729,6 +736,10 @@ struct TileDragState: Equatable {
     var landing: CGRect? = nil
     /// The tile it would go into if dropped now (its center is over that tile's middle).
     var into: UUID? = nil
+    /// The step of the path above the grid it would go to if dropped now (the finger or pointer is on it).
+    var path: PathDrop? = nil
+    /// Where the finger or pointer is, in the grid.
+    var pointer: CGPoint { CGPoint(x: start.minX + grab.x + translation.width, y: start.minY + grab.y + translation.height) }
     /// The tile whose edge its center is resting on: the tiles make room once it has rested there a moment.
     var beside: UUID? = nil
 }
@@ -764,6 +775,14 @@ struct TileSlot: View {
             .background(Color.ink.opacity(0.05), in: outline)
             .accessibilityHidden(true)
     }
+}
+
+/// A step of the path above the grid, as a place to drop a tile: the top level, or an item.
+enum PathDrop: Hashable {
+    case top
+    case item(UUID)
+    /// The item the dropped one goes under (nil: the top level).
+    var parentID: UUID? { if case .item(let id) = self { id } else { nil } }
 }
 
 /// On the tile a dragged tile would go into: a ring just inside its edge and a mark in its middle.
@@ -815,7 +834,8 @@ struct TileResizeGrip: View {
 struct TilePan: ViewModifier {
     var touch: Bool
     var first = false
-    let began: () -> Void
+    /// The drag has started; where on the view it did.
+    let began: (CGPoint) -> Void
     let changed: (CGSize) -> Void
     let ended: (Bool) -> Void
     #if os(macOS)
@@ -835,7 +855,7 @@ struct TilePan: ViewModifier {
         #else
         let drag = DragGesture(minimumDistance: 6)
             .onChanged { v in
-                if !active { active = true; began() }
+                if !active { active = true; began(v.startLocation) }
                 changed(v.translation)
             }
             .onEnded { _ in

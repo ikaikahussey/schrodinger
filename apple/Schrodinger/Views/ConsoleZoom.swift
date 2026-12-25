@@ -162,6 +162,12 @@ struct ConsolePath: View {
     let go: (UUID?) -> Void
     /// Open the item on screen, or close it.
     let edit: () -> Void
+    /// The step a dragged tile would go to if let go now: ringed, a little bigger.
+    var target: PathDrop? = nil
+    /// Reports where each step is, in `space`.
+    var placed: (PathDrop, CGRect) -> Void = { _, _ in }
+    /// The coordinate space of the path and the grid under it.
+    nonisolated static let space = "consoleGrid"
 
     var body: some View {
         let here = steps.firstIndex { $0.id == current } ?? -1
@@ -187,6 +193,7 @@ struct ConsolePath: View {
     /// One step, in its item's color: solid for the one on screen, tinted for those above it.
     private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
         let isHere = i == here
+        let spot: PathDrop = id.map { PathDrop.item($0) } ?? .top
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)   // a capsule, on one line
         return Button { if isHere { edit() } else { go(id) } } label: {
             content()
@@ -198,6 +205,10 @@ struct ConsolePath: View {
                 .contentShape(shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())
+        .overlay { if target == spot { shape.strokeBorder(Color.ink, lineWidth: 3).allowsHitTesting(false) } }
+        .scaleEffect(target == spot ? 1.12 : 1)
+        .animation(TileMotion.lift, value: target == spot)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { placed(spot, $0) }
         .help(isHere ? "Open " + label : "Up to " + label)
         .accessibilityLabel(label)
         .accessibilityHint(isHere ? "Opens it to edit" : "Moves up to it")
