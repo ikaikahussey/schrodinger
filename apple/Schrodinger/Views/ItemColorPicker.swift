@@ -8,21 +8,39 @@ struct ItemColorPicker: View {
     let picked: Int?
     let onPick: (Int?) -> Void
 
-    private static let columns = Array(repeating: GridItem(.fixed(44), spacing: 4), count: 4)
+    /// The swatches' rows: one for up to five colors, two for up to ten (split evenly), five to a row beyond that. Low
+    /// and wide, so the box fits beside a button near the top of the screen.
+    nonisolated static func rows(_ places: [Int]) -> [[Int]] {
+        let across = places.count <= 5 ? 5 : min(5, (places.count + 1) / 2)
+        return stride(from: 0, to: places.count, by: across).map { Array(places[$0..<min($0 + across, places.count)]) }
+    }
 
     var body: some View {
         // Reading a deleted model traps; the box can render once more after the item goes.
-        if node.isDeleted || node.modelContext == nil { EmptyView() } else { content }
+        if node.isDeleted || node.modelContext == nil { EmptyView() } else {
+            // Room for all of it: as it is. Less (the keyboard is up, a short screen): it scrolls, never cut off.
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
+            }
+        }
     }
 
     private var content: some View {
         let look = Appearance.shared
         let current = picked.map { look.paletteChoice(for: $0) }
+        let rows = Self.rows(look.paletteChoices)
+        let across = rows.map(\.count).max() ?? 0
         return VStack(spacing: 8) {
-            LazyVGrid(columns: Self.columns, spacing: 4) {
-                ForEach(Array(look.paletteChoices.enumerated()), id: \.element) { i, place in
-                    swatch(look.itemColor(depth: 0, state: node.isProject ? .todo : node.state, assignee: node.isProject ? .human : node.assignee, picked: place),
-                           on: current == place, label: "Color \(i + 1)") { onPick(place) }
+            // Not a lazy grid: the box takes its size from its content before a lazy one has drawn its rows.
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(rows, id: \.self) { row in
+                    HStack(spacing: 4) {
+                        ForEach(row, id: \.self) { place in
+                            swatch(look.itemColor(depth: 0, state: node.isProject ? .todo : node.state, assignee: node.isProject ? .human : node.assignee, picked: place),
+                                   on: current == place, label: "Color \(place + 1)") { onPick(place) }
+                        }
+                    }
                 }
             }
             Button { onPick(nil) } label: {
@@ -37,7 +55,7 @@ struct ItemColorPicker: View {
             .help("The color of the item's place in the outline")
             .accessibilityAddTraits(picked == nil ? .isSelected : [])
         }
-        .frame(width: 188)
+        .frame(width: max(188, CGFloat(across) * 48 - 4))
         .padding(12)
     }
 

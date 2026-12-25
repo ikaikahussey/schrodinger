@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // To-do items. An item is an outline entry until it is made a to-do (the target button in its controls). A to-do has a
 // check box wherever it is shown, and may have a date. Only a checked box makes an item done.
@@ -68,6 +69,25 @@ extension Store {
         guard n.isTodo, n.isChecked != on else { return false }
         update(n, detail: (on ? Self.checkedDetail : Self.uncheckedDetail) + (place.isEmpty ? "" : " " + place)) { $0.state = on ? .done : .todo }
         return true
+    }
+
+    /// Early versions stored "todo" on every new item, so many items carry it that nobody made a to-do. They become
+    /// ordinary items. Kept: an item with a date, and one that was made a to-do on purpose (its activity says so).
+    /// Not logged, and the items do not count as edited: it was never a choice. Run once, at launch.
+    @discardableResult
+    func clearUnchosenTodos() -> Int {
+        let marked = allNodes().filter { $0.due == nil && $0.state != .done && TaskState.isTodo(stored: $0.stateRaw) }
+        guard !marked.isEmpty else { return 0 }
+        let entries = (try? ctx.fetch(FetchDescriptor<ActivityEntry>())) ?? []
+        let chosen = Set(entries.filter { Self.choseTodo($0.detail) }.map(\.nodeID))
+        let unchosen = marked.filter { !chosen.contains($0.id) }
+        for n in unchosen { n.stateRaw = n.state == .todo ? TaskState.unset.rawValue : n.state.stored(todo: false) }
+        if !unchosen.isEmpty { save() }
+        return unchosen.count
+    }
+    /// The activity line of an item being made a to-do (the target, `#todo`), or of its box being used.
+    private static func choseTodo(_ detail: String) -> Bool {
+        detail == "made a to-do" || detail.hasPrefix(checkedDetail) || detail.hasPrefix(uncheckedDetail) || detail.contains("state: none → todo")
     }
 
     /// Top-level items had no check box in the app, but the widget could mark them done, and only the widget showed
