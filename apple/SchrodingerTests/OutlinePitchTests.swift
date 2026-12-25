@@ -86,11 +86,19 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertNil(XyloKeyboard.hit(CGPoint(x: 50, y: 300), in: keys))
     }
 
-    /// Console: the focused item shows as a card (notes, attachments on show) until it is opened to edit.
-    func testFocusCardShowsOnlyWhileClosed() {
-        XCTAssertTrue(NodeRow.showsFocusCard(focusCard: true, open: false))
-        XCTAssertFalse(NodeRow.showsFocusCard(focusCard: true, open: true))
-        XCTAssertFalse(NodeRow.showsFocusCard(focusCard: false, open: false))
+    /// The item focused on always shows its Control Strip; another item, only while it is open or typed in.
+    func testControlStripShowsOnTheItemFocusedOn() {
+        XCTAssertTrue(NodeRow.showsControls(infoOpen: false, typing: false, focusedOn: true))
+        XCTAssertTrue(NodeRow.showsControls(infoOpen: true, typing: false, focusedOn: false))
+        XCTAssertTrue(NodeRow.showsControls(infoOpen: false, typing: true, focusedOn: false))
+        XCTAssertFalse(NodeRow.showsControls(infoOpen: false, typing: false, focusedOn: false))
+    }
+
+    /// The strip's checkmark: on the item focused on, only while there is typing to finish.
+    func testDoneShowsOnlyWhenThereIsSomethingToEnd() {
+        XCTAssertFalse(NodeRow.showsDone(typing: false, focusedOn: true))
+        XCTAssertTrue(NodeRow.showsDone(typing: true, focusedOn: true))
+        XCTAssertTrue(NodeRow.showsDone(typing: false, focusedOn: false))
     }
 
     /// Console: the tiles under a focused item start further in than its header's edge, inside the item's page.

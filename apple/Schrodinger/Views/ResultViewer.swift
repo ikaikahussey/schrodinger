@@ -151,7 +151,7 @@ struct ResultViewer: View {
     /// Back to the outline, at one item: the outline shows it and opens its field.
     private func go(to id: UUID) { sel.resultID = nil; sel.open(id) }
     /// A breadcrumb: back to the outline zoomed into that item (the result's own item also opens its field).
-    private func crumbTapped(_ id: UUID) { sel.resultID = nil; sel.goTo(id, open: id == nodeID) }
+    private func crumbTapped(_ id: UUID) { sel.resultID = nil; sel.goTo(id) }
 
     /// The item's parents, outermost first, then the item.
     private func path(_ node: Node?) -> [Node] {
