@@ -1564,13 +1564,13 @@ struct OutlineView: View {
         VStack(alignment: .leading, spacing: 10) {
             // The path: up to any item above, or back down to where the page was.
             if !trail.isEmpty {
-                consolePath(trail, zoomed: zoomed, roots: roots)
+                consolePath(trail, zoomed: zoomed, kids: kids)
                     .padding(.leading, Self.gridIndent)
                     .transition(.opacity)
                     .zIndex(1)
             }
             if let z = zoomed {
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, roots: roots))
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
@@ -1581,7 +1581,7 @@ struct OutlineView: View {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
             ZStack(alignment: .topLeading) {
-                consoleLevel(zoomed: zoomed, items: items, roots: roots, kids: kids, files: files, links: links)
+                consoleLevel(zoomed: zoomed, items: items, kids: kids, files: files, links: links)
                     .id("level-\(zoomed?.id.uuidString ?? "top")")
                     .transition(ConsoleZoomTransition(camera: camera, level: zoomed?.id))
                     .zIndex(Double(zoomBase + level))
@@ -1610,8 +1610,8 @@ struct OutlineView: View {
     }
 
     /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
-    /// tile, in the same arrangement, on a page of the tile's shape and color.
-    private func consoleLevel(zoomed: Node?, items: [Node], roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> some View {
+    /// tile, in the same arrangement, on a page of the tile's shape and color, each now in a color of its own.
+    private func consoleLevel(zoomed: Node?, items: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> some View {
         // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
         // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
         // the tile itself floats over the grid under the pointer.
@@ -1624,7 +1624,8 @@ struct OutlineView: View {
         let shown = order.compactMap { byID[$0] }
         let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
         let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
-        let page: Color? = zoomed.map { pageColor($0, roots: roots) }
+        let page: Color? = zoomed.map { pageColor($0, kids: kids) }
+        let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
         let units: [CGRect] = page == nil ? [] : ConsoleDepth.arrange(weights, aspect: ConsoleDepth.aspect(weights: weights, width: consoleWidth))
         let corners: [UUID: TileNest.Radii] = Dictionary(zip(shown, units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
@@ -1632,7 +1633,7 @@ struct OutlineView: View {
             : shape == .tessellation ? AnyLayout(TreemapLayout()) : AnyLayout(MosaicLayout())
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
-                placedTile(n, index: i, kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
+                placedTile(n, fill: tileColor(n, slot: childSlot(of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
             }
         }
         .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
@@ -1643,7 +1644,7 @@ struct OutlineView: View {
         .background { if let page { shape.outline.fill(page.opacity(TileNest.opacity)) } }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
-            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, index: t.offset, drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
+            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
         }
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
@@ -1651,12 +1652,12 @@ struct OutlineView: View {
     }
 
     /// A tile in its place in the level: its size for the layout, its frame for drags and the zoom.
-    private func placedTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?, order: [UUID], most: Int) -> some View {
+    private func placedTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?, order: [UUID], most: Int) -> some View {
         let span = tileSpan(n.id, kids: kids, most: most)
         let weight = Treemap.weight(count: Self.childCount(of: n.id, kids: kids)) * tileWeight(n.id)
         // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
         let lifted = tileDrag?.id == n.id
-        return consoleTile(n, index: index, kids: kids, info: info, span: span, shape: shape, radii: radii, page: page, order: order, most: most)
+        return consoleTile(n, fill: fill, kids: kids, info: info, span: span, shape: shape, radii: radii, page: page, order: order, most: most)
             .opacity(lifted ? 0 : 1)
             .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(radii ?? shape.radii)) } }
             .layoutValue(key: TileSpanKey.self, value: span)
@@ -1664,12 +1665,12 @@ struct OutlineView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
     }
 
-    /// The header's path as drawn: colored as the top-level item it is in.
-    private func consolePath(_ trail: [UUID], zoomed: Node?, roots: [Node]) -> some View {
-        let steps: [ConsolePath.Step] = trail.map { ConsolePath.Step(id: $0, title: store.node($0)?.title ?? "") }
-        let top: Node? = trail.first.flatMap { store.node($0) }
-        let fill: Color = top.map { pageColor($0, roots: roots) } ?? Color.ink
-        return ConsolePath(steps: steps, current: zoomed?.id, fill: fill, go: { id in if !tileGestureActive { zoom(to: id) } })
+    /// The header's path as drawn: each step in its item's own color.
+    private func consolePath(_ trail: [UUID], zoomed: Node?, kids: [UUID?: [Node]]) -> some View {
+        let steps: [ConsolePath.Step] = trail.compactMap { id in
+            store.node(id).map { ConsolePath.Step(id: id, title: $0.title, color: pageColor($0, kids: kids)) }
+        }
+        return ConsolePath(steps: steps, current: zoomed?.id, go: { id in if !tileGestureActive { zoom(to: id) } })
     }
 
     /// The header's path with `id` on screen: the furthest path the page has been down, while `id` is on it and its
@@ -1686,15 +1687,28 @@ struct OutlineView: View {
         return ConsolePath.trail(old, movingTo: path)
     }
 
-    /// The color of a zoomed item's page: that of the top-level tile it is in, all the way down, as drawn there.
-    private func pageColor(_ z: Node, roots: [Node]) -> Color {
-        var top = z
-        for _ in 0..<64 { guard let id = top.parentID, let up = store.node(id) else { break }; top = up }
-        return tileColor(top, index: roots.firstIndex { $0.id == top.id } ?? 0)
+    /// The color of a zoomed item's page: the item's own, as its tile had on the level above.
+    private func pageColor(_ z: Node, kids: [UUID?: [Node]]) -> Color { tileColor(z, slot: colorSlot(z, kids: kids)) }
+
+    /// Which of the scheme's colors an item has in the Console, the same as a tile and as a page. At the top level,
+    /// by position; below, by position too, counted on from its parent's, so an item's tiles are an assortment and
+    /// none has the color of the page it is on.
+    private func colorSlot(_ n: Node, kids: [UUID?: [Node]]) -> Int {
+        var path: [Node] = [n]
+        while let id = path[0].parentID, let up = store.node(id), path.count < 64 { path.insert(up, at: 0) }
+        var slot: Int? = nil
+        for x in path {
+            let index = kids[x.parentID]?.firstIndex { $0.id == x.id } ?? 0
+            slot = childSlot(of: slot, index: index)
+        }
+        return slot ?? 0
     }
-    /// A tile's own color at the top level: by its position, strength by status, darkness by holder.
-    private func tileColor(_ n: Node, index: Int) -> Color {
-        look.itemColor(depth: index, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
+    private func childSlot(of parent: Int?, index: Int) -> Int {
+        ConsoleDepth.colorSlot(parent: parent, index: index, colors: look.contextCount)
+    }
+    /// A tile's color: the scheme's color for its slot, strength by status, darkness by holder.
+    private func tileColor(_ n: Node, slot: Int) -> Color {
+        look.itemColor(depth: slot, state: n.isProject ? .todo : n.state, assignee: n.isProject ? .human : n.assignee)
     }
 
     /// Two fingers on the grid: spread on a tile to move into it, pinch to move out a level.
@@ -1738,14 +1752,12 @@ struct OutlineView: View {
         camera.set(outer: outer, inner: inner, near: page(inner), far: far)
     }
 
-    /// One tile. At the top level its color cycles through the theme's colors by position (so neighbours differ), with
-    /// the outline's strength by status and darkness by holder; on a zoomed item's page it is the page's (`page`).
-    private func consoleTile(_ n: Node, index: Int, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
-        let fill = page ?? tileColor(n, index: index)
+    /// One tile, in its color (`fill`, see `tileColor`). `page`: the color of the zoomed item's page it is on, if any.
+    private func consoleTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
         let done = !n.isProject && n.state == .done
         let grip = hoveredTile == n.id || tileResize?.id == n.id
         return Button { if !tileGestureActive { zoom(to: n.id) } } label: {
-            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, onPage: page != nil, info: info,
+            ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, page: page, info: info,
                         people: peopleDirectory.people(on: n))
         }
         .buttonStyle(ConsoleTileButtonStyle())
@@ -1831,11 +1843,10 @@ struct OutlineView: View {
 
     /// The dragged tile, over the grid: it follows the pointer, lifted (a little bigger, with a shadow), and settles
     /// into its slot when let go.
-    private func floatingTile(_ n: Node, index: Int, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?) -> some View {
-        let fill = page ?? tileColor(n, index: index)
+    private func floatingTile(_ n: Node, fill: Color, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?) -> some View {
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
         return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: !n.isProject && n.state == .done,
-                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, radii: radii, onPage: page != nil, info: info,
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, radii: radii, page: page, info: info,
                            people: peopleDirectory.people(on: n))
             .frame(width: frame.width, height: frame.height)
             .scaleEffect(d.lifted ? 1.05 : 1)

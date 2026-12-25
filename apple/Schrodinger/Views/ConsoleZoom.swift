@@ -152,11 +152,11 @@ struct ConsolePath: View {
     struct Step: Identifiable, Equatable {
         let id: UUID
         let title: String
+        var color = Color.ink
     }
     let steps: [Step]
     /// The item on screen (nil: the whole outline).
     let current: UUID?
-    let fill: Color
     let go: (UUID?) -> Void
 
     /// The path to show after moving to the item at the end of `path`: the old one while `path` is part of it (moving
@@ -168,10 +168,10 @@ struct ConsolePath: View {
     var body: some View {
         let here = steps.firstIndex { $0.id == current } ?? -1
         WrapLayout(spacing: 6) {
-            crumb(at: -1, here: here, id: nil, label: "Whole outline") { Image(systemName: "square.grid.2x2.fill") }
+            crumb(at: -1, here: here, id: nil, fill: Color.ink, label: "Whole outline") { Image(systemName: "square.grid.2x2.fill") }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 let name = step.title.isEmpty ? "Untitled" : step.title
-                crumb(at: i, here: here, id: step.id, label: name) {
+                crumb(at: i, here: here, id: step.id, fill: step.color, label: name) {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
                         Text(name).lineLimit(1).truncationMode(.tail)
@@ -184,17 +184,17 @@ struct ConsolePath: View {
         .accessibilityLabel("Path")
     }
 
-    /// One step: solid for the one on screen, tinted for those above it, an outline for those below.
-    private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, label: String, @ViewBuilder content: () -> Label) -> some View {
+    /// One step, in its item's color: solid for the one on screen, tinted for those above it, an outline for those below.
+    private func crumb<Label: View>(at i: Int, here: Int, id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
         let isHere = i == here, below = i > here
         return Button { if !isHere { go(id) } } label: {
             content()
                 .font(PanelPalette.label(.subheadline))
-                .foregroundStyle(isHere ? PanelPalette.text(on: fill) : Color.ink.opacity(below ? 0.55 : 1))
+                .foregroundStyle(isHere ? (id == nil ? Color.canvas : PanelPalette.text(on: fill)) : Color.ink.opacity(below ? 0.55 : 1))
                 .padding(.horizontal, 12)
                 .frame(minWidth: 40, minHeight: 34)
-                .background { Capsule().fill(fill.opacity(isHere ? 1 : below ? 0 : 0.35)) }
-                .overlay { if below { Capsule().strokeBorder(Color.ink.opacity(0.25), lineWidth: 1) } }
+                .background { Capsule().fill(fill.opacity(isHere ? 1 : below ? 0 : id == nil ? 0.15 : 0.4)) }
+                .overlay { if below { Capsule().strokeBorder(fill.opacity(0.7), lineWidth: 1.5) } }
                 .contentShape(Capsule())
         }
         .buttonStyle(ConsoleTileButtonStyle())

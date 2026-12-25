@@ -83,6 +83,20 @@ final class ConsoleDepthTests: XCTestCase {
         XCTAssertEqual(r.size, CGSize(width: 96, height: 66))
     }
 
+    /// On an item's page the tiles are an assortment: neighbours differ, and none has the page's color.
+    func testColorsAreAnAssortment() {
+        XCTAssertEqual((0..<4).map { ConsoleDepth.colorSlot(parent: nil, index: $0, colors: 6) }, [0, 1, 2, 3])
+        for colors in [6, 8] {
+            for parent in 0..<20 {
+                let slots = (0..<13).map { ConsoleDepth.colorSlot(parent: parent, index: $0, colors: colors) % colors }
+                XCTAssertFalse(slots.contains(parent % colors))
+                XCTAssertEqual(Set(slots).count, colors - 1)
+                for (a, b) in zip(slots, slots.dropFirst()) { XCTAssertNotEqual(a, b) }
+            }
+        }
+        XCTAssertEqual(ConsoleDepth.colorSlot(parent: 3, index: 5, colors: 1), 3)
+    }
+
     /// Pieces in the corners of the page follow its curve; the rest have small corners.
     func testCorners() {
         let page = TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)

@@ -5,7 +5,7 @@ import SwiftData
 // level as a grid of tiles, not a list. The Move button in the nav column puts Move controls on each tile: earlier,
 // later, out a level, into the tile before, and Move To (the whole outline in a sheet). Tap a tile to zoom
 // into its item: the page moves into the tile until it fills the page, and the pieces that were drawn inside it are
-// now the tiles, in the same arrangement and color, each with its own pieces inside (ConsoleZoom.swift). The item sits
+// now the tiles, in the same arrangement, each in a color of its own and with its own pieces inside (ConsoleZoom.swift). The item sits
 // above them as its own row (to read, edit, hand to the AI). Back out with a swipe left or a pinch, as anywhere.
 // An item being typed in or open shows as a full row above the tiles, so it can be edited; a new item does too.
 // Drag a tile to put it somewhere else among the tiles (rest it on another tile's edge: the others make room; it
@@ -78,8 +78,8 @@ struct ConsoleTile: View {
     var shape: ConsoleTileShape = .rounded
     /// The tile's corners, when it is a piece of a zoomed item's page (nil: the tile shape's own).
     var radii: TileNest.Radii? = nil
-    /// The tile is a piece of a zoomed item's page: it lies on the page's own layer of the same color.
-    var onPage = false
+    /// The color of the zoomed item's page the tile is a piece of, which it lies on (nil: it lies on the canvas).
+    var page: Color? = nil
     var info = ConsoleTileInfo()
     /// The people tagged on the item: their avatars at the start of the bottom row.
     var people: [Person] = []
@@ -98,7 +98,7 @@ struct ConsoleTile: View {
 
     var body: some View {
         // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
-        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark))
+        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark, over: page))
         let small = span < 2
         let radii = self.radii ?? shape.radii
         let outline = ConsoleTileShape.outline(radii)
@@ -160,8 +160,9 @@ struct ConsoleTile: View {
         .accessibilityHint(count > 0 ? "Opens it and shows the items under it" : "Opens it")
     }
 
-    /// How many layers of the color lie under most of the tile's text: the page's, the tile's and its pieces'.
-    private var layers: Int { max(1, (onPage ? 1 : 0) + (onPage && done ? 0 : 1) + (info.nest.isEmpty ? 0 : 1)) }
+    private var onPage: Bool { page != nil }
+    /// How many layers of the tile's color lie under most of its text: the tile's and its pieces'.
+    private var layers: Int { (onPage && done ? 0 : 1) + (info.nest.isEmpty ? 0 : 1) }
 
     /// Your turn, a status, the AI, done: in the bottom row, so they never move the title.
     private var marks: some View {
@@ -251,15 +252,16 @@ extension TileNest {
         (kids[id] ?? []).map { Treemap.weight(count: kids[$0.id]?.count ?? 0) * scale($0.id) }
     }
 
-    /// The color `layers` of `fill` at `opacity` make laid over the page (white, or black in dark mode).
-    static func composite(_ fill: Color, layers: Int, dark: Bool) -> Color {
+    /// The color `layers` of `fill` at `opacity` make laid over the canvas (white, or black in dark mode), or over a
+    /// zoomed item's page of the color `page`.
+    static func composite(_ fill: Color, layers: Int, dark: Bool, over page: Color? = nil) -> Color {
         var env = EnvironmentValues()
         env.colorScheme = dark ? .dark : .light
         let r = fill.resolve(in: env)
-        let a = 1 - pow(1 - opacity * Double(r.opacity), Double(max(1, layers)))
-        let bg: Double = dark ? 0 : 1
-        func mix(_ c: Float) -> Double { Double(c) * a + bg * (1 - a) }
-        return Color(red: mix(r.red), green: mix(r.green), blue: mix(r.blue))
+        let a = 1 - pow(1 - opacity * Double(r.opacity), Double(max(0, layers)))
+        let under = (page.map { composite($0, layers: 1, dark: dark) } ?? (dark ? Color.black : Color.white)).resolve(in: env)
+        func mix(_ c: Float, _ bg: Float) -> Double { Double(c) * a + Double(bg) * (1 - a) }
+        return Color(red: mix(r.red, under.red), green: mix(r.green, under.green), blue: mix(r.blue, under.blue))
     }
 }
 

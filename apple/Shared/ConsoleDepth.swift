@@ -68,6 +68,13 @@ enum ConsoleDepth {
                       width: mix(far.width, near.width), height: mix(far.height, near.height))
     }
 
+    /// Which of a scheme's `colors` the item at `index` under an item with color `parent` takes (nil: a top-level
+    /// item). Neighbours differ, and none has its parent's color.
+    static func colorSlot(parent: Int?, index: Int, colors: Int) -> Int {
+        guard let parent else { return index }
+        return colors > 1 ? parent + 1 + index % (colors - 1) : parent
+    }
+
     /// 0 up to `a`, 1 from `b` on, eased between.
     static func ease(_ u: CGFloat, from a: CGFloat, to b: CGFloat) -> CGFloat {
         let x = min(1, max(0, (u - a) / (b - a)))

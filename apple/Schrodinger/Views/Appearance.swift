@@ -238,6 +238,8 @@ final class Appearance {
         if palette == .custom, let c = customSelected { return Color(c) }
         return contextColor(1)
     }
+    /// How many colors the scheme has before they repeat.
+    var contextCount: Int { current.contexts.count }
     func contextColor(_ index: Int) -> Color {
         let c = current.contexts
         return c.isEmpty ? .primary : c[((index % c.count) + c.count) % c.count]
