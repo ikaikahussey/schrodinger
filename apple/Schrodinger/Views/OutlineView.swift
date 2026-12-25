@@ -388,10 +388,14 @@ struct OutlineView: View {
     @ViewBuilder
     private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
+            let grid = Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp)
+            if grid || zoomed != nil {
                 // Console display mode: the current level as a grid of tiles (ConsoleGrid.swift).
                 // It moves between levels itself (ConsoleZoom.swift).
-                consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+                // Inside an item, the Outline is drawn here too: the path and the title card are the same views in
+                // both modes, so switching mode leaves them where they are and only what is under the item changes.
+                consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, grid: grid, history: history)
+                    .transition(grid || zoomed == nil ? AnyTransition.opacity : AnyTransition(BalloonTransition(balloon: balloon)))
             } else {
                 listRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
@@ -401,27 +405,35 @@ struct OutlineView: View {
         quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
     }
 
-    /// The outline as a list: the zoomed item and everything under it, or every top-level item.
+    /// The outline as a list, at the top level: every top-level item. (Inside an item, see `consoleGrid`.)
     private func listRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let z = zoomed {
-                // Zoomed in: the same header as the Console grid has, the path (the items above this one) and the
-                // item's title card. Only what is under the item differs: here its rows, one level in, there its tiles.
-                VStack(alignment: .leading, spacing: 10) {
-                    consolePath(path(to: z.id), zoomed: z, kids: kids)
-                        .padding(.leading, Self.gridIndent)
-                    nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active, focusCard: true)
-                }
-                .padding(.top, 6)
-            } else {
-                ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
-                // Deleted top-level items, after the current ones.
-                if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
-            }
+            ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
+            // Deleted top-level items, after the current ones.
+            if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
         }
-        .id(zoomID)
         // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
         .transition(BalloonTransition(balloon: balloon))
+    }
+
+    /// The rows under a zoomed item, one level in: what the Outline shows where the Console shows tiles.
+    @ViewBuilder
+    private func childRows(of z: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?, active: Bool) -> some View {
+        let children = kids[z.id] ?? []
+        let rail = [pageColor(z, kids: kids)]
+        VStack(alignment: .leading, spacing: 0) {
+            if let h = history {
+                // Deleted items sit among the current ones, where they were.
+                ForEach(h.entries(under: z.id, children: children)) { e in
+                    switch e {
+                    case .node(let c): nodeTree(c, depth: 1, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: h, trail: rail, context: look.contextColor(0), active: active)
+                    case .tomb(let t): tombTree(t, depth: 1, history: h, trail: rail)
+                    }
+                }
+            } else {
+                ForEach(children) { c in nodeTree(c, depth: 1, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: rail, context: look.contextColor(0), active: active) }
+            }
+        }
     }
 
     /// What is fixed above the outline: the filter's title and the History bar. (The nav is at the bottom right,
@@ -653,6 +665,7 @@ struct OutlineView: View {
     private func show(_ mode: DisplayMode) {
         finishTyping()
         if harp { setHarp(false) }
+        camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
         withAnimation(.snappy(duration: 0.3)) {
             if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
             look.displayMode = mode
@@ -1628,7 +1641,9 @@ struct OutlineView: View {
 
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
     /// as tiles. Tap a tile to move into it. A new item is typed in its own tile.
-    @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
+    /// `grid` false (the Outline, inside an item): the same path and title card, with the item's rows under them in
+    /// place of the tiles. Switching mode swaps only that part.
+    @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], grid: Bool = true, history: OutlineHistory? = nil) -> some View {
         let items = zoomed.map { kids[$0.id] ?? [] } ?? roots
         let level = zoomed == nil ? 0 : 1
         // Paused and archived projects don't run.
@@ -1644,11 +1659,17 @@ struct OutlineView: View {
             }
             if let z = zoomed {
                 // The item's own card: its title, then its date, notes and files. The path above stops at its parent.
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
             }
+            if !grid, let z = zoomed {
+                // The Outline: the item's rows.
+                childRows(of: z, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, active: zoomActive ?? true)
+                    .id("rows-\(z.id)")
+                    .transition(Self.modeSwap)
+            } else {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
             ZStack(alignment: .topLeading) {
@@ -1672,6 +1693,8 @@ struct OutlineView: View {
             .modifier(ConsolePinch { spread, at in consolePinched(spread: spread, at: at) })
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(ConsolePath.space)).origin } action: { gridOrigin = $0 }
             .padding(.leading, Self.gridIndent)
+            .transition(Self.modeSwap)
+            }
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1684,8 +1707,13 @@ struct OutlineView: View {
         .coordinateSpace(name: ConsolePath.space)
         .padding(.top, 6)
         // Coming from the list with a row open: a tile has no open state, so nothing is left marked as open.
-        .onAppear { if let id = sel.infoID, isTile(id) { sel.infoID = nil } }
+        .onAppear { if grid, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
+        .onChange(of: grid) { _, tiles in if tiles, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
     }
+
+    /// Outline to Console and back, inside an item: what is under the item fades and settles into place. The path,
+    /// the title card, the screen's color and the nav are the same in both modes and don't move.
+    static var modeSwap: AnyTransition { .opacity.combined(with: .scale(scale: 0.97, anchor: .top)) }
 
     /// The height left on screen for a level's tiles, under the path and the title card.
     private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
