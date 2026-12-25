@@ -168,13 +168,21 @@ struct OutlineView: View {
     /// Items in review (the AI returned a result the owner has not approved yet), newest first. The same set as the
     /// Review filter.
     private var toReview: [Node] { ReviewBox.items(in: all) }
-    /// Behind everything: the page color. In the Console grid, inside an item, the whole screen takes that item's
-    /// color, as its tile had on the level above (the same translucent layer over the page color).
+    /// Behind everything: the page color. In the Console grid, inside an item, the whole screen is the color the
+    /// item's tile had on the level above: the page color, then one translucent layer for each item from the top
+    /// level down to this one, exactly as the tiles were laid over one another on the way in. The nav column keeps
+    /// a block of the page color down the right edge, so its buttons never sit on an item's color.
     private var pageBackdrop: some View {
-        let z = gridShown ? zoomID.flatMap { store.node($0) } : nil
-        return ZStack {
+        let kids = childrenMap
+        let layers: [Node] = gridShown ? path(to: zoomID).compactMap { store.node($0) } : []
+        return ZStack(alignment: .trailing) {
             Color.canvas
-            if let z { pageColor(z, kids: childrenMap).opacity(TileNest.opacity).transition(.opacity) }
+            ForEach(layers) { n in pageColor(n, kids: kids).opacity(TileNest.opacity).transition(.opacity) }
+            if !layers.isEmpty {
+                Color.canvas
+                    .frame(width: Self.hasSideStrip(sideStrip) ? sideStrip : Self.navColumnWidth + 8)
+                    .transition(.opacity)
+            }
         }
         .ignoresSafeArea()
     }
