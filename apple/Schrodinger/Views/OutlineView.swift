@@ -170,22 +170,21 @@ struct OutlineView: View {
     private var toReview: [Node] { ReviewBox.items(in: all) }
     /// Behind everything: the page color. In the Console grid, inside an item, the whole screen is the color the
     /// item's tile had on the level above: the page color, then one translucent layer for each item from the top
-    /// level down to this one, exactly as the tiles were laid over one another on the way in. The nav column keeps
-    /// a block of the page color down the right edge, so its buttons never sit on an item's color.
+    /// level down to this one, exactly as the tiles were laid over one another on the way in. The nav's
+    /// buttons are one color in Console (`nav`), so they read on any item's color.
     private var pageBackdrop: some View {
         let kids = childrenMap
         let layers: [Node] = gridShown ? path(to: zoomID).compactMap { store.node($0) } : []
-        return ZStack(alignment: .trailing) {
+        return ZStack {
             Color.canvas
             ForEach(layers) { n in pageColor(n, kids: kids).opacity(TileNest.opacity).transition(.opacity) }
-            if !layers.isEmpty {
-                Color.canvas
-                    .frame(width: Self.hasSideStrip(sideStrip) ? sideStrip : Self.navColumnWidth + 8)
-                    .transition(.opacity)
-            }
         }
         .ignoresSafeArea()
     }
+
+    /// A nav button's color: the scheme's, or in Console the text color for every button (glyphs in the page color),
+    /// since there the screen behind the nav takes each item's color in turn.
+    private func nav(_ color: Color) -> Color { look.displayMode == .console ? Color.ink : color }
 
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
@@ -462,7 +461,7 @@ struct OutlineView: View {
                 HStack(spacing: 8) {
                     searchField(z)
                     if searchFocused {
-                        smallNavButton("checkmark", fill: PanelPalette.peach, label: "Done", help: "Finish searching") { finishTyping() }
+                        smallNavButton("checkmark", fill: nav(PanelPalette.peach), label: "Done", help: "Finish searching") { finishTyping() }
                     } else {
                         filterMenu
                     }
@@ -530,18 +529,18 @@ struct OutlineView: View {
         if !calendared.isEmpty || !reviewing.isEmpty || !flagged.isEmpty {
             VStack(spacing: 6) {
                 if !flagged.isEmpty {
-                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, fill: PanelPalette.rose, label: "Flagged for deletion") {
+                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, fill: nav(PanelPalette.rose), label: "Flagged for deletion") {
                         FlagBox(items: flagged, onOpen: { id in navBox = nil; sel.open(id) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
                                 onPush: { navBox = nil })
                     }
                 }
                 if !reviewing.isEmpty {
-                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, fill: PanelPalette.lavender, label: "Results to review") {
+                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, fill: nav(PanelPalette.lavender), label: "Results to review") {
                         ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil })
                     }
                 }
                 if !calendared.isEmpty {
-                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, fill: PanelPalette.periwinkle, label: "Calendar") {
+                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, fill: nav(PanelPalette.periwinkle), label: "Calendar") {
                         AgendaBox(items: calendared, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil },
                                   onExpand: { navBox = nil; finishTyping(); openAgenda() })
                     }
@@ -616,9 +615,9 @@ struct OutlineView: View {
                     Button { show(mode) } label: {
                         Image(systemName: mode.symbol)
                             .font(.system(size: 13, weight: .heavy))
-                            .foregroundStyle(on ? PanelPalette.text(on: PanelPalette.peach) : Color.ink)
+                            .foregroundStyle(on ? PanelPalette.text(on: nav(PanelPalette.peach)) : Color.ink)
                             .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                            .background { if on { Circle().fill(PanelPalette.peach) } }
+                            .background { if on { Circle().fill(nav(PanelPalette.peach)) } }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -651,7 +650,7 @@ struct OutlineView: View {
     @ViewBuilder
     private func navPlace(_ z: Node?) -> some View {
         if let z {
-            smallNavButton("chevron.left", fill: PanelPalette.rose, label: "Up one level",
+            smallNavButton("chevron.left", fill: nav(PanelPalette.rose), label: "Up one level",
                            help: "Up one level, out of \u{201C}\((z.title.isEmpty ? "Untitled" : z.title))\u{201D}") { backOneLevel() }
         }
     }
@@ -662,7 +661,7 @@ struct OutlineView: View {
         Button { zoom(to: nil) } label: {
             CatLogo().frame(width: 30, height: 30)
                 .frame(maxWidth: .infinity).frame(height: 48)
-                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(PanelPalette.orange).panelBlink(34) }
+                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(look.displayMode == .console ? Color.canvas : PanelPalette.orange).panelBlink(34) }   // Console: the logo, drawn in the text color, on the page color
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -820,9 +819,9 @@ struct OutlineView: View {
     /// Long press: xylophone mode (the icon becomes a harp; tap it to leave).
     private var foldAllButton: some View {
         let folded = allFolded
-        let ink = PanelPalette.text(on: PanelPalette.orange)
+        let ink = PanelPalette.text(on: nav(PanelPalette.orange))
         return ZStack {
-            Circle().fill(PanelPalette.orange).panelBlink(30)
+            Circle().fill(nav(PanelPalette.orange)).panelBlink(30)
             if harp {
                 HarpIcon().stroke(ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .frame(width: 16, height: 18)
@@ -1072,9 +1071,9 @@ struct OutlineView: View {
         } label: {
             // A circle in the nav with an ellipsis. It takes the "on" color while a filter is on.
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? PanelPalette.selected : PanelPalette.orange))
+                .font(.system(size: 13, weight: .heavy)).foregroundStyle(PanelPalette.text(on: filtering ? nav(PanelPalette.selected) : nav(PanelPalette.orange)))
                 .frame(width: Self.headerHeight + 4, height: Self.headerHeight + 4)
-                .background { Circle().fill(filtering ? PanelPalette.selected : PanelPalette.orange).panelBlink(31) }
+                .background { Circle().fill(filtering ? nav(PanelPalette.selected) : nav(PanelPalette.orange)).panelBlink(31) }
                 .contentShape(Circle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -1168,7 +1167,7 @@ struct OutlineView: View {
     }
     /// The + button: a circle with a plus. It makes a quick note.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
-        cornerButton("QUICK NOTE", systemImage: "plus", fill: PanelPalette.orange, help: "Quick note: jot it down now, drag it into the outline later (\u{21E7}\u{2318}N)", action: action)
+        cornerButton("QUICK NOTE", systemImage: "plus", fill: nav(PanelPalette.orange), help: "Quick note: jot it down now, drag it into the outline later (\u{21E7}\u{2318}N)", action: action)
             .keyboardShortcut("n", modifiers: [.command, .shift])
     }
 
@@ -1293,9 +1292,9 @@ struct OutlineView: View {
         Button(action: action) {
             Image(systemName: "checkmark")
                 .font(.system(size: 20, weight: .heavy))
-                .foregroundStyle(PanelPalette.text(on: PanelPalette.peach))
+                .foregroundStyle(PanelPalette.text(on: nav(PanelPalette.peach)))
                 .frame(width: Self.cornerSize, height: Self.cornerSize)
-                .background { Circle().fill(PanelPalette.peach) }
+                .background { Circle().fill(nav(PanelPalette.peach)) }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -3182,6 +3181,8 @@ struct NodeRow: View {
             .padding(.top, fieldTop)
             .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
             .background(open ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
+            // In the Console the open item sits on an item's color: the field gets the page color under it, so it reads.
+            .background(!showsMark && open ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
