@@ -756,6 +756,7 @@ final class StoreTests: XCTestCase {
         // Outline/Console: both halves on an upright phone, one button on its side.
         XCTAssertTrue(OutlineView.fitsModeSelector(height: 647))
         XCTAssertFalse(OutlineView.fitsModeSelector(height: 370))
+        XCTAssertFalse(OutlineView.fitsModeSelector(height: 647, keyboardUp: true))
         XCTAssertEqual(DisplayMode.allCases.map(\.label), ["Outline", "Console"])
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
