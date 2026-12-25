@@ -628,7 +628,9 @@ struct OutlineView: View {
     /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
     private func navCluster(_ z: Node?, tall: Bool) -> some View {
         VStack(spacing: Self.navSpacing) {
-            if !searchShown { modeSelector(tall: tall) }
+            // Not over the keyboard: the column is short of room there (see the fold button), and the display is not
+            // changed in the middle of typing.
+            if !searchShown && !keyboardUp { modeSelector(tall: tall) }
             if !searchShown {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
