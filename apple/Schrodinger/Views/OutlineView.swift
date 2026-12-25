@@ -684,6 +684,7 @@ struct OutlineView: View {
         finishTyping()
         if harp { setHarp(false) }
         camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
+        balloon.paging = false     // nor do the card and the rows: this is not a zoom
         withAnimation(.snappy(duration: 0.3)) {
             if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
             look.displayMode = mode
@@ -1206,6 +1207,7 @@ struct OutlineView: View {
         if gridShown { aimCamera(from: zoomID, to: id) }
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
+        balloon.paging = !gridShown
         // Inward: grow from the item's mark, where it sits on screen now. Outward (or no row on screen): the top mark.
         if inward, let id, let f = drag.frames[id] {
             balloon.origin = CGPoint(x: f.minX + StatusBar.margin + StatusBar.w / 2, y: max(ZoomBalloon.top.y, f.midY - balloon.scrollY - 8))
@@ -1679,14 +1681,16 @@ struct OutlineView: View {
                 // The item's own card: its title, then its date, notes and files. The path above stops at its parent.
                 nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
                     .id("header-\(z.id)")
-                    .transition(.opacity)
+                    .transition(ZoomOrSwap(balloon: balloon, swap: false))
                     .zIndex(1)   // read over the outer level's tiles as they go by
             }
             if !grid, let z = zoomed {
                 // The Outline: the item's rows.
                 childRows(of: z, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, active: zoomActive ?? true)
                     .id("rows-\(z.id)")
-                    .transition(Self.modeSwap)
+                    // Outline <-> Console: only these change, so only these move. A zoom between an item and one
+                    // inside it: the card and the rows inflate or deflate as the page does from the top level.
+                    .transition(ZoomOrSwap(balloon: balloon, swap: true))
             } else {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
@@ -2388,6 +2392,28 @@ struct OutlineView: View {
     /// In the outline's coordinates, as it will be laid out (scrolled to the top).
     var origin: CGPoint = ZoomBalloon.top
     var scrollY: CGFloat = 0
+    /// The change under way is a zoom in the Outline, from one item to another (not a switch of display mode, and not
+    /// a zoom in the Console grid, which has its own motion).
+    var paging = false
+}
+
+/// For the parts of a zoomed item's page that are replaced both by a zoom and by a switch between Outline and Console
+/// (its card, its rows). A zoom in the Outline: the balloon. Otherwise: a fade, and for the rows (`swap`) a slight
+/// settling from the top, as the tiles have. Which it is, is read from the balloon at the moment the transition runs.
+struct ZoomOrSwap: Transition {
+    let balloon: ZoomBalloon
+    let swap: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let zoom = balloon.paging
+        let s: CGFloat = phase.isIdentity ? 1
+            : zoom ? (phase == .willAppear ? (balloon.zoomingIn ? 0.12 : 1.2) : (balloon.zoomingIn ? 1.25 : 0.12))
+            : swap ? 0.97 : 1
+        return content
+            .scaleEffect(s, anchor: zoom ? .topLeading : .top)
+            .offset(x: zoom ? balloon.origin.x * (1 - s) : 0, y: zoom ? balloon.origin.y * (1 - s) : 0)
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
 }
 
 /// Zoom in: the new page inflates from the held item's mark while the old one swells past it and fades. Zoom out:
