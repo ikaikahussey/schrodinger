@@ -537,6 +537,8 @@ struct OutlineView: View {
     private static let navButtonSize: CGFloat = 36
     /// Space between them.
     private static let navSpacing: CGFloat = 8
+    /// Space between the end buttons and the ends of the block they stand on.
+    private static let navBlockPadding: CGFloat = 10
     /// Room the outline leaves at its right for the nav column, where there is no system strip to put it in.
     private static let navColumnWidth: CGFloat = 56
     /// The right-edge inset is a system strip (status and dock down the side), wide enough to hold the column.
@@ -558,8 +560,8 @@ struct OutlineView: View {
 
     /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
     /// justified to the bottom. In lists, fold all (hold: xylophone) at the very top; then the main button (+, or the
-    /// checkmark while an item is open); under it the Outline/Console switch, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
-    /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
+    /// checkmark while an item is open); under it the Outline/Console switch, search, the menu and up a level (zoomed in). All of it stands on one block of color, rounded on
+    /// the left and running out to the right edge of the screen (see `navBlock`). Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
     private func navColumn(zoomed z: Node?) -> some View {
@@ -576,9 +578,18 @@ struct OutlineView: View {
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
                     navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
-                    logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+        }
+        .padding(.vertical, Self.navBlockPadding)
+        .frame(maxWidth: .infinity)
+        .background { navBlock }
+        // Command-[ goes to the whole outline (on screen, the path's cat does).
+        .background {
+            Button("All items") { zoom(to: nil) }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(z == nil)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .animation(.snappy(duration: 0.22), value: shown)
         .animation(.snappy(duration: 0.22), value: searchShown)
@@ -710,20 +721,16 @@ struct OutlineView: View {
         }
     }
 
-    /// The foot of the nav: the logo (tap it for the whole outline) on a block in the page color, rounded on the
-    /// left and running out to the right edge of the screen.
-    private func logoTab(_ z: Node?) -> some View {
-        Button { zoom(to: nil) } label: {
-            CatLogo().frame(width: 30, height: 30)
-                .frame(maxWidth: .infinity).frame(height: 48)
-                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(Color.canvas) }   // the logo, drawn in the text color, on the page color
-                .contentShape(Rectangle())
+    /// What the nav stands on: a block of color rounded on the left, its right side running off the screen. It is the
+    /// page color with a wash of the text color, so it shows on the plain page as well as on an item's color. Nothing
+    /// is drawn while the column has no buttons in it.
+    private var navBlock: some View {
+        GeometryReader { geo in
+            if geo.size.height > 2 * Self.navBlockPadding {
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20)
+                shape.fill(Color.canvas).overlay { shape.fill(Color.ink.opacity(0.1)) }
+            }
         }
-        .buttonStyle(.plain)
-        .keyboardShortcut("[", modifiers: .command)
-        .allowsHitTesting(z != nil)
-        .help(z == nil ? "Schrodinger" : "All items")
-        .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
     }
 
     /// A round button of the nav (see `navDisc`).
