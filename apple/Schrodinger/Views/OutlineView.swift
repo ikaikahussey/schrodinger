@@ -544,11 +544,11 @@ struct OutlineView: View {
     /// The nav column, placed: at the right edge, justified to the bottom (just above the bottom bar), in the
     /// system strip down the right edge where there is one.
     private var navColumnPlaced: some View {
-        GeometryReader { geo in
+        GeometryReader { _ in
             // `sideStrip` is measured on the outline: inside this reader, which ignores the trailing safe area, the
             // strip always reads 0.
             let strip = Self.hasSideStrip(sideStrip)
-            navColumn(zoomed: zoomID.flatMap { store.node($0) }, tall: Self.fitsModeSelector(height: geo.size.height, keyboardUp: keyboardUp))
+            navColumn(zoomed: zoomID.flatMap { store.node($0) })
                 .frame(width: strip ? sideStrip : Self.navColumnWidth)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -558,11 +558,11 @@ struct OutlineView: View {
 
     /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
     /// justified to the bottom. In lists, fold all (hold: xylophone) at the very top; then the main button (+, or the
-    /// checkmark while an item is open); under it the Outline/Console selector, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
+    /// checkmark while an item is open); under it the Outline/Console switch, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
     /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
-    private func navColumn(zoomed z: Node?, tall: Bool) -> some View {
+    private func navColumn(zoomed z: Node?) -> some View {
         let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
         VStack(spacing: Self.navSpacing) {
@@ -575,7 +575,7 @@ struct OutlineView: View {
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
-                    navCluster(z, tall: tall).transition(.move(edge: .trailing).combined(with: .opacity))
+                    navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
                     logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -643,11 +643,11 @@ struct OutlineView: View {
     }
 
     /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
-    private func navCluster(_ z: Node?, tall: Bool) -> some View {
+    private func navCluster(_ z: Node?) -> some View {
         VStack(spacing: Self.navSpacing) {
             // Not over the keyboard: the column is short of room there (see the fold button), and the display is not
             // changed in the middle of typing.
-            if !searchShown && !keyboardUp { modeSelector(tall: tall) }
+            if !searchShown && !keyboardUp { modeSwitch }
             if !searchShown {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -657,30 +657,35 @@ struct OutlineView: View {
         }
     }
 
-    /// Room for both halves of the Outline/Console selector: not on a phone on its side, or over a keyboard.
-    /// (The keyboard is asked about by itself: where the system's strip runs down the side, the column starts under
-    /// the strip, and a screen tall enough by this measure still has too little room left above the keyboard.)
-    nonisolated static func fitsModeSelector(height: CGFloat, keyboardUp: Bool = false) -> Bool { height >= 480 && !keyboardUp }
-
-    /// Outline or Console: both glyphs, one above the other, with the one on screen in reversed colors; tap the other to move
-    /// to it. Where the nav is short of room it is one button, showing the mode it goes to.
-    @ViewBuilder
-    private func modeSelector(tall: Bool) -> some View {
+    /// Outline or Console, one or the other: a single button that is a coin with the outline's glyph on one side and
+    /// the grid's on the other. The side facing out is the mode on screen; tap it and it turns over to the other. The
+    /// two arrows on the rim of each side say that it turns.
+    private var modeSwitch: some View {
         let shown: DisplayMode = gridShown ? .console : .list
-        if tall {
-            VStack(spacing: Self.navSpacing) {
-                ForEach(DisplayMode.allCases) { mode in
-                    let on = mode == shown
-                    smallNavButton(mode.symbol, on: on, label: mode.label, help: mode.label) { show(mode) }
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Display")
-        } else {
-            let other: DisplayMode = shown == .console ? .list : .console
-            smallNavButton(other.symbol, label: "Show as \(other.label)", help: "Show as \(other.label)") { show(other) }
+        let other: DisplayMode = shown == .console ? .list : .console
+        return Button { show(other) } label: {
+            FlipCoin(angle: shown == .console ? 180 : 0) { modeFace(.list) } back: { modeFace(.console) }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shown)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .help("\(shown.label). Switch to \(other.label)")
+        .accessibilityLabel("Display")
+        .accessibilityValue(shown.label)
+        .accessibilityHint("Switches to \(other.label)")
+    }
+
+    /// One side of the switch: the mode's glyph, with the two arrows at its lower right.
+    private func modeFace(_ mode: DisplayMode) -> some View {
+        navGlyph(mode.symbol)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(Color.canvas)
+                    .frame(width: 16, height: 16)
+                    .background { Circle().fill(Color.ink) }
+                    .offset(x: 5, y: 4)
+            }
     }
 
     /// Moves to the outline or the Console grid. Xylophone mode ends either way; a filter and History are lists, so
@@ -720,9 +725,9 @@ struct OutlineView: View {
         .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
     }
 
-    /// A round button of the nav. `on`: it is the state in effect (see `navDisc`).
-    private func smallNavButton(_ systemImage: String, on: Bool = false, label: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { navGlyph(systemImage, on: on) }
+    /// A round button of the nav (see `navDisc`).
+    private func smallNavButton(_ systemImage: String, label: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { navGlyph(systemImage) }
             .buttonStyle(.plain)
             .help(help)
             .accessibilityLabel(label)
@@ -732,7 +737,7 @@ struct OutlineView: View {
         navDisc(on: on) { Image(systemName: systemImage).font(.system(size: 15, weight: .bold)) }
     }
     /// The one look of the nav's round buttons: a disc in the page color with its glyph in the text color, so it
-    /// reads on any item's color. A state in effect (the display mode on screen, a filter that is on) swaps the two.
+    /// reads on any item's color. A filter that is on swaps the two.
     private func navDisc<Glyph: View>(on: Bool = false, @ViewBuilder glyph: () -> Glyph) -> some View {
         glyph()
             .foregroundStyle(on ? Color.canvas : Color.ink)
