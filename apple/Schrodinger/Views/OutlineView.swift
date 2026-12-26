@@ -1649,6 +1649,10 @@ struct OutlineView: View {
     /// The height left on screen for a level's tiles, under the path and the title card.
     private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
 
+    /// The place an item's page is arranged for: about what is left under its path and title. Not `consoleRoom`, which
+    /// differs from item to item: the page and the miniature in the item's tile must come out the same.
+    private var consolePlace: CGSize { CGSize(width: consoleWidth, height: viewHeight > 0 ? max(200, viewHeight - 130) : 0) }
+
     /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
     /// tile, in the same arrangement, on a page of the tile's shape and color, each now in a color of its own.
     private func consoleLevel(zoomed: Node?, items: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], suggested: Int = 0) -> some View {
@@ -1666,7 +1670,7 @@ struct OutlineView: View {
         let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
         let page: Color? = zoomed.map { _ in screenColor(kids: kids) }
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
-        let plan = ConsoleDepth.page(weights, width: consoleWidth)
+        let plan = ConsoleDepth.page(weights, in: consolePlace)
         // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
         // (The note floating over the page is not listed there.)
         let floating = floatingNote?.id
@@ -1811,13 +1815,13 @@ struct OutlineView: View {
         let kids = childrenMap
         let scale: (UUID) -> Double = { TileSizes.shared.weight($0) ?? 1 }
         func page(_ id: UUID) -> CGRect {
-            CGRect(x: 0, y: 0, width: consoleWidth, height: ConsoleDepth.page(TileNest.weights(under: id, kids: kids, scale: scale), width: consoleWidth).height(filling: consoleRoom))
+            CGRect(x: 0, y: 0, width: consoleWidth, height: ConsoleDepth.page(TileNest.weights(under: id, kids: kids, scale: scale), in: consolePlace).height(filling: consoleRoom))
         }
         /// Where `child` sits in its parent, drawn in `container`.
         func piece(_ child: UUID, of parent: UUID, in container: CGRect, gutter: CGFloat) -> CGRect? {
             guard let i = kids[parent]?.firstIndex(where: { $0.id == child }) else { return nil }
             let w = TileNest.weights(under: parent, kids: kids, scale: scale)
-            return ConsoleDepth.place(ConsoleDepth.page(w, width: consoleWidth).units[i], in: container, gutter: gutter)
+            return ConsoleDepth.place(ConsoleDepth.page(w, in: consolePlace).units[i], in: container, gutter: gutter)
         }
         // The first step is a tile on the outer level; each one after it is a piece inside the last.
         var far: CGRect? = nil
@@ -1936,8 +1940,8 @@ struct OutlineView: View {
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
                                openTodos: Self.openTodos(under: n.id, kids: kids),
-                               nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
-                               nestWidth: consoleWidth)
+                               nest: TileNest.items(under: n.id, kids: kids, page: consolePlace, scale: { tileWeight($0) }),
+                               nestPage: consolePlace)
     }
 
     /// The coordinate space of the Console grid's tiles.

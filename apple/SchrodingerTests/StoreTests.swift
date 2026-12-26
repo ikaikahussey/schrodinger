@@ -1026,11 +1026,33 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TileMosaic.place(spans: [5], columns: 2).first?.column, 0)
         XCTAssertEqual(TileMosaic.columns(width: 300, minCell: 140, spacing: 8), 2)
         XCTAssertEqual(TileMosaic.columns(width: 100, minCell: 140, spacing: 8), 1)
-        // The rows fill the room there is, and scroll rather than get lower than they need.
-        XCTAssertEqual(TileMosaic.rowHeight(rows: 3, least: 106, spacing: 8, filling: 616), 200)
-        XCTAssertEqual(TileMosaic.rowHeight(rows: 9, least: 106, spacing: 8, filling: 616), 106)
-        XCTAssertEqual(TileMosaic.rowHeight(rows: 3, least: 106, spacing: 8, filling: nil), 106)
-        XCTAssertEqual(TileMosaic.rowHeight(rows: 0, least: 106, spacing: 8, filling: 616), 106)
+    }
+
+    /// The top page's tiles use the whole width and the whole height, whatever the screen, and scroll rather than get
+    /// lower than they need.
+    func testMosaicFillsThePlace() {
+        let levels: [[Int]] = [[1], [1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 3, 1, 2, 1, 1], [3, 1, 1], Array(repeating: 1, count: 23)]
+        for spans in levels { for size in [CGSize(width: 292, height: 560), CGSize(width: 350, height: 640), CGSize(width: 1024, height: 700), CGSize(width: 1860, height: 1010)] {
+            let plan = TileMosaic.plan(spans: spans, width: size.width, filling: size.height)
+            XCTAssertEqual(plan.rects.count, spans.count)
+            XCTAssertGreaterThanOrEqual(plan.height, size.height - 0.01)
+            let all = plan.rects.reduce(CGRect.null) { $0.union($1) }
+            XCTAssertEqual(all.width, size.width, accuracy: 0.01, "\(spans) \(size)")
+            XCTAssertEqual(all.height, plan.height, accuracy: 0.01, "\(spans) \(size)")
+            for r in plan.rects {
+                XCTAssertGreaterThanOrEqual(r.height, TileMosaic.minRow - 0.01)
+                XCTAssertGreaterThanOrEqual(r.width, TileMosaic.minCell - 0.01)
+            }
+            for i in plan.rects.indices { for j in plan.rects.indices where i < j { XCTAssertFalse(plan.rects[i].insetBy(dx: 0.1, dy: 0.1).intersects(plan.rects[j])) } }
+        } }
+        // Six tiles: three across on a wide window, two on a phone. A last row with one tile is that tile's.
+        XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: 1010).columns, 3)
+        XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 350, filling: 640).columns, 2)
+        XCTAssertEqual(TileMosaic.filled(spans: [1, 1, 1, 1, 1], columns: 3).last, TileMosaic.Cell(column: 1, row: 1, across: 2, down: 1))
+        // With no place to fill (quick notes below), still the whole width.
+        XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: nil).rects.map(\.maxX).max()!, 1860, accuracy: 0.01)
+        XCTAssertLessThan(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: nil).height, 700)
+        XCTAssertEqual(TileMosaic.plan(spans: [], width: 350, filling: 600), TileMosaic.Plan())
     }
 
     /// Zooming into an item bounces in the list, but not in the grid; zooming out never bounces.
