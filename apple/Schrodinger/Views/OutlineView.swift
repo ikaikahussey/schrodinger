@@ -547,10 +547,12 @@ struct OutlineView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.trailing, 16).padding(.bottom, 12)
+        .padding(.trailing, 16).padding(.bottom, Self.bottomBarPadding)
         .animation(.snappy(duration: 0.25), value: zoomID)
     }
 
+    /// Space the bottom bar keeps under it, also with nothing in it: the page ends above this.
+    private static let bottomBarPadding: CGFloat = 12
     /// Size of every round button in the nav column.
     private static let navButtonSize: CGFloat = 36
     /// Space between them.
@@ -1651,7 +1653,7 @@ struct OutlineView: View {
     static var modeSwap: AnyTransition { .opacity.combined(with: .scale(scale: 0.97, anchor: .top)) }
 
     /// The height left on screen for a level's tiles, under the path and the title card.
-    private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
+    private var consoleRoom: CGFloat { max(0, viewHeight - Self.bottomBarPadding - consoleTop) }
 
     /// The place an item's page is arranged for: about what is left under its path and title. Not `consoleRoom`, which
     /// differs from item to item: the page and the miniature in the item's tile must come out the same.
@@ -4093,7 +4095,8 @@ private struct NotesGoneScroll: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: CGFloat.self) { g in
-                g.contentOffset.y - max(-g.contentInsets.top, g.contentSize.height + g.contentInsets.bottom - g.containerSize.height)
+                // `containerSize` is what is left inside the insets.
+                g.contentOffset.y + g.contentInsets.top - max(0, g.contentSize.height - g.containerSize.height)
             } action: { _, past in balloon.pastEnd = past }
             .onChange(of: empty) { _, none in
                 guard none else { return }
