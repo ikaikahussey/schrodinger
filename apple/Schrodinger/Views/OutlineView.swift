@@ -1714,7 +1714,7 @@ struct OutlineView: View {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
             ZStack(alignment: .topLeading) {
-                consoleLevel(zoomed: zoomed, items: items, kids: kids, files: files, links: links)
+                consoleLevel(zoomed: zoomed, items: items, kids: kids, files: files, links: links, suggested: zoomed.map { ghosts[$0.id]?.count ?? 0 } ?? 0)
                     .id("level-\(zoomed?.id.uuidString ?? "top")")
                     .transition(ConsoleZoomTransition(camera: camera, level: zoomed?.id))
                     .zIndex(Double(zoomBase + level))
@@ -1761,7 +1761,7 @@ struct OutlineView: View {
 
     /// The tiles of one level. At the top they are a grid; inside an item they are the pieces that were drawn in its
     /// tile, in the same arrangement, on a page of the tile's shape and color, each now in a color of its own.
-    private func consoleLevel(zoomed: Node?, items: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]]) -> some View {
+    private func consoleLevel(zoomed: Node?, items: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], suggested: Int = 0) -> some View {
         // Sized by what is under each item (the item with the most under it here is the biggest tile), unless sized
         // by hand. A tile being dragged shows as an empty slot where it would land, the others making room, and
         // the tile itself floats over the grid under the pointer.
@@ -1794,10 +1794,14 @@ struct OutlineView: View {
         .animation(TileMotion.resize, value: sizing)
         .animation(TileMotion.resize, value: tileResize?.weight)
         // The item's own layer of color: the tile that was moved into, now the size of the page.
-        // The item's own layer of color is the whole screen's (`pageBackdrop`). An item with nothing under it shows a
-        // blinking cursor where its first item would go.
+        // The item's own layer of color is the whole screen's (`pageBackdrop`). An item with nothing at all behind its
+        // title shows a blinking cursor where its first item would go.
         .overlay(alignment: .topLeading) {
-            if let zoomed, items.isEmpty { emptyCursor(under: zoomed, color: Color.ink) }
+            if let zoomed, Self.showsEmptyCursor(children: items.count, notes: zoomed.isProject ? zoomed.goal : zoomed.notes,
+                                                 files: files[zoomed.id]?.count ?? 0, links: links[zoomed.id]?.count ?? 0,
+                                                 hasResult: zoomed.artifact != nil, suggested: suggested) {
+                emptyCursor(under: zoomed, color: Color.ink)
+            }
         }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
@@ -1806,6 +1810,13 @@ struct OutlineView: View {
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: tileResize.map { [$0.span, Int($0.weight * 20)] })
+    }
+
+    /// The cursor is for an item with really nothing behind its title: no items under it, and no notes, files, links,
+    /// result from the AI or suggestions either. With any of those the page is not empty, and says so by itself.
+    nonisolated static func showsEmptyCursor(children: Int, notes: String, files: Int, links: Int, hasResult: Bool, suggested: Int) -> Bool {
+        children == 0 && files == 0 && links == 0 && !hasResult && suggested == 0
+            && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The page of an item with nothing under it: a block cursor, blinking as a quick note's mark

@@ -118,6 +118,20 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertEqual(NodeRow.focusNotes("One\n  indented"), "One\n  indented")
     }
 
+    func testEmptyCursorOnlyWhenNothingIsBehindTheTitle() {
+        func shows(children: Int = 0, notes: String = "", files: Int = 0, links: Int = 0, hasResult: Bool = false, suggested: Int = 0) -> Bool {
+            OutlineView.showsEmptyCursor(children: children, notes: notes, files: files, links: links, hasResult: hasResult, suggested: suggested)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertTrue(shows(notes: "  \n"))
+        XCTAssertFalse(shows(children: 1))
+        XCTAssertFalse(shows(notes: "Call first"))
+        XCTAssertFalse(shows(files: 1))
+        XCTAssertFalse(shows(links: 1))
+        XCTAssertFalse(shows(hasResult: true))
+        XCTAssertFalse(shows(suggested: 2))
+    }
+
     func testFocusDue() {
         let due = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24))!
         XCTAssertTrue(NodeRow.focusDue(due).hasPrefix("DUE "))
