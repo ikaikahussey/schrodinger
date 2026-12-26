@@ -152,6 +152,9 @@ final class TitleSuggestions {
     @ObservationIgnored private let provider: any LanguageModelProvider
     @ObservationIgnored private let available: @MainActor () -> Bool
     @ObservationIgnored private var queue: [Request] = []
+    /// How often the model failed on an item since launch (it may still be loading): after a few it is left alone.
+    @ObservationIgnored private var failures: [UUID: Int] = [:]
+    static let tries = 3
     @ObservationIgnored private(set) var worker: Task<Void, Never>? = nil
 
     init(defaults: UserDefaults = .standard, provider: any LanguageModelProvider = AppleIntelligenceProvider(),
@@ -181,7 +184,7 @@ final class TitleSuggestions {
 
     /// Asks for titles that fit, one item at a time, in the order asked.
     func ask(_ id: UUID, title: String, limit: Int) {
-        guard needs(id, title: title, limit: limit), available() else { return }
+        guard needs(id, title: title, limit: limit), failures[id, default: 0] < Self.tries, available() else { return }
         queue.removeAll { $0.id == id }
         queue.append(Request(id: id, title: title, limit: limit))
         guard worker == nil else { return }
@@ -198,8 +201,11 @@ final class TitleSuggestions {
         while !queue.isEmpty {
             let r = queue.removeFirst()
             guard needs(r.id, title: r.title, limit: r.limit) else { continue }
-            // A title the model would not or could not shorten is not asked about again.
-            let reply = (try? await provider.complete(system: Self.system, prompt: Self.prompt(r.title, limit: r.limit))) ?? ""
+            // An error is not an answer: nothing is kept, and it is asked again the next time the title is on screen.
+            guard let reply = try? await provider.complete(system: Self.system, prompt: Self.prompt(r.title, limit: r.limit)) else {
+                failures[r.id, default: 0] += 1
+                continue
+            }
             // Turned down in the meantime: it stays so.
             if let e = entries[r.id], e.title == r.title, e.dismissed { continue }
             entries[r.id] = Entry(title: r.title, limit: r.limit, options: Self.parse(reply, title: r.title))

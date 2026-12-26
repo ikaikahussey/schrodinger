@@ -60,6 +60,28 @@ final class TitleSuggestionTests: XCTestCase {
         XCTAssertTrue(again.needs(id, title: long + " and the gutters", limit: 25))
     }
 
+    func testAnErrorIsNotKept() async throws {
+        struct Failing: LanguageModelProvider {
+            var name: String { "Failing" }
+            func draft(_ req: DraftRequest) async throws -> DraftResult { throw ProviderError.turnLimit }
+            func complete(system: String, prompt: String) async throws -> String { throw ProviderError.unavailable("loading") }
+        }
+        let d = try makeDefaults(), id = UUID()
+        let t = TitleSuggestions(defaults: d, provider: Failing(), available: { true })
+        for _ in 0..<TitleSuggestions.tries {
+            t.ask(id, title: long, limit: 25)
+            XCTAssertTrue(t.worker != nil)
+            await t.worker?.value
+        }
+        XCTAssertTrue(t.entries.isEmpty)
+        t.ask(id, title: long, limit: 25)
+        XCTAssertNil(t.worker, "left alone until the next launch")
+        let again = TitleSuggestions(defaults: d, provider: Canned(reply: "Roof claim"), available: { true })
+        again.ask(id, title: long, limit: 25)
+        await again.worker?.value
+        XCTAssertTrue(again.options(for: id, title: long).contains("Roof claim"))
+    }
+
     func testNothingWithoutAppleIntelligence() throws {
         let t = TitleSuggestions(defaults: try makeDefaults(), provider: Canned(reply: "Roof claim"), available: { false })
         t.ask(UUID(), title: long, limit: 25)
