@@ -769,6 +769,11 @@ final class StoreTests: XCTestCase {
         let arrow = RimArrow().path(in: button)
         XCTAssertTrue(button.contains(arrow.boundingRect))
         XCTAssertFalse(arrow.contains(CGPoint(x: 18, y: 18)))
+        // It is whole: solid along the middle of the line from just before its end to well into the head.
+        for step in stride(from: -6.0, through: 12.0, by: 1) {
+            let a = (RimArrow.end + step) * .pi / 180, r = RimArrow().radius(in: button)
+            XCTAssertTrue(arrow.contains(CGPoint(x: 18 + r * CGFloat(cos(a)), y: 18 + r * CGFloat(sin(a)))), "gap \(step) degrees from the line's end")
+        }
         XCTAssertEqual(DisplayMode.allCases.map(\.label), ["Outline", "Console"])
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")

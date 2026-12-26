@@ -33,24 +33,28 @@ enum FlipFace {
 /// An arrow bent round the inside of a circle, clockwise, from the upper right to its head at the top.
 struct RimArrow: Shape {
     var lineWidth: CGFloat = 2
-    /// How far the arrow stays inside the circle's edge.
-    var inset: CGFloat = 2.5
+    /// How far the arrow, its head included, stays inside the circle's edge.
+    var inset: CGFloat = 1.5
 
     /// Where the line starts and ends, in degrees clockwise from the right. The head goes on from the end.
     nonisolated static let start: Double = -25
     nonisolated static let end: Double = 268
     /// The head's length and half its width, in line widths.
     nonisolated static let headLength: CGFloat = 3.2
-    nonisolated static let headHalf: CGFloat = 2
+    nonisolated static let headHalf: CGFloat = 1.8
+
+    /// The radius of the line's middle. The head is wider than the line: it is what must stay inside the edge.
+    nonisolated func radius(in rect: CGRect) -> CGFloat {
+        min(rect.width, rect.height) / 2 - inset - Self.headHalf * lineWidth
+    }
 
     nonisolated func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)
-        // The head is wider than the line: it is what must stay inside the edge.
-        let radius = min(rect.width, rect.height) / 2 - inset - Self.headHalf * lineWidth / 2
+        let radius = radius(in: rect)
         let line = Path { p in
             p.addArc(center: c, radius: radius, startAngle: .degrees(Self.start), endAngle: .degrees(Self.end), clockwise: false)
         }
-        var arrow = line.strokedPath(StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+        let body = line.strokedPath(StrokeStyle(lineWidth: lineWidth, lineCap: .round))
         // The head follows the circle: its point is on it, a head's length further round.
         func at(_ degrees: Double, _ r: CGFloat) -> CGPoint {
             let a = degrees * .pi / 180
@@ -58,8 +62,11 @@ struct RimArrow: Shape {
         }
         let half = Self.headHalf * lineWidth
         let turn = Double(Self.headLength * lineWidth / radius) * 180 / .pi
-        arrow.addLines([at(Self.end, radius + half), at(Self.end + turn, radius), at(Self.end, radius - half)])
-        arrow.closeSubpath()
-        return arrow
+        let head = Path { p in
+            p.addLines([at(Self.end, radius + half), at(Self.end + turn, radius), at(Self.end, radius - half)])
+            p.closeSubpath()
+        }
+        // Joined into one outline: added to the same path, the overlap of the two could cancel out and leave a notch.
+        return body.union(head)
     }
 }
