@@ -246,6 +246,7 @@ struct ItemSheetBody: View {
     @ViewBuilder private var content: some View {
         if let a = node.artifact, !a.isEmpty {
             let file = ResultFile(title: node.title, markdown: a)
+            let text = file.contents
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 2) {
                     Text(node.state == .review ? "RESULT · \(AgentJob.needsYouMark)" : "RESULT")
@@ -254,7 +255,7 @@ struct ItemSheetBody: View {
                     // The result, out of the app: copied, opened in the Mac's Markdown app, or sent to any app that takes a file or text.
                     FieldIcon(systemImage: "arrow.up.left.and.arrow.down.right", width: 34) { sel?.resultID = node.id }
                         .help("Read full screen").accessibilityLabel("Read result full screen")
-                    FieldIcon(systemImage: copied ? "checkmark" : "doc.on.doc", on: copied, width: 34) { copy(a) }
+                    FieldIcon(systemImage: copied ? "checkmark" : "doc.on.doc", on: copied, width: 34) { copy(text) }
                         .help("Copy").accessibilityLabel("Copy result")
                     #if os(macOS)
                     FieldIcon(systemImage: "arrow.up.forward.app", width: 34) { if let u = try? file.write() { NSWorkspace.shared.open(u) } }
@@ -268,7 +269,7 @@ struct ItemSheetBody: View {
                     .buttonStyle(.plain).help("Share or open in another app").accessibilityLabel("Share result")
                 }
                 ScrollView {
-                    Text(a).font(.system(.callout, design: .monospaced)).foregroundStyle(Color.ink)
+                    Text(text).font(.system(.callout, design: .monospaced)).foregroundStyle(Color.ink)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 260)

@@ -6,25 +6,39 @@ import AppKit
 import UIKit
 #endif
 
-/// An item's AI result, filling the window: the Markdown drawn as a document, under a bar of breadcrumbs that lead
-/// back to the outline (the item's parents, then the item, each by name). Under the document, a comment form: type
-/// the edits the result needs and send it back to the AI, which redoes it with them. Opened from the result block in
-/// an item's field.
+/// An item's AI result, filling the window. Its header is the result's name exactly as the attachment list has it, with
+/// the same oval. Under it, the Markdown drawn as a document. Everything is edited where it is: tap the header or any
+/// block of the text and type (there is no edit mode); what is typed is saved when the typing ends. Above, breadcrumbs
+/// lead back to the items over this one. Below, a comment form sends the result back to the AI with the edits it needs.
 struct ResultViewer: View {
     let nodeID: UUID
     var sel: Selection
     @Environment(\.modelContext) private var ctx
+    @Environment(\.scenePhase) private var scenePhase
     private var store: Store { Store(ctx) }
     /// The edits the owner wants, as typed in the comment form.
     @State private var comment = ""
     @FocusState private var commenting: Bool
-    /// The text is being edited in place: `draft` is what is typed, saved to the item with Save.
-    @State private var editing = false
+    /// What is being typed in now, and the text in its field. One thing at a time.
+    @State private var editing: Editing? = nil
     @State private var draft = ""
-    @FocusState private var writing: Bool
+    /// The `Editing.session` whose field has the keyboard.
+    @FocusState private var writing: Int?
+    @State private var sessions = 0
     /// Spin Off was tapped: the owner is asked before it is done. `spinCount`: how many items it would add.
     @State private var askSpin = false
     @State private var spinCount = 0
+
+    /// The header, a block of the text (by its place), or a new block at the end.
+    private struct Editing: Equatable {
+        enum Part: Equatable { case title, block(Int, ResultText.Block), end }
+        var part: Part
+        /// Told apart from the field before it, so that one losing the keyboard does not end this one.
+        var session: Int
+        /// A heading's marks, kept out of the field, and what the field held at first.
+        var marks = ""
+        var before = ""
+    }
 
     var body: some View {
         let node = store.node(nodeID)
@@ -32,27 +46,25 @@ struct ResultViewer: View {
         VStack(spacing: 0) {
             bar(node, text: text)
             Divider()
-            if editing {
-                // The text itself (its Markdown), typed into directly.
-                TextEditor(text: $draft)
-                    .font(Appearance.shared.font.font(.body)).foregroundStyle(Color.ink).tint(Color.ink)
-                    .scrollContentBackground(.hidden)
-                    .focused($writing)
-                    .frame(maxWidth: 720)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("Text of the result")
-            } else {
-                ScrollView {
-                    MarkdownView(blocks: Markdown.blocks(text))
-                        .frame(maxWidth: 720, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.vertical, 18)
-                        .frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    if let node {
+                        header(node, woven: WeaveLinks.isWoven(text))
+                        page(text, locked: working(node))
+                    }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                if let node, !text.isEmpty { commentForm(node) }
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 18)
+                .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
+            if let node, !text.isEmpty, editing == nil { commentForm(node) }
         }
+        .onChange(of: writing) { old, now in
+            if let e = editing, old == e.session, now != e.session { finish() }
+        }
+        .onChange(of: scenePhase) { _, p in if p == .background { finish() } }
+        .onDisappear { finish() }
         .background(Color.canvas.ignoresSafeArea())
         .accessibilityAddTraits(.isModal)
         .onAppear { Self.endEditing(); if text.isEmpty { close() } }
@@ -66,6 +78,145 @@ struct ResultViewer: View {
                  ? "Every part of this result is already an item under it."
                  : "Each part of the result becomes a new item under this one, with the part\u{2019}s text as its result. The result stays here too.")
         }
+    }
+
+    /// The AI is working on the item: its text is about to be replaced, so it is not typed in.
+    private func working(_ node: Node) -> Bool { JobQueue.shared.latest(for: node.id)?.live ?? false }
+
+    // MARK: The page
+
+    /// The result's name, as in the attachment list: the oval and the item's text. Typing here renames the item.
+    private func header(_ node: Node, woven: Bool) -> some View {
+        let name = ResultText.name(for: node.title)
+        let badge = ResultText.badge(name)
+        let font = Appearance.shared.font.font(.largeTitle, weight: .bold)
+        let typing = editing?.part == .title
+        return VStack(alignment: .leading, spacing: 10) {
+            ResultBadge(emoji: badge.emoji, woven: woven, height: 40)
+            if typing, let e = editing {
+                TextField("Untitled", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(font).foregroundStyle(Color.ink).tint(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .focused($writing, equals: e.session)
+                    // Return is OK, as in an item's text.
+                    .onChange(of: draft) { _, v in
+                        guard v.contains("\n") else { return }
+                        draft = v.split(whereSeparator: \.isNewline).joined(separator: " ")
+                        finish()
+                    }
+                    .onSubmit { finish() }
+                    .accessibilityLabel("Title of the result")
+            } else {
+                Text(badge.rest)
+                    .font(font).foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { begin(.title) }
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHint("Tap to edit the title")
+                    .accessibilityAction { begin(.title) }
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    /// The text under the header, block by block, then a woven piece's list of threads (which the app writes).
+    @ViewBuilder private func page(_ text: String, locked: Bool) -> some View {
+        let body = WeaveLinks.withoutThreadList(text)
+        ForEach(Array(ResultText.blocks(body).enumerated()), id: \.offset) { i, block in
+            if let e = editing, case .block(i, _) = e.part {
+                editor(e)
+            } else {
+                MarkdownView(blocks: Markdown.blocks(block.text, whole: body), selectable: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if !locked { begin(.block(i, block)) } }
+                    .accessibilityHint(locked ? "" : "Tap to edit")
+                    .accessibilityAction(named: "Edit") { if !locked { begin(.block(i, block)) } }
+            }
+        }
+        if let e = editing, e.part == .end {
+            editor(e)
+        } else if !locked {
+            // The space after the last block: tap it to write more.
+            Color.clear.frame(height: 44).frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { begin(.end) }
+                .accessibilityElement()
+                .accessibilityLabel("Add text at the end")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { begin(.end) }
+        }
+        if let threads = WeaveLinks.threadListPart(of: text) { MarkdownView(blocks: Markdown.blocks(threads)) }
+    }
+
+    private func editor(_ e: Editing) -> some View {
+        BlockEditor(text: $draft, font: e.marks.isEmpty ? Appearance.shared.font.font(.body) : MarkdownView.headingFont(e.marks.count - 1))
+            .focused($writing, equals: e.session)
+            .accessibilityLabel("Text of the result")
+    }
+
+    // MARK: Typing
+
+    /// Puts the cursor in one part of the page. What was being typed elsewhere is saved first.
+    private func begin(_ part: Editing.Part) {
+        guard let node = store.node(nodeID) else { return }
+        var part = part
+        let blocks = { ResultText.blocks(WeaveLinks.withoutThreadList(store.node(nodeID)?.artifact ?? "")) }
+        if case .block(let i, _) = part {
+            // Saving the block before can add or remove blocks above the one tapped, or move its lines.
+            let was = blocks().count
+            var edited: Int? = nil
+            if case .block(let j, _)? = editing?.part { edited = j }
+            finish()
+            let now = blocks()
+            let at = edited.map { $0 < i } == true ? i + now.count - was : i
+            guard now.indices.contains(at) else { return }
+            part = .block(at, now[at])
+        } else { finish() }
+        commenting = false
+        sessions += 1
+        var next = Editing(part: part, session: sessions)
+        switch part {
+        case .title: next.before = node.title
+        case .block(_, let b): (next.marks, next.before) = ResultText.marks(b.text)
+        case .end: break
+        }
+        draft = next.before
+        editing = next
+        let session = sessions
+        Task { @MainActor in
+            await Task.yield()
+            writing = session
+            // Once more if the field was not on screen yet.
+            try? await Task.sleep(for: .milliseconds(150))
+            if editing?.session == session, writing != session { writing = session }
+        }
+    }
+
+    /// Ends the typing and saves it. Each change is recorded in the item's activity, so it can be undone.
+    private func finish() {
+        guard let e = editing else { return }
+        editing = nil; writing = nil
+        guard draft != e.before, let node = store.node(nodeID) else { return }
+        let body = WeaveLinks.withoutThreadList(node.artifact ?? "")
+        switch e.part {
+        case .title:
+            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.setTitle(typed: draft, on: node) }
+        case .block(let i, let block):
+            let blank = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let typed = blank ? "" : e.marks + draft
+            let now = ResultText.blocks(body)
+            // The text was replaced meanwhile (another device, the AI): what was typed is kept, at the end.
+            let same = now.indices.contains(i) && now[i] == block
+            store.saveEditedResult(node, text: same ? ResultText.replacing(block, with: typed, in: body) : ResultText.appending(typed, to: body))
+        case .end:
+            store.saveEditedResult(node, text: ResultText.appending(draft, to: body))
+        }
+        store.save()
     }
 
     private var spinTitle: String {
@@ -82,7 +233,7 @@ struct ResultViewer: View {
     /// The comment form, under the result: what needs to change, and a button that sends the item back to the AI
     /// with it. The AI redoes the result; the comment is kept on the item. Not while the AI is already working on it.
     private func commentForm(_ node: Node) -> some View {
-        let working = JobQueue.shared.latest(for: node.id)?.live ?? false
+        let working = working(node)
         let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let fill = PanelPalette.orange
         return VStack(spacing: 0) {
@@ -138,25 +289,16 @@ struct ResultViewer: View {
         go(to: node.id)
     }
 
-    /// Edit: the text becomes a field to type in. A woven piece's list of threads is left out of it and kept as it is.
-    private func beginEdit(_ text: String) {
-        draft = WeaveLinks.withoutThreadList(text)
-        editing = true; writing = true
-    }
-    private func saveEdit(_ node: Node) {
-        store.saveEditedResult(node, text: draft); store.save()
-        editing = false; writing = false
-    }
     private func close() { sel.resultID = nil }
     /// Back to the outline, at one item: the outline shows it and opens its field.
-    private func go(to id: UUID) { sel.resultID = nil; sel.open(id) }
-    /// A breadcrumb: back to the outline zoomed into that item (the result's own item also opens its field).
-    private func crumbTapped(_ id: UUID) { sel.resultID = nil; sel.goTo(id) }
+    private func go(to id: UUID) { finish(); sel.resultID = nil; sel.open(id) }
+    /// A breadcrumb: back to the outline zoomed into that item.
+    private func crumbTapped(_ id: UUID) { finish(); sel.resultID = nil; sel.goTo(id) }
 
-    /// The item's parents, outermost first, then the item.
+    /// The items above this one, outermost first. The item itself is the header.
     private func path(_ node: Node?) -> [Node] {
         var path: [Node] = []
-        var p = node
+        var p = node?.parentID.flatMap { store.node($0) }
         while let x = p, path.count < 64 { path.insert(x, at: 0); p = x.parentID.flatMap { store.node($0) } }
         return path
     }
@@ -166,7 +308,7 @@ struct ResultViewer: View {
         return HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
-                    // The path to the item, by name; the last block is the item itself. Each leads to its place in the outline.
+                    // The items above this one, by name. Each leads to its place in the outline.
                     ForEach(Array(crumbs.enumerated()), id: \.element.id) { i, n in
                         let name = n.title.isEmpty ? "Untitled" : n.title
                         crumb(name.uppercased(), systemImage: i == 0 ? "chevron.left" : nil, fill: [PanelPalette.lavender, PanelPalette.periwinkle, PanelPalette.rose][i % 3]) { crumbTapped(n.id) }
@@ -177,22 +319,15 @@ struct ResultViewer: View {
                 }
             }
             .defaultScrollAnchor(.trailing)
-            if editing {
-                Button("Cancel") { editing = false; writing = false }
-                    .keyboardShortcut(.cancelAction)
-                    .foregroundStyle(Color.ink.opacity(0.6)).padding(.horizontal, 6).frame(height: 34)
-                Button("Save") { if let node { saveEdit(node) } }
-                    .keyboardShortcut("s", modifiers: .command)
-                    .fontWeight(.semibold).foregroundStyle(Color.ink).padding(.horizontal, 6).frame(height: 34)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .help("Save the text (\u{2318}S)")
+            if editing != nil {
+                Button { finish() } label: {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.ink)
+                        .frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .keyboardShortcut(.cancelAction)
+                .help("Done typing (Esc)").accessibilityLabel("Done typing")
             } else {
                 if !text.isEmpty {
-                    Button { beginEdit(text) } label: {
-                        Image(systemName: "pencil").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.ink.opacity(0.6))
-                            .frame(width: 34, height: 34).contentShape(Rectangle())
-                    }
-                    .help("Edit the text").accessibilityLabel("Edit the text")
                     Button { if let node { spinCount = store.spinOffCount(text, under: node); askSpin = true } } label: {
                         Image(systemName: PromptBrief.spinOffSymbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.ink.opacity(0.6))
                             .frame(width: 34, height: 34).contentShape(Rectangle())
@@ -246,22 +381,29 @@ struct ResultViewer: View {
 /// Markdown blocks drawn as a document, in the app's font.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
+    /// The text can be selected. Off where a tap on it starts typing.
+    var selectable = true
 
     var body: some View {
+        if selectable { document.textSelection(.enabled) } else { document }
+    }
+    private var document: some View {
         VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in row(block) }
         }
         .foregroundStyle(Color.ink)
-        .textSelection(.enabled)
+    }
+    /// The font of a heading, by its level.
+    static func headingFont(_ level: Int) -> Font {
+        Appearance.shared.font.font(level == 1 ? .title : level == 2 ? .title2 : level == 3 ? .title3 : .headline, weight: .bold)
     }
 
-    private func face(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font { Appearance.shared.font.font(style, weight: weight) }
 
     @ViewBuilder private func row(_ block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
             Text(Markdown.inline(text))
-                .font(face(level == 1 ? .title : level == 2 ? .title2 : level == 3 ? .title3 : .headline, weight: .bold))
+                .font(Self.headingFont(level))
                 .padding(.top, level <= 2 ? 8 : 3)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):

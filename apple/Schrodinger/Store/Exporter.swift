@@ -83,14 +83,16 @@ extension UTType {
 }
 
 /// An AI result, for other apps: a Markdown file named after its item (Files, Mail, an editor, AirDrop…), or its
-/// text for apps that take text (Notes, Messages…). The receiving app picks the form it can use.
+/// text for apps that take text (Notes, Messages…). The receiving app picks the form it can use. Either way the text
+/// starts with a heading that is the item's own text, as the attachment list and the result's page say it.
 struct ResultFile: Transferable {
     var title: String
     var markdown: String
+    var contents: String { ResultText.titled(markdown, title: title) }
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .resultMarkdown) { (r: ResultFile) in SentTransferredFile(try r.write()) }
-        ProxyRepresentation { (r: ResultFile) in r.markdown }
+        ProxyRepresentation { (r: ResultFile) in r.contents }
     }
 
     /// A file name any file system takes: no path separators or line breaks, not too long, never empty.
@@ -109,7 +111,7 @@ struct ResultFile: Transferable {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(Self.filename(for: title))
-        try Data(markdown.utf8).write(to: url, options: .atomic)
+        try Data(contents.utf8).write(to: url, options: .atomic)
         return url
     }
 }
