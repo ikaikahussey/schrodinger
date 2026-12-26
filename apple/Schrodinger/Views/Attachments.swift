@@ -148,7 +148,7 @@ enum AttachmentInfo {
 /// begin with; each item remembers). While the item is open it has an x too, as the other rows do: it deletes the
 /// woven piece (or other result) from the item, after asking, since the text goes with it.
 /// Tapping the header folds the list to its header and opens it again; each item's list remembers which it is.
-struct AttachmentList<ResultText: View>: View {
+struct AttachmentList<ResultBody: View>: View {
     /// The item the attachments are on, for remembering whether its list is folded.
     var nodeID: UUID? = nil
     let items: [Attachment]
@@ -166,7 +166,7 @@ struct AttachmentList<ResultText: View>: View {
     var onAddFiles: (() -> Void)? = nil
     var onAddLink: (() -> Void)? = nil
     /// The result's text, shown under its row while the owner has it showing.
-    @ViewBuilder var resultText: () -> ResultText
+    @ViewBuilder var resultText: () -> ResultBody
     private let limit = 4
     @State private var showAll = false
     @AppStorage("collapsedAttachmentLists") private var collapsedLists = ""
