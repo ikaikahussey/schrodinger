@@ -758,6 +758,22 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(FlipFace.isBack(89))
         XCTAssertTrue(FlipFace.isBack(91))
         XCTAssertTrue(FlipFace.isBack(180))
+        // The calendar's button asks for action for what is due today, at any hour, or overdue; not for tomorrow.
+        let cal = Calendar.current, noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let days = [-1, 0, 1].map { cal.date(byAdding: .day, value: $0, to: noon)! }
+        XCTAssertEqual(OutlineView.dueByToday(days, now: noon), 2)
+        XCTAssertEqual(OutlineView.dueByToday([cal.date(byAdding: .hour, value: 6, to: noon)!], now: noon), 1)
+        XCTAssertEqual(OutlineView.dueByToday([days[2]], now: noon), 0)
+        // The arrow round each side stays inside the button and leaves the middle to the glyph.
+        let button = CGRect(x: 0, y: 0, width: 36, height: 36)
+        let arrow = RimArrow().path(in: button)
+        XCTAssertTrue(button.contains(arrow.boundingRect))
+        XCTAssertFalse(arrow.contains(CGPoint(x: 18, y: 18)))
+        // It is whole: solid along the middle of the line from just before its end to well into the head.
+        for step in stride(from: -6.0, through: 12.0, by: 1) {
+            let a = (RimArrow.end + step) * .pi / 180, r = RimArrow().radius(in: button)
+            XCTAssertTrue(arrow.contains(CGPoint(x: 18 + r * CGFloat(cos(a)), y: 18 + r * CGFloat(sin(a)))), "gap \(step) degrees from the line's end")
+        }
         XCTAssertEqual(DisplayMode.allCases.map(\.label), ["Outline", "Console"])
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
