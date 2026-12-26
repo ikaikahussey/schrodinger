@@ -1,6 +1,7 @@
 import SwiftUI
 
-// A title on a Console tile, and the shorter one offered when it does not fit (Harness/TitleSuggestions.swift).
+// The shorter title offered for an item (Harness/TitleSuggestions.swift): on a Console tile when the title does not
+// fit, and under a long title in the outline and on the title card.
 
 /// The shorter title a tile offers, and the space kept for it on the tile.
 struct TileTitleOffer {
@@ -36,7 +37,7 @@ struct TileTitle: View {
         let height = heights[title] ?? 0
         let cut = on && room.height > 0 && !TileTitleFit.fits(height, room: room.height)
         let offer = cut && room.height >= TileTitleBar.minRoom ? TileTitleFit.best(options, heights: heights, room: room.height) : nil
-        let ask = Ask(title: title, limit: cut ? TileTitleFit.limit(count: title.count, height: height, room: room.height) : nil)
+        let ask = Ask(title: title, limit: cut && offer == nil ? TileTitleFit.limit(count: title.count, height: height, room: room.height) : nil)
         VStack(alignment: .leading, spacing: TileTitleBar.gap) {
             Text(title).strikethrough(done)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -86,16 +87,17 @@ struct TileTitleBar: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: accept) {
-                Text("\(Image(systemName: "sparkle")) \(text)")
-                    .lineLimit(2).minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.leading)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Image(systemName: "sparkle")
+                    Text(text).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.leading, 6)
                     .contentShape(Rectangle())
             }
-            .help("Use this shorter title. The full text goes in the notes.")
+            .help("Use this shorter title. The rest goes in the notes.")
             .accessibilityLabel("Use shorter title: \(text)")
-            .accessibilityHint("The full text goes in the notes")
+            .accessibilityHint("The rest goes in the notes")
             Button(action: dismiss) {
                 Image(systemName: "xmark").frame(width: 28).frame(maxHeight: .infinity).contentShape(Rectangle())
             }
@@ -107,5 +109,53 @@ struct TileTitleBar: View {
         .foregroundStyle(Color.ink)
         .background(Color.canvas.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
         .onPageColor()
+    }
+}
+
+/// The offer under a long title, in its row or on the title card: tap the title to use it, the x to turn it down.
+struct ShortTitleOffer: View {
+    let nodeID: UUID
+    let title: String
+    let accept: (String) -> Void
+
+    private var long: Bool { Appearance.shared.suggestTitles && ShortTitle.isLong(title) }
+
+    var body: some View {
+        let offer = long ? ShortTitle.best(TitleSuggestions.shared.options(for: nodeID, title: title)) : nil
+        VStack(alignment: .leading, spacing: 0) {
+            if let offer { line(offer) }
+        }
+        // The model is asked only when the title has no short opening of its own.
+        .task(id: long && offer == nil ? title : nil) {
+            guard long, offer == nil else { return }
+            // Not for rows on their way past.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            TitleSuggestions.shared.ask(nodeID, title: title, limit: ShortTitle.limit)
+        }
+    }
+
+    private func line(_ offer: String) -> some View {
+        HStack(spacing: 2) {
+            Button { accept(offer) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "sparkle")
+                    Text(offer).multilineTextAlignment(.leading)
+                }
+                    .font(Appearance.shared.font.font(.subheadline, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(minHeight: 34)
+                    .background(PanelPalette.field, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Use this shorter title. The rest goes in the notes.")
+            .accessibilityLabel("Use shorter title: \(offer)")
+            .accessibilityHint("The rest goes in the notes")
+            FieldIcon(systemImage: "xmark", width: 34) { withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(nodeID, title: title) } }
+                .help("Keep the title as it is")
+                .accessibilityLabel("Dismiss shorter title")
+        }
+        .foregroundStyle(Color.ink)
     }
 }

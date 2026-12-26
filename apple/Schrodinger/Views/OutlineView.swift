@@ -1933,7 +1933,7 @@ struct OutlineView: View {
                         withAnimation(.snappy(duration: 0.22)) { store.shorten(n, from: offer.title, to: offer.text) }
                     } dismiss: {
                         guard !tileGestureActive else { return }
-                        withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id) }
+                        withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id, title: offer.title) }
                     }
                     .frame(width: r.width, height: r.height)
                     .offset(x: r.minX, y: r.minY)
@@ -3259,10 +3259,12 @@ struct NodeRow: View {
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
             }
             }
+                shortTitleOffer
                 if focusCard && checkable { todoLine }
                 controlRow
             }
             }
+            if !open { shortTitleOffer }
             // Where the AI stands on this item, under its title: working, failed (and why), or asking something.
             if let job = rowJob { aiStatusLine(job) }
             // The item's notes, read and edited here in the row, only while the item is open, and only once there
@@ -3867,6 +3869,15 @@ struct NodeRow: View {
     }
     /// Where the row's notes are stored: a task's notes; for a top-level item, the text its agent works toward.
     private var noteSource: String { node.isProject ? node.goal : node.notes }
+    /// A long title: a shorter one is offered under it. Not while it is being typed, nor once the item is done.
+    @ViewBuilder private var shortTitleOffer: some View {
+        if !typing && !done && ShortTitle.isLong(node.title) { ShortTitleOffer(nodeID: node.id, title: node.title) { useShortTitle($0) } }
+    }
+    /// Takes the shorter title offered; what it leaves out goes above the notes.
+    private func useShortTitle(_ short: String) {
+        commitNote(convertLists: false)
+        withAnimation(.snappy(duration: 0.22)) { store.shorten(node, from: node.title, to: short) }
+    }
     /// Saves the notes. With `convertLists` (the item is closing), list lines typed since it opened become children.
     /// Links typed go to the item's chips either way.
     private func commitNote(convertLists: Bool) {
