@@ -17,8 +17,9 @@ enum MarkdownBlock: Equatable, Sendable {
 /// quotes, fenced code, rules and tables. HTML and XML tags in the text are read too (see `normalizeHTML`). Anything
 /// it does not know is kept as a paragraph, so no text is lost.
 enum Markdown {
-    static func blocks(_ source: String) -> [MarkdownBlock] {
-        let lines = normalizeHTML(source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
+    /// `whole`: the text `source` was cut from, when it is a part: a tag can be closed in another part.
+    static func blocks(_ source: String, whole: String? = nil) -> [MarkdownBlock] {
+        let lines = normalizeHTML(source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"), whole: whole)
             .components(separatedBy: "\n")
         var out: [MarkdownBlock] = []
         var para: [String] = []
@@ -117,7 +118,7 @@ enum Markdown {
     ///   self-closed: one alone on its line becomes a bold label ("Findings"); inline ones are dropped, text kept.
     /// - Anything else in angle brackets (`List<String>`, `a < b`, `<https://…>`) is left as written.
     /// Fenced code and code spans are not touched. `&amp;`-style entities are decoded.
-    static func normalizeHTML(_ source: String) -> String {
+    static func normalizeHTML(_ source: String, whole: String? = nil) -> String {
         guard source.contains("<") || source.contains("&") else { return source }
         guard let tag = try? NSRegularExpression(pattern: "<(/?)([A-Za-z][A-Za-z0-9_.:-]*)((?:\\s[^<>]*?)?)(/?)>"),
               let anchor = try? NSRegularExpression(pattern: "<a\\s[^<>]*?href\\s*=\\s*[\"']([^\"']*)[\"'][^<>]*>(.*?)</a\\s*>", options: [.caseInsensitive])
@@ -129,8 +130,9 @@ enum Markdown {
         text = text.replacingOccurrences(of: "</code\\s*>\\s*</pre\\s*>", with: "</pre>", options: [.regularExpression, .caseInsensitive])
         // The names that have a closing tag: those are tags, whatever they are called.
         var closed: Set<String> = []
-        let ns = text as NSString
-        for m in tag.matches(in: text, range: NSRange(location: 0, length: ns.length)) where ns.substring(with: m.range(at: 1)) == "/" {
+        let all = whole ?? text
+        let ns = all as NSString
+        for m in tag.matches(in: all, range: NSRange(location: 0, length: ns.length)) where ns.substring(with: m.range(at: 1)) == "/" {
             closed.insert(ns.substring(with: m.range(at: 2)).lowercased())
         }
         var out: [String] = []

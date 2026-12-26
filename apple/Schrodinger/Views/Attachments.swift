@@ -104,12 +104,12 @@ enum AttachmentInfo {
         if bytes < 1_000_000 { return "\(Int((Double(bytes) / 1_000).rounded())) KB" }
         return String(format: "%.1f MB", Double(bytes) / 1_000_000)
     }
-    /// The row for an item's woven piece, which is listed with the item's attachments as a file: the name the piece
-    /// has as a file (the item's title, .md) and the day it was woven (nothing when that is not known). The weave
+    /// The row for an item's woven piece, which is listed with the item's attachments as a file: its name (the
+    /// item's text, which is also the header of its page) and the day it was woven (nothing when that is not known). The weave
     /// glyph on the row says what it is. nil when the item's result is not a woven piece.
     static func wovenRow(title: String, artifact: String?, date: Date? = nil) -> (name: String, detail: String)? {
         guard WeaveLinks.isWoven(artifact) else { return nil }
-        return (ResultFile.filename(for: title), date.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
+        return (ResultText.name(for: title), date.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
     }
     /// The row for an item's result (what the AI brought back), which is listed with the item's attachments as a
     /// file: its name as a file, what it is and its length. A woven piece is one kind of result, and shows the day
@@ -118,7 +118,7 @@ enum AttachmentInfo {
         if let w = wovenRow(title: title, artifact: artifact, date: wovenDate) { return (w.name, w.detail, true) }
         guard let text = artifact?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         let words = text.split { $0.isWhitespace }.count
-        return (ResultFile.filename(for: title), "AI result \u{00B7} \(words) \(words == 1 ? "word" : "words")", false)
+        return (ResultText.name(for: title), "AI result \u{00B7} \(words) \(words == 1 ? "word" : "words")", false)
     }
     /// Which items' attachment lists are folded, kept as their ids joined by commas (one stored string for all items).
     static func isCollapsed(_ stored: String, _ id: UUID) -> Bool {
@@ -148,7 +148,7 @@ enum AttachmentInfo {
 /// begin with; each item remembers). While the item is open it has an x too, as the other rows do: it deletes the
 /// woven piece (or other result) from the item, after asking, since the text goes with it.
 /// Tapping the header folds the list to its header and opens it again; each item's list remembers which it is.
-struct AttachmentList<ResultText: View>: View {
+struct AttachmentList<ResultBody: View>: View {
     /// The item the attachments are on, for remembering whether its list is folded.
     var nodeID: UUID? = nil
     let items: [Attachment]
@@ -166,7 +166,7 @@ struct AttachmentList<ResultText: View>: View {
     var onAddFiles: (() -> Void)? = nil
     var onAddLink: (() -> Void)? = nil
     /// The result's text, shown under its row while the owner has it showing.
-    @ViewBuilder var resultText: () -> ResultText
+    @ViewBuilder var resultText: () -> ResultBody
     private let limit = 4
     @State private var showAll = false
     @AppStorage("collapsedAttachmentLists") private var collapsedLists = ""
@@ -282,16 +282,13 @@ struct AttachmentList<ResultText: View>: View {
     /// chevron (show the text here, or hide it) and, while the item is open, an x that deletes the result.
     private func resultRow(_ r: (name: String, detail: String, woven: Bool)) -> some View {
         let what = r.woven ? "woven piece" : "result"
+        let badge = ResultText.badge(r.name)
         return HStack(spacing: 2) {
             Button { onOpenResult?() } label: {
                 HStack(spacing: 9) {
-                    Image(systemName: r.woven ? WeaveBrief.symbol : "sparkles")
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink.opacity(0.7))
-                        .frame(width: 30, height: 30)
-                        .background(Color.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
-                        .accessibilityHidden(true)
+                    ResultBadge(emoji: badge.emoji, woven: r.woven)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(r.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                        Text(badge.rest).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3).multilineTextAlignment(.leading)
                         if !r.detail.isEmpty {
                             Text(r.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
                         }

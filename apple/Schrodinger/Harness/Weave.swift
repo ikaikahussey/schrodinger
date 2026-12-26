@@ -28,7 +28,7 @@ enum WeaveBrief {
 
         How to weave:
         - Use everything of substance in the threads. Keep their order unless the argument clearly needs another. State no fact that is not in the threads. Where a thread is only a title, write what the title and its neighbours support and no more.
-        - Write continuous prose with transitions between the parts. It must read as one piece by one writer, not as the items listed one after another. Start with a # title. Use ## headings only where the piece is long enough to need them.
+        - Write continuous prose with transitions between the parts. It must read as one piece by one writer, not as the items listed one after another. Start with a # heading that is the piece's name, word for word as given. Use ## headings only where the piece is long enough to need them.
         - Follow what the owner's notes on the piece say about audience, voice, length or form. Without them: plain, direct prose, as long as the material supports.
         - Leave out to-do bookkeeping (statuses, dates, who holds an item) unless it is the subject.
         - Link each passage to its source. Every thread is given with an id in square brackets. At the end of each paragraph, add one link for each thread the paragraph draws on, written exactly as [↗](item:ID) with that thread's id. Never invent an id, and never link a thread you did not use there.

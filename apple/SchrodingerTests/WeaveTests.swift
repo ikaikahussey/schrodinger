@@ -118,8 +118,7 @@ final class WeaveTests: XCTestCase {
         XCTAssertFalse(WeaveLinks.isWoven("A plain result."))
         XCTAssertFalse(WeaveLinks.isWoven(nil))
         let row = AttachmentInfo.wovenRow(title: "Annual report", artifact: piece)
-        XCTAssertEqual(row?.name, ResultFile.filename(for: "Annual report"))
-        XCTAssertTrue(row?.name.hasSuffix(".md") ?? false)
+        XCTAssertEqual(row?.name, "Annual report")
         // No label and no word count: the weave glyph says what it is, and the row shows the day it was woven.
         XCTAssertEqual(row?.detail, "")
         let day = Date(timeIntervalSince1970: 1_797_000_000)
@@ -148,7 +147,7 @@ final class WeaveTests: XCTestCase {
     /// Any result is listed with its item's attachments as a file; a woven piece says so.
     func testResultIsListedAsAFile() {
         let plain = AttachmentInfo.resultRow(title: "Land justice", artifact: "No. I can't edit it.")
-        XCTAssertEqual(plain?.name, ResultFile.filename(for: "Land justice"))
+        XCTAssertEqual(plain?.name, "Land justice")
         XCTAssertEqual(plain?.detail, "AI result \u{00B7} 5 words")
         XCTAssertEqual(plain?.woven, false)
         let piece = "One two.\n" + WeaveLinks.listHeading + "\n- [One](item:\(UUID().uuidString))"
