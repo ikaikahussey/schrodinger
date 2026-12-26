@@ -318,6 +318,7 @@ struct OutlineView: View {
         // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
         // top-level item, to the whole outline). A left caret at the right edge follows the finger. In the grid, where
         // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row outdents it.
+        // On iPhone/iPad a swipe in from the left edge of the screen goes up one level as well, in both.
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
@@ -1193,7 +1194,7 @@ struct OutlineView: View {
         let level = abs(dy) < max(50, left * 0.5)
         return (left > 60 && level && speed > 300) || (allowSlow && left > Self.slowBackDistance && level)
     }
-    /// A swipe in from the left edge (Console): rightward and level, far enough or quick enough.
+    /// A swipe in from the left edge (Outline and Console): rightward and level, far enough or quick enough.
     nonisolated static func isEdgeSwipeUp(dx: CGFloat, dy: CGFloat, vx: CGFloat) -> Bool {
         dx > 0 && abs(dy) < max(50, dx * 0.6) && (dx > 80 || (dx > 30 && vx > 300))
     }
