@@ -93,6 +93,8 @@ struct OutlineView: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
+    /// The app's own light or dark appearance (`pageScheme` is the one for an item's screen).
+    @Environment(\.colorScheme) private var appScheme
     /// The full calendar view: on the Mac a window of its own, which can be resized and expanded; elsewhere a sheet.
     private func openAgenda() {
         #if os(macOS)
@@ -186,6 +188,15 @@ struct OutlineView: View {
         .ignoresSafeArea()
     }
 
+    /// The color `pageBackdrop` shows.
+    private func screenColor(kids: [UUID?: [Node]]) -> Color {
+        TileNest.screen(path(to: zoomID).compactMap { store.node($0) }.map { pageColor($0, kids: kids) }, canvas: .canvas, dark: appScheme == .dark)
+    }
+    /// Light or dark, whichever reads on the screen's color inside an item; nil on the whole outline (the app's own).
+    private func pageScheme(kids: [UUID?: [Node]]) -> ColorScheme? {
+        zoomID == nil ? nil : PanelPalette.scheme(on: screenColor(kids: kids))
+    }
+
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
     /// The items each item is linked to. A link is one record and shows on both of its items.
@@ -244,6 +255,8 @@ struct OutlineView: View {
                 }
             }
             .overlay(alignment: .topLeading) { if harp { harpBoard } }
+            // Text on an item's color: white on a dark one, black on a light one.
+            .modifier(PageScheme(scheme: pageScheme(kids: kids)))
         }
         .scrollDisabled(drag.id != nil || harp)
         // The nav: a column of round buttons at the right edge, low on the screen, the logo at its foot (see `navColumn`).
@@ -308,7 +321,7 @@ struct OutlineView: View {
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
-                            back: { backOneLevel() }, arrow: AnyView(backArrow)))
+                            back: { backOneLevel() }, arrow: AnyView(backArrow.modifier(PageScheme(scheme: pageScheme(kids: childrenMap))))))
         #if os(macOS)
         .modifier(HistoryNavigation(canGoBack: zoomHistory.canGoBack, canGoForward: zoomHistory.canGoForward, typing: typingText,
                                     back: { historyBack() }, forward: { historyForward() }))
@@ -321,6 +334,10 @@ struct OutlineView: View {
         // The people on file, for the avatars on the rows (people only tagged so far get initials from their tag).
         .environment(\.peopleDirectory, peopleDirectory)
         .background { pageBackdrop }
+        #if os(iOS)
+        // The clock and battery sit on the item's color too (a full-window result covers it with the page color).
+        .background { StatusBarInk(scheme: sel.resultID == nil ? pageScheme(kids: childrenMap) : nil) }
+        #endif
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
         #else
@@ -388,10 +405,14 @@ struct OutlineView: View {
     @ViewBuilder
     private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) {
+            let grid = Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp)
+            if grid || zoomed != nil {
                 // Console display mode: the current level as a grid of tiles (ConsoleGrid.swift).
                 // It moves between levels itself (ConsoleZoom.swift).
-                consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
+                // Inside an item, the Outline is drawn here too: the path and the title card are the same views in
+                // both modes, so switching mode leaves them where they are and only what is under the item changes.
+                consoleGrid(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, grid: grid, history: history)
+                    .transition(grid || zoomed == nil ? AnyTransition.opacity : AnyTransition(BalloonTransition(balloon: balloon)))
             } else {
                 listRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
@@ -401,27 +422,35 @@ struct OutlineView: View {
         quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
     }
 
-    /// The outline as a list: the zoomed item and everything under it, or every top-level item.
+    /// The outline as a list, at the top level: every top-level item. (Inside an item, see `consoleGrid`.)
     private func listRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let z = zoomed {
-                // Zoomed in: the same header as the Console grid has, the path (the items above this one) and the
-                // item's title card. Only what is under the item differs: here its rows, one level in, there its tiles.
-                VStack(alignment: .leading, spacing: 10) {
-                    consolePath(path(to: z.id), zoomed: z, kids: kids)
-                        .padding(.leading, Self.gridIndent)
-                    nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: store.project(of: z).projectStatus == .active, focusCard: true)
-                }
-                .padding(.top, 6)
-            } else {
-                ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
-                // Deleted top-level items, after the current ones.
-                if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
-            }
+            ForEach(Array(roots.enumerated()), id: \.element.id) { i, p in nodeTree(p, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(i), active: p.projectStatus == .active) }
+            // Deleted top-level items, after the current ones.
+            if let h = history { ForEach(h.tombs[nil] ?? []) { t in tombTree(t, depth: 0, history: h) } }
         }
-        .id(zoomID)
         // Zooming in, the item inflates like a balloon from where it was held until it fills the page.
         .transition(BalloonTransition(balloon: balloon))
+    }
+
+    /// The rows under a zoomed item, one level in: what the Outline shows where the Console shows tiles.
+    @ViewBuilder
+    private func childRows(of z: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?, active: Bool) -> some View {
+        let children = kids[z.id] ?? []
+        let rail = [pageColor(z, kids: kids)]
+        VStack(alignment: .leading, spacing: 0) {
+            if let h = history {
+                // Deleted items sit among the current ones, where they were.
+                ForEach(h.entries(under: z.id, children: children)) { e in
+                    switch e {
+                    case .node(let c): nodeTree(c, depth: 1, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: h, trail: rail, context: look.contextColor(0), active: active)
+                    case .tomb(let t): tombTree(t, depth: 1, history: h, trail: rail)
+                    }
+                }
+            } else {
+                ForEach(children) { c in nodeTree(c, depth: 1, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: rail, context: look.contextColor(0), active: active) }
+            }
+        }
     }
 
     /// What is fixed above the outline: the filter's title and the History bar. (The nav is at the bottom right,
@@ -528,8 +557,8 @@ struct OutlineView: View {
     }
 
     /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
-    /// justified to the bottom. The main button (+, or the checkmark while an item is open) on top; under it the Outline/Console selector, search, fold
-    /// all (hold: xylophone), the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
+    /// justified to the bottom. In lists, fold all (hold: xylophone) at the very top; then the main button (+, or the
+    /// checkmark while an item is open); under it the Outline/Console selector, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
     /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
@@ -538,6 +567,10 @@ struct OutlineView: View {
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
         VStack(spacing: Self.navSpacing) {
             if !searchFocused && (shown || editing) {
+                // Fold all is for lists only (the grid shows one level, with nothing to fold; it also leaves
+                // xylophone mode, which the menu turns on). It sits at the top of the column, which is justified to
+                // the bottom, so that it comes and goes with the mode without moving any other button.
+                if shown && !gridShown { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -608,7 +641,7 @@ struct OutlineView: View {
         }
     }
 
-    /// The nav's controls, one above another: Outline/Console, search, fold all, menu, up a level.
+    /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
     private func navCluster(_ z: Node?, tall: Bool) -> some View {
         VStack(spacing: Self.navSpacing) {
             if !searchShown { modeSelector(tall: tall) }
@@ -616,9 +649,6 @@ struct OutlineView: View {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
             }
-            // The grid shows one level at a time, so there is nothing to fold: the button is for lists (and for
-            // leaving xylophone mode, which the menu also turns on).
-            if !gridShown { foldAllButton }
             if !searchShown { filterMenu }
             navPlace(z)
         }
@@ -653,6 +683,7 @@ struct OutlineView: View {
     private func show(_ mode: DisplayMode) {
         finishTyping()
         if harp { setHarp(false) }
+        camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
         withAnimation(.snappy(duration: 0.3)) {
             if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
             look.displayMode = mode
@@ -1153,7 +1184,7 @@ struct OutlineView: View {
             let progress = min(1, backPull / Self.slowBackDistance)
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(progress >= 1 ? Color.canvas : Color.ink)
+                .foregroundStyle(progress >= 1 ? Color.reverseInk : Color.ink)
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(progress >= 1 ? Color.ink : Color.ink.opacity(0.12)))
                 .scaleEffect(0.6 + 0.4 * progress)
@@ -1628,7 +1659,9 @@ struct OutlineView: View {
 
     /// The Console theme's outline: the zoomed item (if any) as its own row at the top, then the items at this level
     /// as tiles. Tap a tile to move into it. A new item is typed in its own tile.
-    @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
+    /// `grid` false (the Outline, inside an item): the same path and title card, with the item's rows under them in
+    /// place of the tiles. Switching mode swaps only that part.
+    @ViewBuilder private func consoleGrid(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], grid: Bool = true, history: OutlineHistory? = nil) -> some View {
         let items = zoomed.map { kids[$0.id] ?? [] } ?? roots
         let level = zoomed == nil ? 0 : 1
         // Paused and archived projects don't run.
@@ -1644,11 +1677,17 @@ struct OutlineView: View {
             }
             if let z = zoomed {
                 // The item's own card: its title, then its date, notes and files. The path above stops at its parent.
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
+                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
                     .id("header-\(z.id)")
                     .transition(.opacity)
                     .zIndex(1)   // read over the outer level's tiles as they go by
             }
+            if !grid, let z = zoomed {
+                // The Outline: the item's rows.
+                childRows(of: z, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, active: zoomActive ?? true)
+                    .id("rows-\(z.id)")
+                    .transition(Self.modeSwap)
+            } else {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
             ZStack(alignment: .topLeading) {
@@ -1672,6 +1711,8 @@ struct OutlineView: View {
             .modifier(ConsolePinch { spread, at in consolePinched(spread: spread, at: at) })
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(ConsolePath.space)).origin } action: { gridOrigin = $0 }
             .padding(.leading, Self.gridIndent)
+            .transition(Self.modeSwap)
+            }
             // Tasks the AI recommends here, after the tiles: keep one or dismiss it.
             if let z = zoomed {
                 ForEach(ghosts[z.id] ?? []) { g in
@@ -1684,8 +1725,13 @@ struct OutlineView: View {
         .coordinateSpace(name: ConsolePath.space)
         .padding(.top, 6)
         // Coming from the list with a row open: a tile has no open state, so nothing is left marked as open.
-        .onAppear { if let id = sel.infoID, isTile(id) { sel.infoID = nil } }
+        .onAppear { if grid, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
+        .onChange(of: grid) { _, tiles in if tiles, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
     }
+
+    /// Outline to Console and back, inside an item: what is under the item fades and settles into place. The path,
+    /// the title card, the screen's color and the nav are the same in both modes and don't move.
+    static var modeSwap: AnyTransition { .opacity.combined(with: .scale(scale: 0.97, anchor: .top)) }
 
     /// The height left on screen for a level's tiles, under the path and the title card.
     private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
@@ -1705,7 +1751,7 @@ struct OutlineView: View {
         let shown = order.compactMap { byID[$0] }
         let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
         let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
-        let page: Color? = zoomed.map { pageColor($0, kids: kids) }
+        let page: Color? = zoomed.map { _ in screenColor(kids: kids) }
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
         let plan = ConsoleDepth.page(weights, width: consoleWidth)
         // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
@@ -2391,7 +2437,7 @@ struct StatusButtonStyle: ButtonStyle {
             .imageScale(.small)
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(prominent ? Color.canvas : Color.ink.opacity(0.8))
+            .foregroundStyle(prominent ? Color.reverseInk : Color.ink.opacity(0.8))
             .padding(.horizontal, 11).padding(.vertical, 5)
             .background(prominent ? Color.ink.opacity(0.85) : Color.ink.opacity(0.1), in: Capsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
@@ -2668,6 +2714,7 @@ struct CheckBox: View {
                 RoundedRectangle(cornerRadius: 2.5).strokeBorder(tint, lineWidth: 1.5)
                 if done { Image(systemName: "checkmark").font(.system(size: 7, weight: .black)).foregroundStyle(Color.ink) }
             }
+            .onPageColor()   // the check is on the box's page color
             .frame(width: 10, height: 10)
             .frame(width: StatusBar.w, height: StatusBar.h)
             .contentShape(CheckBoxTouchArea())
@@ -2884,11 +2931,12 @@ struct NodeRow: View {
     nonisolated static func focusDue(_ due: Date) -> String {
         "DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()
     }
-    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none (tap
+    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none and is open (tap
     /// either for the calendar).
     private var todoLine: some View {
         HStack(spacing: 6) {
             TodoBox(node: node, size: 20)
+            if node.due != nil || !done {
             Button { commit(); showCalendar = true } label: {
                 Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
                     .font(PanelPalette.label(.caption))
@@ -2900,6 +2948,7 @@ struct NodeRow: View {
             .buttonStyle(.plain)
             .help("Pick a date")
             .accessibilityHint("Opens the calendar")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3255,6 +3304,7 @@ struct NodeRow: View {
             .background(open && !focusCard ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
             // Any other open item can sit on an item's color: its field gets the page color under it, so it reads.
             .background(open && !focusCard ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .onPageColor(open && !focusCard)
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
@@ -3288,25 +3338,25 @@ struct NodeRow: View {
         .onChange(of: handleActive) { _, active in if !active { finishDrag() } }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifting) { _, now in now }
         .sheet(isPresented: $showCalendar) {
-            DateSheet(date: node.due) { d in store.setDue(node, d); store.save() }
+            DateSheet(date: node.due) { d in store.setDue(node, d); store.save() }.onPageColor()
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, maxSelectionCount: 6, matching: .images)
         .onChange(of: pickedPhotos) { _, items in importPhotos(items) }
         .modifier(AttachmentActions(nodeID: node.id, showFiles: $showFiles, showLink: $showLinkEntry, preview: $previewURL))
         .sheet(isPresented: $showLinkPicker) {
-            LinkPicker(nodeID: node.id)   // link mode: the whole outline; tap items to link or unlink them
+            LinkPicker(nodeID: node.id).onPageColor()   // link mode: the whole outline; tap items to link or unlink them
         }
         .sheet(item: $movingAttachment) { a in
-            LinkPicker(nodeID: node.id, moving: a)   // move mode: tap the item the attachment goes to
+            LinkPicker(nodeID: node.id, moving: a).onPageColor()   // move mode: tap the item the attachment goes to
         }
         .sheet(isPresented: $showPrompt) {
-            PromptSheet(nodeID: node.id)
+            PromptSheet(nodeID: node.id).onPageColor()
         }
         .sheet(isPresented: $showPeople) {
-            PeoplePicker(nodeID: node.id)
+            PeoplePicker(nodeID: node.id).onPageColor()
         }
         .sheet(item: $viewing) { a in
-            AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }
+            AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }.onPageColor()
         }
         .alert(runFailure?.failedLead ?? "The AI did not finish", isPresented: Binding(get: { runFailure != nil }, set: { if !$0 { runFailure = nil } })) {
             Button("Try again") { jobs.retry(node.id) }
@@ -3329,6 +3379,7 @@ struct NodeRow: View {
         .background(GeometryReader { g in Color.clear.preference(key: RowFrameKey.self, value: [node.id: g.frame(in: .named("outline"))]) })
         .offset(x: pull + (lifting ? drag.dx * 0.3 : 0), y: lifting ? drag.dy : 0)
         .background(Color.canvas.opacity(lifting ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
+        .onPageColor(lifting)
         .shadow(color: .black.opacity(lifting ? 0.18 : 0), radius: lifting ? 8 : 0, y: 2)
         .opacity(lifting ? 0.92 : 1)
         // Held: the row puffs up, the start of the balloon that fills the page if it is released in place.
@@ -3442,6 +3493,7 @@ struct NodeRow: View {
             .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.35))
             .padding(6)
             .background(Color.canvas.opacity(0.9), in: Circle())
+            .onPageColor()
             .opacity(show ? 1 : 0)
             .allowsHitTesting(false)
     }
@@ -3613,11 +3665,13 @@ struct NodeRow: View {
     private var colorControl: some View {
         FieldIcon(systemImage: "paintpalette", on: pickedColor != nil, width: ItemField.compact) { commit(); showColors = true }
             .help("Pick a color").accessibilityLabel("Color")
-            .popover(isPresented: $showColors, arrowEdge: .bottom) {
+            // No side is asked for: the box goes above or below the strip, wherever there is room for all of it.
+            .popover(isPresented: $showColors) {
                 ItemColorPicker(node: node, picked: pickedColor) { place in
                     withAnimation(.easeOut(duration: 0.2)) { store.setColor(place, for: node.id); store.save() }
                     showColors = false
                 }
+                .onPageColor()
                 .presentationCompactAdaptation(.popover)
             }
     }
@@ -3923,7 +3977,7 @@ struct PillLabel: View {
         .padding(.horizontal, panelStyle ? 14 : (title == nil ? 8 : 10)).padding(.vertical, 6)
         .frame(minWidth: panelStyle ? 46 : 30, minHeight: panelStyle ? 32 : 28)
         .background { Capsule().fill(fill).panelBlink(50 + (title?.count ?? 0)) }
-        .foregroundStyle(panelStyle ? PanelPalette.text(on: fill) : (on ? Color.canvas : Color.ink.opacity(0.8)))
+        .foregroundStyle(panelStyle ? PanelPalette.text(on: fill) : (on ? Color.reverseInk : Color.ink.opacity(0.8)))
         .contentShape(Capsule())
     }
     /// In the item sheet: flat colored capsules (peach when on); elsewhere: ink on canvas.
@@ -3986,9 +4040,12 @@ extension Color {
     /// The color scheme's own page color, when it has one (Appearance.palette sets it).
     nonisolated(unsafe) static var canvasOverride: Color?
     #if os(macOS)
-    static var canvas: Color { canvasOverride ?? Color(nsColor: .textBackgroundColor) }
+    static var canvas: Color { canvasOverride ?? reverseInk }
+    /// The opposite of ink, for text on an ink-colored block wherever it sits (the canvas may be a palette's color).
+    static var reverseInk: Color { Color(nsColor: .textBackgroundColor) }
     #else
-    static var canvas: Color { canvasOverride ?? Color(uiColor: .systemBackground) }
+    static var canvas: Color { canvasOverride ?? reverseInk }
+    static var reverseInk: Color { Color(uiColor: .systemBackground) }
     #endif
 }
 

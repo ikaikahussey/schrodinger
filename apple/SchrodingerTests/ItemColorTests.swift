@@ -17,6 +17,18 @@ final class ItemColorTests: XCTestCase {
         XCTAssertEqual(x.blue, y.blue, accuracy: 0.001, note, line: line)
     }
 
+    /// Every color has a swatch, in at most two rows for up to ten colors, never more than five across.
+    func testSwatchRowsHoldEveryColor() {
+        for n in 1...14 {
+            let places = Array(0..<n), rows = ItemColorPicker.rows(places)
+            XCTAssertEqual(rows.flatMap { $0 }, places, "\(n)")
+            XCTAssertLessThanOrEqual(rows.map(\.count).max() ?? 0, 5, "\(n)")
+            if n <= 10 { XCTAssertEqual(rows.count, n <= 5 ? 1 : 2, "\(n)") }
+        }
+        XCTAssertEqual(ItemColorPicker.rows(Array(0..<6)).map(\.count), [3, 3])
+        XCTAssertTrue(ItemColorPicker.rows([]).isEmpty)
+    }
+
     func testPickChangeAndReset() throws {
         let c = try makeContainer(); let s = Store(c.mainContext)
         let a = s.create(title: "A"), b = s.create(title: "B")
