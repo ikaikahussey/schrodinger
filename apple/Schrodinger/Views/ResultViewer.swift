@@ -394,7 +394,7 @@ struct ResultViewer: View {
     }
 
     /// Ends any typing in the outline underneath (and puts the keyboard away).
-    private static func endEditing() {
+    static func endEditing() {
         #if os(iOS)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #else
