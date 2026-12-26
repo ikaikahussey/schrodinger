@@ -753,9 +753,11 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(OutlineView.hasSideStrip(0))
         XCTAssertFalse(OutlineView.hasSideStrip(20))
         XCTAssertTrue(OutlineView.hasSideStrip(56))
-        // Outline/Console: both halves on an upright phone, one button on its side.
-        XCTAssertTrue(OutlineView.fitsModeSelector(height: 647))
-        XCTAssertFalse(OutlineView.fitsModeSelector(height: 370))
+        // Outline/Console is one coin: the outline's side out at rest, the grid's once it has turned past its edge.
+        XCTAssertFalse(FlipFace.isBack(0))
+        XCTAssertFalse(FlipFace.isBack(89))
+        XCTAssertTrue(FlipFace.isBack(91))
+        XCTAssertTrue(FlipFace.isBack(180))
         XCTAssertEqual(DisplayMode.allCases.map(\.label), ["Outline", "Console"])
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
