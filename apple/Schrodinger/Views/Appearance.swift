@@ -110,7 +110,7 @@ final class Appearance {
     /// List or Console grid. Independent of the color scheme.
     var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
     /// The Console grid's tiles: rounded or rectangles (ConsoleGrid.swift).
-    /// Console tiles offer a shorter title when an item's does not fit (`TitleSuggestions`).
+    /// A shorter title is offered for an item whose title is long, or cut short on its Console tile (`TitleSuggestions`).
     var suggestTitles: Bool { didSet { d.set(suggestTitles, forKey: "suggestTileTitles") } }
     var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.

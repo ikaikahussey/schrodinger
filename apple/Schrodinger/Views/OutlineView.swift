@@ -570,7 +570,8 @@ struct OutlineView: View {
                 // Fold all is for lists only (the grid shows one level, with nothing to fold; it also leaves
                 // xylophone mode, which the menu turns on). It sits at the top of the column, which is justified to
                 // the bottom, so that it comes and goes with the mode without moving any other button.
-                if shown && !gridShown { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                // Not over the keyboard: the column is short of room there, and would run up into the system's strip.
+                if shown && !gridShown && !keyboardUp { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -644,7 +645,9 @@ struct OutlineView: View {
     /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
     private func navCluster(_ z: Node?) -> some View {
         VStack(spacing: Self.navSpacing) {
-            if !searchShown { modeSwitch }
+            // Not over the keyboard: the column is short of room there (see the fold button), and the display is not
+            // changed in the middle of typing.
+            if !searchShown && !keyboardUp { modeSwitch }
             if !searchShown {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -656,21 +659,13 @@ struct OutlineView: View {
 
     /// Outline or Console, one or the other: a single button that is a coin with the outline's glyph on one side and
     /// the grid's on the other. The side facing out is the mode on screen; tap it and it turns over to the other. The
-    /// two arrows on its rim, which stay put, say that it turns.
+    /// two arrows on the rim of each side say that it turns.
     private var modeSwitch: some View {
         let shown: DisplayMode = gridShown ? .console : .list
         let other: DisplayMode = shown == .console ? .list : .console
         return Button { show(other) } label: {
-            FlipCoin(angle: shown == .console ? 180 : 0) { navGlyph(DisplayMode.list.symbol) } back: { navGlyph(DisplayMode.console.symbol) }
+            FlipCoin(angle: shown == .console ? 180 : 0) { modeFace(.list) } back: { modeFace(.console) }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shown)
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 8, weight: .heavy))
-                        .foregroundStyle(Color.canvas)
-                        .frame(width: 16, height: 16)
-                        .background { Circle().fill(Color.ink) }
-                        .offset(x: 5, y: 4)
-                }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -678,6 +673,19 @@ struct OutlineView: View {
         .accessibilityLabel("Display")
         .accessibilityValue(shown.label)
         .accessibilityHint("Switches to \(other.label)")
+    }
+
+    /// One side of the switch: the mode's glyph, with the two arrows at its lower right.
+    private func modeFace(_ mode: DisplayMode) -> some View {
+        navGlyph(mode.symbol)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(Color.canvas)
+                    .frame(width: 16, height: 16)
+                    .background { Circle().fill(Color.ink) }
+                    .offset(x: 5, y: 4)
+            }
     }
 
     /// Moves to the outline or the Console grid. Xylophone mode ends either way; a filter and History are lists, so
@@ -1930,7 +1938,7 @@ struct OutlineView: View {
                         withAnimation(.snappy(duration: 0.22)) { store.shorten(n, from: offer.title, to: offer.text) }
                     } dismiss: {
                         guard !tileGestureActive else { return }
-                        withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id) }
+                        withAnimation(.snappy(duration: 0.22)) { TitleSuggestions.shared.dismiss(n.id, title: offer.title) }
                     }
                     .frame(width: r.width, height: r.height)
                     .offset(x: r.minX, y: r.minY)
@@ -2010,6 +2018,7 @@ struct OutlineView: View {
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
+                               openTodos: Self.openTodos(under: n.id, kids: kids),
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
                                nestWidth: consoleWidth)
     }
@@ -2252,6 +2261,10 @@ struct OutlineView: View {
 
     /// The items directly under this one: its children only, nothing further down. This is the count in an item's mark.
     static func childCount(of id: UUID, kids: [UUID?: [Node]]) -> Int { kids[id]?.count ?? 0 }
+    /// The to-dos under this one whose box is not checked, at every level below it.
+    static func openTodos(under id: UUID, kids: [UUID?: [Node]]) -> Int {
+        TodoPips.open(under: id, kids: kids, id: { $0.id }, isOpen: { $0.isTodo && !$0.isChecked })
+    }
     private func leafCount(_ n: Node, kids: [UUID?: [Node]]) -> (done: Int, total: Int) {
         let c = kids[n.id] ?? []
         if c.isEmpty { return (n.state == .done ? 1 : 0, 1) }
@@ -2836,6 +2849,10 @@ struct NodeRow: View {
     @State private var runFailure: AgentJob? = nil
     /// The note on what the AI brought back is up (the info glyph in the item's controls was tapped).
     @State private var title: String = ""
+    /// The stored text and notes have been read into `title` and `note` (on appearing). Until then they are empty, and
+    /// nothing may be saved from them: a row that appears while its item has the keyboard (the title card, on focusing
+    /// on an item being typed in) hears the keyboard leave before it has appeared.
+    @State private var loaded = false
     @State private var pull: CGFloat = 0
     /// A long press lifted this item during the current touch; the tap that its release completes must not zoom.
     @State private var holdFired = false
@@ -3247,10 +3264,12 @@ struct NodeRow: View {
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
             }
             }
+                shortTitleOffer
                 if focusCard && checkable { todoLine }
                 controlRow
             }
             }
+            if !open { shortTitleOffer }
             // Where the AI stands on this item, under its title: working, failed (and why), or asking something.
             if let job = rowJob { aiStatusLine(job) }
             // The item's notes, read and edited here in the row, only while the item is open, and only once there
@@ -3315,7 +3334,7 @@ struct NodeRow: View {
         }
         .padding(.vertical, Appearance.shared.rowPadding)
         .onAppear {
-            title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource
+            title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource; loaded = true
             if open { jobs.markSeen(node.id) }   // focused on: its result is on show
         }
         // Text is saved however the typing ends: also when the row goes away with the keyboard still in it.
@@ -3365,7 +3384,7 @@ struct NodeRow: View {
         } message: { Text(runFailure.map { $0.error.isEmpty ? "Did not finish." : $0.error } ?? "") }
         .onChange(of: focused.wrappedValue) { old, new in
             if new == node.id { sel.nodeID = node.id; sel.infoID = node.id; if editRequest == node.id { editRequest = nil } }
-            if old == node.id && new != node.id {
+            if loaded && old == node.id && new != node.id {
                 commit()
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
@@ -3855,10 +3874,19 @@ struct NodeRow: View {
     }
     /// Where the row's notes are stored: a task's notes; for a top-level item, the text its agent works toward.
     private var noteSource: String { node.isProject ? node.goal : node.notes }
+    /// A long title: a shorter one is offered under it. Not while it is being typed, nor once the item is done.
+    @ViewBuilder private var shortTitleOffer: some View {
+        if !typing && !done && ShortTitle.isLong(node.title) { ShortTitleOffer(nodeID: node.id, title: node.title) { useShortTitle($0) } }
+    }
+    /// Takes the shorter title offered; what it leaves out goes above the notes.
+    private func useShortTitle(_ short: String) {
+        commitNote(convertLists: false)
+        withAnimation(.snappy(duration: 0.22)) { store.shorten(node, from: node.title, to: short) }
+    }
     /// Saves the notes. With `convertLists` (the item is closing), list lines typed since it opened become children.
     /// Links typed go to the item's chips either way.
     private func commitNote(convertLists: Bool) {
-        guard !gone else { return }
+        guard !gone, loaded else { return }
         var n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if convertLists {
             let (rest, items) = ListText.extract(from: n, includeLastLine: true, keeping: Set(notesAtOpen.components(separatedBy: "\n")))
@@ -3879,7 +3907,7 @@ struct NodeRow: View {
     }
 
     private func commit() {
-        guard !gone else { return }
+        guard !gone, loaded else { return }
         let kept = store.setTitle(typed: title, on: node)
         if kept != title.trimmingCharacters(in: .whitespaces) { title = kept }
     }
