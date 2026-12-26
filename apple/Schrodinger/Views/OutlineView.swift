@@ -537,6 +537,8 @@ struct OutlineView: View {
     private static let navButtonSize: CGFloat = 36
     /// Space between them.
     private static let navSpacing: CGFloat = 8
+    /// Space between the end buttons and the ends of the block they stand on.
+    private static let navBlockPadding: CGFloat = 10
     /// Room the outline leaves at its right for the nav column, where there is no system strip to put it in.
     private static let navColumnWidth: CGFloat = 56
     /// The right-edge inset is a system strip (status and dock down the side), wide enough to hold the column.
@@ -558,8 +560,8 @@ struct OutlineView: View {
 
     /// The one nav, the same on every device: round buttons one above another, all of one look (see `navDisc`),
     /// justified to the bottom. In lists, fold all (hold: xylophone) at the very top; then the main button (+, or the
-    /// checkmark while an item is open); under it the Outline/Console switch, search, the menu and up a level (zoomed in); at the foot the logo (the whole outline) on a contrasting block that runs to
-    /// the right edge of the screen. Put away with the bottom bar, except the checkmark. While the search is out its
+    /// checkmark while an item is open); under it the Outline/Console switch, search, the menu and up a level (zoomed in). All of it stands on one block of color, rounded on
+    /// the left and running out to the right edge of the screen (see `navBlock`). Put away with the bottom bar, except the checkmark. While the search is out its
     /// field is at the bottom, above the keyboard.
     @ViewBuilder
     private func navColumn(zoomed z: Node?) -> some View {
@@ -576,9 +578,18 @@ struct OutlineView: View {
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
                     navCluster(z).transition(.move(edge: .trailing).combined(with: .opacity))
-                    logoTab(z).transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+        }
+        .padding(.vertical, Self.navBlockPadding)
+        .frame(maxWidth: .infinity)
+        .background { navBlock }
+        // Command-[ goes to the whole outline (on screen, the path's cat does).
+        .background {
+            Button("All items") { zoom(to: nil) }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(z == nil)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .animation(.snappy(duration: 0.22), value: shown)
         .animation(.snappy(duration: 0.22), value: searchShown)
@@ -710,20 +721,16 @@ struct OutlineView: View {
         }
     }
 
-    /// The foot of the nav: the logo (tap it for the whole outline) on a block in the page color, rounded on the
-    /// left and running out to the right edge of the screen.
-    private func logoTab(_ z: Node?) -> some View {
-        Button { zoom(to: nil) } label: {
-            CatLogo().frame(width: 30, height: 30)
-                .frame(maxWidth: .infinity).frame(height: 48)
-                .background { UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16).fill(Color.canvas) }   // the logo, drawn in the text color, on the page color
-                .contentShape(Rectangle())
+    /// What the nav stands on: a block of color rounded on the left, its right side running off the screen. It is the
+    /// page color with a wash of the text color, so it shows on the plain page as well as on an item's color. Nothing
+    /// is drawn while the column has no buttons in it.
+    private var navBlock: some View {
+        GeometryReader { geo in
+            if geo.size.height > 2 * Self.navBlockPadding {
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20)
+                shape.fill(Color.canvas).overlay { shape.fill(Color.ink.opacity(0.1)) }
+            }
         }
-        .buttonStyle(.plain)
-        .keyboardShortcut("[", modifiers: .command)
-        .allowsHitTesting(z != nil)
-        .help(z == nil ? "Schrodinger" : "All items")
-        .accessibilityLabel(z == nil ? "Schrodinger" : "Schrodinger. All items")
     }
 
     /// A round button of the nav (see `navDisc`).
@@ -2343,7 +2350,7 @@ struct OutlineView: View {
         s.save()
     }
 
-    enum Key { case enter, child, tab, shiftTab, backspaceEmpty, altUp, altDown }
+    enum Key { case enter, below, child, tab, shiftTab, backspaceEmpty, altUp, altDown }
     private func handleKey(_ key: Key, _ n: Node, kids: [UUID?: [Node]]) {
         let s = store
         // Moves keep editing only if the item was being edited (strip buttons move without opening the keyboard).
@@ -2355,6 +2362,12 @@ struct OutlineView: View {
             if n.id == zoomID || (!(kids[n.id] ?? []).isEmpty && !n.collapsed) { created = s.create(parentID: n.id, position: 0) }
             else { created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1) }
             // Command-Return in the floating note: the next note floats in its place.
+            if n.id == floatingID && created.isQuickNote { floatingID = created.id }
+            s.save(); beginEdit(created.id)
+        case .below:
+            // New Item Below, by name: always next to this item, after it (and after its children on screen). Never a
+            // child, which is what New Child Item is for.
+            let created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1)
             if n.id == floatingID && created.isQuickNote { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .child:
@@ -2968,6 +2981,9 @@ struct NodeRow: View {
     private var open: Bool { NodeRow.showsControls(infoOpen: infoOpen, typing: editing, focusedOn: zoomed || focusCard) }
     /// The Control Strip shows on an item that is open or being typed in, and always on the item focused on.
     nonisolated static func showsControls(infoOpen: Bool, typing: Bool, focusedOn: Bool) -> Bool { infoOpen || typing || focusedOn }
+    /// New Item Below is offered on a row, not on the item focused on: the item's level is not on screen there, so
+    /// only New Child Item applies.
+    nonisolated static func offersItemBelow(focusedOn: Bool) -> Bool { !focusedOn }
     /// The strip's checkmark: on the item focused on, only while typing (its strip stays, so there is nothing to close).
     nonisolated static func showsDone(typing: Bool, focusedOn: Bool) -> Bool { typing || !focusedOn }
     /// The notes as the focus card shows them: trimmed, with runs of blank lines closed up; nil when there are none.
@@ -3661,7 +3677,9 @@ struct NodeRow: View {
             // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
             // link yet; it can take attachments.
             FieldMenu(systemImage: "plus") {
-                Button { commit(); onKey(.enter) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
+                if NodeRow.offersItemBelow(focusedOn: zoomed || focusCard) {
+                    Button { commit(); onKey(.below) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
+                }
                 Button { commit(); onKey(.child) } label: { Label("New Child Item", systemImage: "arrow.turn.down.right") }.disabled(empty)
                 Divider()
                 AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
@@ -3840,7 +3858,7 @@ struct NodeRow: View {
         }
         Button("Move up") { onKey(.altUp) }
         Button("Move down") { onKey(.altDown) }
-        Button("Add item below") { onKey(.enter) }
+        if NodeRow.offersItemBelow(focusedOn: zoomed || focusCard) { Button("Add item below") { onKey(.below) } }
         Button(showNote ? "Edit notes" : "Add notes") { openNote() }
         Button { showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
         Divider()

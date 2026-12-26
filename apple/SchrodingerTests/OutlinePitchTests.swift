@@ -101,6 +101,11 @@ final class OutlinePitchTests: XCTestCase {
         XCTAssertTrue(NodeRow.showsDone(typing: false, focusedOn: false))
     }
 
+    func testNewItemBelowIsOfferedOnRowsOnly() {
+        XCTAssertTrue(NodeRow.offersItemBelow(focusedOn: false))
+        XCTAssertFalse(NodeRow.offersItemBelow(focusedOn: true), "inside an item, only New Child Item")
+    }
+
     /// Console: the tiles under a focused item start further in than its header's edge, inside the item's page.
     @MainActor func testGridIsIndentedUnderFocusedItem() {
         XCTAssertGreaterThan(OutlineView.gridIndent + ConsoleDepth.gutter, StatusBar.margin)
