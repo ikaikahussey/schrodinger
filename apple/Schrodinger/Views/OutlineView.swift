@@ -3407,7 +3407,8 @@ struct NodeRow: View {
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
-                if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
+                // Nor when the keyboard has only moved to its notes.
+                if !gone && !noteTyping && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
                     && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
             }
         }
