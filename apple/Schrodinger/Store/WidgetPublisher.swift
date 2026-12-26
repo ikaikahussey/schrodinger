@@ -47,6 +47,7 @@ enum WidgetPublisher {
         next.tileShape = look.tileShape.rawValue
         next.darkTheme = look.colorScheme == .dark
         next.canvas = look.suite?.canvas
+        next.palettes = look.palettes
         next.typeface = typeface(look.font)
         if var old = WidgetVault.snapshot() {
             old.generated = next.generated

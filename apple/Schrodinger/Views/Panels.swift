@@ -395,18 +395,31 @@ struct AppearanceSection: View {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
             }
             Toggle("Suggest short titles", isOn: $look.suggestTitles)
-            colorsRow
+            HStack(spacing: 4) {
+                colorsRow
+                // The palette showing can be kept from here, without opening the list.
+                if let s = look.suite { heart(s) }
+            }
+            .task { await look.loadWebPalettes() }
             Toggle("New palette every day", isOn: $look.rotates).disabled(look.palette == .custom)
             if choosingColors {
-                ForEach(Array(TrendingPalettes.all.enumerated()), id: \.element.id) { i, s in
-                    schemeRow(s.name, colors: Palette(s).contexts, canvas: s.canvas, on: look.suite?.id == s.id) { look.choose(suite: i) }
+                listTitle("New today")
+                ForEach(look.newPalettes) { paletteRow($0) }
+                if !look.keptPalettes.isEmpty {
+                    listTitle("Hearted")
+                    ForEach(look.keptPalettes) { paletteRow($0) }
                 }
+                listTitle("Your own")
                 schemeRow("Custom", colors: look.customPalette.contexts, canvas: nil, on: look.palette == .custom) { look.palette = .custom }
-                if let source = URL(string: TrendingPalettes.source) { Link("Trending palettes on Coolors", destination: source) }
+                if look.webPalettes.isEmpty {
+                    Text("Built-in palettes, until the list from the web is downloaded.").font(.caption).foregroundStyle(.secondary)
+                } else if let source = URL(string: WebPalettes.source) {
+                    Link("Palettes: top of COLOURlovers, by nice-color-palettes", destination: source).font(.caption)
+                }
             }
             if look.palette == .custom {
                 Menu("Start from a palette") {
-                    ForEach(TrendingPalettes.all) { s in Button(s.name) { look.copyToCustom(s) } }
+                    ForEach(look.palettes) { s in Button(s.name) { look.copyToCustom(s) } }
                 }
                 ForEach(0..<Palette.contextCount, id: \.self) { i in
                     ColorPicker("Level \(i + 1) color", selection: contextBinding(i), supportsOpacity: false)
@@ -454,6 +467,29 @@ struct AppearanceSection: View {
         .accessibilityValue(look.paletteLabel)
         .accessibilityHint(choosingColors ? "Hides the color schemes" : "Shows the color schemes")
         .accessibilityAddTraits(.isButton)
+    }
+    private func listTitle(_ text: String) -> some View {
+        Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+    }
+    /// A palette in the list, with its heart.
+    private func paletteRow(_ s: ColorSuite) -> some View {
+        HStack(spacing: 4) {
+            schemeRow(s.name, colors: Palette(s).contexts, canvas: s.canvas, on: look.suite?.id == s.id) { look.choose(s) }
+            heart(s)
+        }
+    }
+    /// Keeps the palette in the list for good; tapped again, lets it go.
+    private func heart(_ s: ColorSuite) -> some View {
+        let on = look.isHearted(s)
+        return Button { withAnimation { look.toggleHeart(s) } } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .foregroundStyle(on ? Color.red : Color.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Heart \(s.name)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
     /// One scheme in the list: its name and its colors. The list stays open after a choice, so schemes can be compared.
     private func schemeRow(_ name: String, colors: [Color], canvas: String?, on: Bool, choose: @escaping () -> Void) -> some View {

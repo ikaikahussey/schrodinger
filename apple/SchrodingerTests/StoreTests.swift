@@ -805,8 +805,8 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TopBarMotion.stretch(pull: 200), 1)
     }
 
-    /// Saved schemes of earlier versions give the trending suite; Custom stays Custom.
-    func testOldSchemesBecomeTheTrendingSuite() {
+    /// Saved schemes of earlier versions give a palette; Custom stays Custom.
+    func testOldSchemesGiveAPalette() {
         for old in [nil, "retro70s", "lcars", "console", "neon", "trending"] { XCTAssertEqual(PaletteKind(stored: old), .trending) }
         XCTAssertEqual(PaletteKind(stored: "custom"), .custom)
     }
@@ -818,8 +818,8 @@ final class StoreTests: XCTestCase {
         let (palette, rotation) = (look.palette, look.rotation)
         defer { look.restore(palette: palette, rotation: rotation) }
         func hex(_ c: Color) -> String { let r = c.resolve(in: EnvironmentValues()); return "\(r.red),\(r.green),\(r.blue)" }
-        for (i, s) in TrendingPalettes.all.enumerated() {
-            look.choose(suite: i)
+        for s in TrendingPalettes.all {
+            look.choose(s)
             XCTAssertEqual(look.suite, s)
             XCTAssertEqual(look.colorScheme, s.dark ? .dark : .light, s.name)
             XCTAssertNotNil(Color.canvasOverride, s.name)
@@ -834,20 +834,48 @@ final class StoreTests: XCTestCase {
                        hex(look.itemColor(depth: 1, state: .todo, assignee: .human, sibling: 1)))
     }
 
-    /// With rotation on, the next day shows the next palette; off, the one showing is held.
+    /// With rotation on, the next day shows another of that day's palettes; off, the one showing is held.
     func testAppMovesToTheDaysPalette() {
         let look = Appearance.shared
         let (palette, rotation) = (look.palette, look.rotation)
-        defer { look.refreshDay(); look.restore(palette: palette, rotation: rotation) }
+        defer { look.restore(palette: palette, rotation: rotation) }
         let now = Date(), tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
         look.refreshDay(now)
         look.rotates = true
-        look.choose(suite: 3)
-        look.refreshDay(tomorrow)
-        XCTAssertEqual(look.suiteIndex, 4)
-        look.rotates = false
+        let mine = WebPalettes.suite(["112233", "CC3344", "33AA66", "EECC44", "4488EE"])
+        look.choose(mine)
+        let today = look.newPalettes
         look.refreshDay(now)
-        XCTAssertEqual(look.suiteIndex, 4)
+        XCTAssertEqual(look.suite, mine, "the same day keeps the choice")
+        look.refreshDay(tomorrow)
+        XCTAssertNotEqual(look.suite, mine)
+        XCTAssertTrue(look.palettes.contains { $0 == look.suite })
+        XCTAssertEqual(look.newPalettes.count, 5)
+        XCTAssertTrue(Set(look.newPalettes.map(\.id)).isDisjoint(with: today.map(\.id)))
+        look.rotates = false
+        look.choose(mine)
+        look.refreshDay(now)
+        XCTAssertEqual(look.suite, mine)
+    }
+
+    /// The options are the day's five and the hearted ones; a heart taken back lets the palette go.
+    func testHeartedPalettesStayOnOffer() {
+        let look = Appearance.shared
+        let mine = WebPalettes.suite(["112233", "CC3344", "33AA66", "EECC44", "4488EE"])
+        let before = look.keptPalettes.count
+        XCTAssertFalse(look.isHearted(mine))
+        look.toggleHeart(mine)
+        XCTAssertEqual(look.keptPalettes.first, mine)
+        XCTAssertEqual(look.palettes.count, 5 + before + 1)
+        look.toggleHeart(mine)
+        XCTAssertFalse(look.isHearted(mine))
+        XCTAssertEqual(look.palettes.count, 5 + before)
+        // Hearting one of the day's five does not list it twice.
+        let new = look.newPalettes[0], had = look.isHearted(new)
+        look.toggleHeart(new)
+        XCTAssertEqual(Set(look.palettes.map(\.id)).count, look.palettes.count)
+        look.toggleHeart(new)
+        XCTAssertEqual(look.isHearted(new), had)
     }
 
     /// The Console display mode shows the outline as a grid, except while searching, filtering, in History or
@@ -872,12 +900,12 @@ final class StoreTests: XCTestCase {
         let (palette, rotation, mode) = (look.palette, look.rotation, look.displayMode)
         defer { look.restore(palette: palette, rotation: rotation); look.displayMode = mode }
         look.displayMode = .list
-        look.choose(suite: 1)
+        look.choose(TrendingPalettes.all[1])
         XCTAssertEqual(look.displayMode, .list)
         look.displayMode = .console
-        look.choose(suite: 0)
+        look.choose(TrendingPalettes.all[0])
         XCTAssertEqual(look.displayMode, .console)
-        XCTAssertEqual(look.suiteIndex, 0)
+        XCTAssertEqual(look.suite, TrendingPalettes.all[0])
         XCTAssertEqual(UserDefaults.standard.string(forKey: "displayMode"), "console")
         XCTAssertEqual(DisplayMode.initial(stored: nil, storedPalette: "console"), .console)
         XCTAssertEqual(DisplayMode.initial(stored: nil, storedPalette: "reef"), .list)
@@ -1281,7 +1309,7 @@ final class StoreTests: XCTestCase {
             XCTAssertEqual(x.blue, y.blue, accuracy: 0.002, line: line)
         }
         let pick = Color(hex: "112233")
-        // A trending palette keeps its own "on" color (its second level color), whatever the custom scheme holds.
+        // A palette keeps its own "on" color (its second level color), whatever the custom scheme holds.
         look.palette = .trending; look.customSelected = pick.resolve(in: env)
         same(look.selectedColor, look.contextColor(1))
         // The custom scheme uses the color chosen for selections.
