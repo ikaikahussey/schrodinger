@@ -50,7 +50,7 @@ struct RimArrow: Shape {
 
     nonisolated func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = radius(in: rect)
+        let radius = self.radius(in: rect)
         let line = Path { p in
             p.addArc(center: c, radius: radius, startAngle: .degrees(Self.start), endAngle: .degrees(Self.end), clockwise: false)
         }
