@@ -48,6 +48,13 @@ import XCTest
         XCTAssertEqual(SearchSuggestion.droppingWord(" blo"), "")
     }
 
+    /// Results are the same wherever the search starts; without one the outline is where it was.
+    func testASearchLeavesTheZoomOutAndKeepsItsPlace() {
+        let id = UUID()
+        XCTAssertNil(OutlineView.shownZoom(place: id, limited: true))
+        XCTAssertEqual(OutlineView.shownZoom(place: id, limited: false), id)
+    }
+
     func testTheRowIsLimited() {
         let many = (0..<40).map { "t\($0)" }
         XCTAssertEqual(SearchSuggestion.all(for: "#t", views: [], tags: many, filter: .all).count, SearchSuggestion.limit)
