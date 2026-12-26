@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The oval that marks a result, in the attachment list and at the top of its page: the emoji its name starts with, or
 /// else the glyph for the kind of result (woven, or brought back by the AI).
@@ -24,9 +29,9 @@ struct BlockEditor: View {
     @Binding var text: String
     let font: Font
     #if os(iOS)
-    private let inset = EdgeInsets(top: 8, leading: 5, bottom: 8, trailing: 5)
+    static let inset = EdgeInsets(top: 8, leading: 5, bottom: 8, trailing: 5)
     #else
-    private let inset = EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
+    static let inset = EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
     #endif
 
     var body: some View {
@@ -35,7 +40,7 @@ struct BlockEditor: View {
             .font(font)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(inset)
+            .padding(Self.inset)
             .hidden()
             .overlay {
                 TextEditor(text: $text)
@@ -44,6 +49,33 @@ struct BlockEditor: View {
                     .scrollDisabled(true)
             }
             // The editor's own margins, taken back so the text does not move when typing starts.
-            .padding(.horizontal, -inset.leading).padding(.vertical, -inset.top)
+            .padding(.horizontal, -Self.inset.leading).padding(.vertical, -Self.inset.top)
     }
 }
+
+/// The cursor of the field that has the keyboard, put where the text was tapped (SwiftUI puts it at the end).
+@MainActor
+enum Caret {
+    /// `point` is in the field's own coordinates. False while no text field has the keyboard yet.
+    static func place(at point: CGPoint) -> Bool {
+        #if os(macOS)
+        guard let view = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        view.setSelectedRange(NSRange(location: view.characterIndexForInsertion(at: point), length: 0))
+        #else
+        found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.reportAsFirstResponder), to: nil, from: nil, for: nil)
+        guard let view = found else { return false }
+        if let at = view.closestPosition(to: point) { view.selectedTextRange = view.textRange(from: at, to: at) }
+        #endif
+        return true
+    }
+    #if os(iOS)
+    fileprivate static weak var found: UITextView?
+    #endif
+}
+
+#if os(iOS)
+private extension UIResponder {
+    @objc func reportAsFirstResponder() { Caret.found = self as? UITextView }
+}
+#endif

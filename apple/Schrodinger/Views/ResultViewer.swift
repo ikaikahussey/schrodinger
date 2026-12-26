@@ -93,6 +93,9 @@ struct ResultViewer: View {
         let typing = editing?.part == .title
         return VStack(alignment: .leading, spacing: 10) {
             ResultBadge(emoji: badge.emoji, woven: woven, height: 40)
+                // The emoji is part of the title: tap the oval to type in all of it.
+                .contentShape(Capsule())
+                .onTapGesture { begin(.title, whole: true) }
             if typing, let e = editing {
                 TextField("Untitled", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -113,7 +116,7 @@ struct ResultViewer: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onTapGesture { begin(.title) }
+                    .onTapGesture { begin(.title, at: $0) }
                     .accessibilityLabel(name)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityHint("Tap to edit the title")
@@ -133,7 +136,7 @@ struct ResultViewer: View {
                 MarkdownView(blocks: Markdown.blocks(block.text, whole: body), selectable: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onTapGesture { if !locked { begin(.block(i, block)) } }
+                    .onTapGesture { p in if !locked { begin(.block(i, block), at: p) } }
                     .accessibilityHint(locked ? "" : "Tap to edit")
                     .accessibilityAction(named: "Edit") { if !locked { begin(.block(i, block)) } }
             }
@@ -154,15 +157,19 @@ struct ResultViewer: View {
     }
 
     private func editor(_ e: Editing) -> some View {
-        BlockEditor(text: $draft, font: e.marks.isEmpty ? Appearance.shared.font.font(.body) : MarkdownView.headingFont(e.marks.count - 1))
+        let level = e.marks.count - 1   // "## " is level 2; no marks, no heading
+        return BlockEditor(text: $draft, font: e.marks.isEmpty ? Appearance.shared.font.font(.body) : MarkdownView.headingFont(level))
+            .padding(.top, level > 0 ? MarkdownView.headingSpace(level) : 0)
             .focused($writing, equals: e.session)
             .accessibilityLabel("Text of the result")
     }
 
     // MARK: Typing
 
-    /// Puts the cursor in one part of the page. What was being typed elsewhere is saved first.
-    private func begin(_ part: Editing.Part) {
+    /// Puts the cursor in one part of the page, where it was tapped (`point`, in that part) or else at its end. What
+    /// was being typed elsewhere is saved first. `whole`: the title with the emoji it starts with, which is otherwise
+    /// left in the oval.
+    private func begin(_ part: Editing.Part, at point: CGPoint? = nil, whole: Bool = false) {
         guard let node = store.node(nodeID) else { return }
         var part = part
         let blocks = { ResultText.blocks(WeaveLinks.withoutThreadList(store.node(nodeID)?.artifact ?? "")) }
@@ -181,19 +188,33 @@ struct ResultViewer: View {
         sessions += 1
         var next = Editing(part: part, session: sessions)
         switch part {
-        case .title: next.before = node.title
+        case .title:
+            let badge = ResultText.badge(ResultText.name(for: node.title))
+            if let emoji = badge.emoji, !whole { next.marks = emoji + " "; next.before = badge.rest } else { next.before = node.title }
         case .block(_, let b): (next.marks, next.before) = ResultText.marks(b.text)
         case .end: break
         }
-        draft = next.before
-        editing = next
+        let ready = next
+        draft = ready.before
+        editing = ready
         let session = sessions
+        // The tap, in the field's coordinates: a block's field has margins, and a heading has space above it.
+        let caret = point.map { p -> CGPoint in
+            if part == .title { return p }
+            let level = ready.marks.count - 1
+            return CGPoint(x: p.x + BlockEditor.inset.leading, y: p.y + BlockEditor.inset.top - (level > 0 ? MarkdownView.headingSpace(level) : 0))
+        }
         Task { @MainActor in
             await Task.yield()
             writing = session
-            // Once more if the field was not on screen yet.
-            try? await Task.sleep(for: .milliseconds(150))
-            if editing?.session == session, writing != session { writing = session }
+            // The field may not be on screen yet: ask again until it has the keyboard, then place the cursor.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(25))
+                guard editing?.session == session else { return }
+                if writing != session { writing = session; continue }
+                guard let caret else { return }
+                if Caret.place(at: caret) { return }
+            }
         }
     }
 
@@ -205,7 +226,11 @@ struct ResultViewer: View {
         let body = WeaveLinks.withoutThreadList(node.artifact ?? "")
         switch e.part {
         case .title:
-            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.setTitle(typed: draft, on: node) }
+            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // An emoji typed at the start takes the place of the one in the oval.
+                let own = ResultText.badge(ResultText.name(for: draft)).emoji != nil
+                store.setTitle(typed: own ? draft : e.marks + draft, on: node)
+            }
         case .block(let i, let block):
             let blank = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let typed = blank ? "" : e.marks + draft
@@ -393,6 +418,8 @@ struct MarkdownView: View {
         }
         .foregroundStyle(Color.ink)
     }
+    /// The space above a heading, by its level.
+    static func headingSpace(_ level: Int) -> CGFloat { level <= 2 ? 8 : 3 }
     /// The font of a heading, by its level.
     static func headingFont(_ level: Int) -> Font {
         Appearance.shared.font.font(level == 1 ? .title : level == 2 ? .title2 : level == 3 ? .title3 : .headline, weight: .bold)
@@ -404,7 +431,7 @@ struct MarkdownView: View {
         case .heading(let level, let text):
             Text(Markdown.inline(text))
                 .font(Self.headingFont(level))
-                .padding(.top, level <= 2 ? 8 : 3)
+                .padding(.top, Self.headingSpace(level))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
             Text(Markdown.inline(text))

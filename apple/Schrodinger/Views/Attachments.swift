@@ -288,7 +288,7 @@ struct AttachmentList<ResultBody: View>: View {
                 HStack(spacing: 9) {
                     ResultBadge(emoji: badge.emoji, woven: r.woven)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(badge.rest).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                        Text(badge.rest).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3).multilineTextAlignment(.leading)
                         if !r.detail.isEmpty {
                             Text(r.detail).font(.caption2).foregroundStyle(Color.ink.opacity(0.5)).lineLimit(1)
                         }
