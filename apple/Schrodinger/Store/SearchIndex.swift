@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 #endif
 
 /// The in-app search index: each item's searchable text, lowercased once, and its tags. The outline's search, its
-/// filters and the counts on the filter buttons ask it instead of lowercasing every item's text again for every
+/// filters and the counts in the search bar ask it instead of lowercasing every item's text again for every
 /// question. It is rebuilt whenever an item's text changes, or an item is added or removed (`refresh`).
 @MainActor final class SearchIndex {
     struct Entry: Equatable, Sendable {

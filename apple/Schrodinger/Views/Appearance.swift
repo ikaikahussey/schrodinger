@@ -138,7 +138,7 @@ final class Appearance {
     /// Custom scheme colors, stored as resolved sRGB values.
     var customModes: [Color.Resolved] { didSet { store(customModes, "customModeColors") } }
     var customContexts: [Color.Resolved] { didSet { store(customContexts, "customContextColors") } }
-    /// Custom scheme: the color a tag or focus (Mine, AI, Review…) takes under the search field while it is selected.
+    /// Custom scheme: the color a tag or focus (Mine, AI, Review…) takes in the search bar while it is on.
     /// nil: the scheme's own "on" color (its second level color), as in the palettes.
     var customSelected: Color.Resolved? {
         didSet {
