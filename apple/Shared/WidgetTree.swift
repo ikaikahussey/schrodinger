@@ -17,6 +17,8 @@ struct WidgetTree {
 
     func item(_ id: UUID) -> WidgetItem? { byID[id] }
     func children(of id: UUID?) -> [WidgetItem] { kids[id] ?? [] }
+    /// The to-dos under `id` whose box is not checked, at every level below it.
+    func openTodos(under id: UUID) -> Int { TodoPips.open(under: id, kids: kids, id: { $0.id }, isOpen: { $0.isTodo && !$0.isDone }) }
 
     /// The items from the top level down to `id`, `id` last. Empty for the whole outline.
     func path(to id: UUID?) -> [WidgetItem] {

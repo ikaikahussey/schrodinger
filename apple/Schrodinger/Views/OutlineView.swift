@@ -2008,6 +2008,7 @@ struct OutlineView: View {
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
+                               openTodos: Self.openTodos(under: n.id, kids: kids),
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
                                nestWidth: consoleWidth)
     }
@@ -2250,6 +2251,10 @@ struct OutlineView: View {
 
     /// The items directly under this one: its children only, nothing further down. This is the count in an item's mark.
     static func childCount(of id: UUID, kids: [UUID?: [Node]]) -> Int { kids[id]?.count ?? 0 }
+    /// The to-dos under this one whose box is not checked, at every level below it.
+    static func openTodos(under id: UUID, kids: [UUID?: [Node]]) -> Int {
+        TodoPips.open(under: id, kids: kids, id: { $0.id }, isOpen: { $0.isTodo && !$0.isChecked })
+    }
     private func leafCount(_ n: Node, kids: [UUID?: [Node]]) -> (done: Int, total: Int) {
         let c = kids[n.id] ?? []
         if c.isEmpty { return (n.state == .done ? 1 : 0, 1) }
