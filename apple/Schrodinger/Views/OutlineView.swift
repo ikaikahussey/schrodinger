@@ -30,8 +30,8 @@ struct OutlineView: View {
     @State private var tileFrames: [UUID: CGRect] = [:]
     /// Console grid: how wide a level is drawn (an item's page, which sets how its items are arranged).
     @State private var consoleWidth: CGFloat = 340
-    /// Console grid: how tall the page's visible part is (without the keyboard, see `PageHeight`), and how far down it the tiles start. The
-    /// tiles fill what is between.
+    /// Console grid: how tall the page's visible part is (without the keyboard, see `PageHeight`), and how
+    /// far down it the tiles start. The tiles fill what is between.
     @State private var viewHeight: CGFloat = 0
     @State private var consoleTop: CGFloat = 0
     /// Console grid: where the levels on screen are in the zoom that is running (ConsoleZoom.swift).
@@ -268,6 +268,8 @@ struct OutlineView: View {
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
+        // The last quick note is gone: the page is shorter, and is not left scrolled past its end.
+        .modifier(NotesGoneScroll(balloon: balloon, empty: (kids[Node.quickNotesID] ?? []).isEmpty) { proxy.scrollTo(Self.pageRows, anchor: .bottom) })
         .sensoryFeedback(.selection, trigger: plucks)   // the list holds still while an item is lifted
         // The filter's title and the History bar, so what the outline is showing is always said at its top.
         .safeAreaInset(edge: .top, spacing: 0) { topInset(zoomed: zoomed, history: history) }
@@ -399,6 +401,9 @@ struct OutlineView: View {
         }
     }
 
+    /// The page above the quick notes, to scroll to.
+    private static let pageRows = "page-rows"
+
     /// The rows of the outline: the grid, the zoomed item, or every top-level item; then the quick notes.
     @ViewBuilder
     private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
@@ -427,6 +432,7 @@ struct OutlineView: View {
             }
         }
         .coordinateSpace(name: ConsolePath.space)
+        .id(Self.pageRows)
         // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
         // be dragged into position.
         quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
@@ -541,10 +547,12 @@ struct OutlineView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.trailing, 16).padding(.bottom, 12)
+        .padding(.trailing, 16).padding(.bottom, Self.bottomBarPadding)
         .animation(.snappy(duration: 0.25), value: zoomID)
     }
 
+    /// Space the bottom bar keeps under it, also with nothing in it: the page ends above this.
+    private static let bottomBarPadding: CGFloat = 12
     /// Size of every round button in the nav column.
     private static let navButtonSize: CGFloat = 36
     /// Space between them.
@@ -1645,7 +1653,7 @@ struct OutlineView: View {
     static var modeSwap: AnyTransition { .opacity.combined(with: .scale(scale: 0.97, anchor: .top)) }
 
     /// The height left on screen for a level's tiles, under the path and the title card.
-    private var consoleRoom: CGFloat { max(0, viewHeight - consoleTop) }
+    private var consoleRoom: CGFloat { max(0, viewHeight - Self.bottomBarPadding - consoleTop) }
 
     /// The place an item's page is arranged for: about what is left under its path and title. Not `consoleRoom`, which
     /// differs from item to item: the page and the miniature in the item's tile must come out the same.
@@ -2326,6 +2334,8 @@ struct OutlineView: View {
     /// In the outline's coordinates, as it will be laid out (scrolled to the top).
     var origin: CGPoint = ZoomBalloon.top
     var scrollY: CGFloat = 0
+    /// How far the list is scrolled past its end (more than 0: blank space shows under it).
+    var pastEnd: CGFloat = 0
     /// The change under way is a zoom in the Outline, from one item to another (not a switch of display mode, and not
     /// a zoom in the Console grid, which has its own motion).
     var paging = false
@@ -4072,5 +4082,28 @@ private struct PageHeight: ViewModifier {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// When the last quick note goes and that leaves the list scrolled past its end, with blank space under the page,
+/// brings the page back (`scroll`). A list that still reaches the bottom of the screen is left where it is.
+private struct NotesGoneScroll: ViewModifier {
+    let balloon: ZoomBalloon
+    let empty: Bool
+    let scroll: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                // `containerSize` is what is left inside the insets.
+                g.contentOffset.y + g.contentInsets.top - max(0, g.contentSize.height - g.containerSize.height)
+            } action: { _, past in balloon.pastEnd = past }
+            .onChange(of: empty) { _, none in
+                guard none else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))   // after the note has gone from the page
+                    if balloon.pastEnd > 1 { withAnimation(.snappy(duration: 0.3)) { scroll() } }
+                }
+            }
     }
 }
