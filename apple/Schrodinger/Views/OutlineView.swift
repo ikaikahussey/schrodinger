@@ -2409,9 +2409,17 @@ struct ZoomOrSwap: Transition {
         let s: CGFloat = phase.isIdentity ? 1
             : zoom ? (phase == .willAppear ? (balloon.zoomingIn ? 0.12 : 1.2) : (balloon.zoomingIn ? 1.25 : 0.12))
             : swap ? 0.97 : 1
+        // The card and the rows are scaled about the one point, as parts of one page: each about its own corner, then
+        // moved by the scaled distance from that corner to the point. (Its place on the page is read where it is drawn.)
+        let origin = balloon.origin
+        let space = ConsolePath.space
         return content
-            .scaleEffect(s, anchor: zoom ? .topLeading : .top)
-            .offset(x: zoom ? balloon.origin.x * (1 - s) : 0, y: zoom ? balloon.origin.y * (1 - s) : 0)
+            .visualEffect { view, proxy in
+                let at = proxy.frame(in: .named(space)).origin
+                return view
+                    .scaleEffect(s, anchor: zoom ? .topLeading : .top)
+                    .offset(x: zoom ? (origin.x - at.x) * (1 - s) : 0, y: zoom ? (origin.y - at.y) * (1 - s) : 0)
+            }
             .opacity(phase.isIdentity ? 1 : 0)
     }
 }
