@@ -1116,7 +1116,7 @@ struct OutlineView: View {
                 let notices = openProposals.filter { $0.type != .new_task && $0.type != .delete }.count
                 Label(notices == 0 ? "Inbox" : "Inbox (\(notices))", systemImage: "tray")
             }
-            // List or Console grid (Settings has the same choice, apart from the colors).
+            // List or Console grid: the same choice as the switch in the nav.
             Button { finishTyping(); withAnimation(.snappy(duration: 0.3)) { look.displayMode = look.displayMode == .console ? .list : .console } } label: {
                 let other: DisplayMode = look.displayMode == .console ? .list : .console
                 Label("Show as \(other.label)", systemImage: other.symbol)

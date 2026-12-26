@@ -383,18 +383,14 @@ struct RemindersSection: View {
     }
 }
 
-/// Display mode (list or Console grid), color scheme, typeface and outline sounds. The display mode and the colors
-/// are separate choices: any scheme works in either mode.
+/// Color scheme, typeface, tile shape and outline sounds. Outline or Console is not chosen here: the nav and the menu
+/// switch it.
 struct AppearanceSection: View {
     @State private var look = Appearance.shared
     /// The list of color schemes is open under the Colors row.
     @State private var choosingColors = false
     var body: some View {
         Section {
-            Picker("Display", selection: $look.displayMode) {
-                ForEach(DisplayMode.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
-            }
-            .pickerStyle(.segmented)
             if look.displayMode == .console {
                 Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
             }
