@@ -196,6 +196,7 @@ struct ConsolePath: View {
                 .frame(minWidth: 40, minHeight: 34)
                 // On the page color, whatever the screen's color is behind the path.
                 .background { shape.fill(fill.opacity(id == nil ? 0.15 : 0.4)).background(Color.canvas, in: shape) }
+                .onPageColor()
                 .contentShape(shape)
         }
         .buttonStyle(ConsoleTileButtonStyle())

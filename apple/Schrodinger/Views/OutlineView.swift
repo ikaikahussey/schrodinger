@@ -93,6 +93,8 @@ struct OutlineView: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
+    /// The app's own light or dark appearance (`pageScheme` is the one for an item's screen).
+    @Environment(\.colorScheme) private var appScheme
     /// The full calendar view: on the Mac a window of its own, which can be resized and expanded; elsewhere a sheet.
     private func openAgenda() {
         #if os(macOS)
@@ -186,6 +188,15 @@ struct OutlineView: View {
         .ignoresSafeArea()
     }
 
+    /// The color `pageBackdrop` shows.
+    private func screenColor(kids: [UUID?: [Node]]) -> Color {
+        TileNest.screen(path(to: zoomID).compactMap { store.node($0) }.map { pageColor($0, kids: kids) }, canvas: .canvas, dark: appScheme == .dark)
+    }
+    /// Light or dark, whichever reads on the screen's color inside an item; nil on the whole outline (the app's own).
+    private func pageScheme(kids: [UUID?: [Node]]) -> ColorScheme? {
+        zoomID == nil ? nil : PanelPalette.scheme(on: screenColor(kids: kids))
+    }
+
     private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
     /// The items each item is linked to. A link is one record and shows on both of its items.
@@ -244,6 +255,8 @@ struct OutlineView: View {
                 }
             }
             .overlay(alignment: .topLeading) { if harp { harpBoard } }
+            // Text on an item's color: white on a dark one, black on a light one.
+            .modifier(PageScheme(scheme: pageScheme(kids: kids)))
         }
         .scrollDisabled(drag.id != nil || harp)
         // The nav: a column of round buttons at the right edge, low on the screen, the logo at its foot (see `navColumn`).
@@ -308,7 +321,7 @@ struct OutlineView: View {
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
-                            back: { backOneLevel() }, arrow: AnyView(backArrow)))
+                            back: { backOneLevel() }, arrow: AnyView(backArrow.modifier(PageScheme(scheme: pageScheme(kids: childrenMap))))))
         #if os(macOS)
         .modifier(HistoryNavigation(canGoBack: zoomHistory.canGoBack, canGoForward: zoomHistory.canGoForward, typing: typingText,
                                     back: { historyBack() }, forward: { historyForward() }))
@@ -321,6 +334,10 @@ struct OutlineView: View {
         // The people on file, for the avatars on the rows (people only tagged so far get initials from their tag).
         .environment(\.peopleDirectory, peopleDirectory)
         .background { pageBackdrop }
+        #if os(iOS)
+        // The clock and battery sit on the item's color too (a full-window result covers it with the page color).
+        .background { StatusBarInk(scheme: sel.resultID == nil ? pageScheme(kids: childrenMap) : nil) }
+        #endif
         #if os(macOS)
         .navigationTitle("Schrodinger")   // the window's title bar
         #else
@@ -1172,7 +1189,7 @@ struct OutlineView: View {
             let progress = min(1, backPull / Self.slowBackDistance)
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(progress >= 1 ? Color.canvas : Color.ink)
+                .foregroundStyle(progress >= 1 ? Color.reverseInk : Color.ink)
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(progress >= 1 ? Color.ink : Color.ink.opacity(0.12)))
                 .scaleEffect(0.6 + 0.4 * progress)
@@ -1739,7 +1756,7 @@ struct OutlineView: View {
         let shown = order.compactMap { byID[$0] }
         let sizing = shown.map { tileSpan($0.element.id, kids: kids, most: most) }
         let weights = shown.map { Treemap.weight(count: Self.childCount(of: $0.element.id, kids: kids)) * tileWeight($0.element.id) }
-        let page: Color? = zoomed.map { pageColor($0, kids: kids) }
+        let page: Color? = zoomed.map { _ in screenColor(kids: kids) }
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
         let plan = ConsoleDepth.page(weights, width: consoleWidth)
         // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
@@ -1996,6 +2013,7 @@ struct OutlineView: View {
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
+                               openTodos: Self.openTodos(under: n.id, kids: kids),
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
                                nestWidth: consoleWidth)
     }
@@ -2238,6 +2256,10 @@ struct OutlineView: View {
 
     /// The items directly under this one: its children only, nothing further down. This is the count in an item's mark.
     static func childCount(of id: UUID, kids: [UUID?: [Node]]) -> Int { kids[id]?.count ?? 0 }
+    /// The to-dos under this one whose box is not checked, at every level below it.
+    static func openTodos(under id: UUID, kids: [UUID?: [Node]]) -> Int {
+        TodoPips.open(under: id, kids: kids, id: { $0.id }, isOpen: { $0.isTodo && !$0.isChecked })
+    }
     private func leafCount(_ n: Node, kids: [UUID?: [Node]]) -> (done: Int, total: Int) {
         let c = kids[n.id] ?? []
         if c.isEmpty { return (n.state == .done ? 1 : 0, 1) }
@@ -2425,7 +2447,7 @@ struct StatusButtonStyle: ButtonStyle {
             .imageScale(.small)
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(prominent ? Color.canvas : Color.ink.opacity(0.8))
+            .foregroundStyle(prominent ? Color.reverseInk : Color.ink.opacity(0.8))
             .padding(.horizontal, 11).padding(.vertical, 5)
             .background(prominent ? Color.ink.opacity(0.85) : Color.ink.opacity(0.1), in: Capsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
@@ -2702,6 +2724,7 @@ struct CheckBox: View {
                 RoundedRectangle(cornerRadius: 2.5).strokeBorder(tint, lineWidth: 1.5)
                 if done { Image(systemName: "checkmark").font(.system(size: 7, weight: .black)).foregroundStyle(Color.ink) }
             }
+            .onPageColor()   // the check is on the box's page color
             .frame(width: 10, height: 10)
             .frame(width: StatusBar.w, height: StatusBar.h)
             .contentShape(CheckBoxTouchArea())
@@ -3293,6 +3316,7 @@ struct NodeRow: View {
             .background(open && !focusCard ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
             // Any other open item can sit on an item's color: its field gets the page color under it, so it reads.
             .background(open && !focusCard ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .onPageColor(open && !focusCard)
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
@@ -3326,25 +3350,25 @@ struct NodeRow: View {
         .onChange(of: handleActive) { _, active in if !active { finishDrag() } }
         .sensoryFeedback(.impact(weight: .medium), trigger: lifting) { _, now in now }
         .sheet(isPresented: $showCalendar) {
-            DateSheet(date: node.due) { d in store.setDue(node, d); store.save() }
+            DateSheet(date: node.due) { d in store.setDue(node, d); store.save() }.onPageColor()
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, maxSelectionCount: 6, matching: .images)
         .onChange(of: pickedPhotos) { _, items in importPhotos(items) }
         .modifier(AttachmentActions(nodeID: node.id, showFiles: $showFiles, showLink: $showLinkEntry, preview: $previewURL))
         .sheet(isPresented: $showLinkPicker) {
-            LinkPicker(nodeID: node.id)   // link mode: the whole outline; tap items to link or unlink them
+            LinkPicker(nodeID: node.id).onPageColor()   // link mode: the whole outline; tap items to link or unlink them
         }
         .sheet(item: $movingAttachment) { a in
-            LinkPicker(nodeID: node.id, moving: a)   // move mode: tap the item the attachment goes to
+            LinkPicker(nodeID: node.id, moving: a).onPageColor()   // move mode: tap the item the attachment goes to
         }
         .sheet(isPresented: $showPrompt) {
-            PromptSheet(nodeID: node.id)
+            PromptSheet(nodeID: node.id).onPageColor()
         }
         .sheet(isPresented: $showPeople) {
-            PeoplePicker(nodeID: node.id)
+            PeoplePicker(nodeID: node.id).onPageColor()
         }
         .sheet(item: $viewing) { a in
-            AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }
+            AttachmentViewer(attachment: a) { viewing = nil; store.deleteAttachment(a); store.save() }.onPageColor()
         }
         .alert(runFailure?.failedLead ?? "The AI did not finish", isPresented: Binding(get: { runFailure != nil }, set: { if !$0 { runFailure = nil } })) {
             Button("Try again") { jobs.retry(node.id) }
@@ -3367,6 +3391,7 @@ struct NodeRow: View {
         .background(GeometryReader { g in Color.clear.preference(key: RowFrameKey.self, value: [node.id: g.frame(in: .named("outline"))]) })
         .offset(x: pull + (lifting ? drag.dx * 0.3 : 0), y: lifting ? drag.dy : 0)
         .background(Color.canvas.opacity(lifting ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
+        .onPageColor(lifting)
         .shadow(color: .black.opacity(lifting ? 0.18 : 0), radius: lifting ? 8 : 0, y: 2)
         .opacity(lifting ? 0.92 : 1)
         // Held: the row puffs up, the start of the balloon that fills the page if it is released in place.
@@ -3480,6 +3505,7 @@ struct NodeRow: View {
             .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.35))
             .padding(6)
             .background(Color.canvas.opacity(0.9), in: Circle())
+            .onPageColor()
             .opacity(show ? 1 : 0)
             .allowsHitTesting(false)
     }
@@ -3657,6 +3683,7 @@ struct NodeRow: View {
                     withAnimation(.easeOut(duration: 0.2)) { store.setColor(place, for: node.id); store.save() }
                     showColors = false
                 }
+                .onPageColor()
                 .presentationCompactAdaptation(.popover)
             }
     }
@@ -3953,7 +3980,7 @@ struct PillLabel: View {
         .padding(.horizontal, panelStyle ? 14 : (title == nil ? 8 : 10)).padding(.vertical, 6)
         .frame(minWidth: panelStyle ? 46 : 30, minHeight: panelStyle ? 32 : 28)
         .background { Capsule().fill(fill).panelBlink(50 + (title?.count ?? 0)) }
-        .foregroundStyle(panelStyle ? PanelPalette.text(on: fill) : (on ? Color.canvas : Color.ink.opacity(0.8)))
+        .foregroundStyle(panelStyle ? PanelPalette.text(on: fill) : (on ? Color.reverseInk : Color.ink.opacity(0.8)))
         .contentShape(Capsule())
     }
     /// In the item sheet: flat colored capsules (peach when on); elsewhere: ink on canvas.
@@ -4016,9 +4043,12 @@ extension Color {
     /// The color scheme's own page color, when it has one (Appearance.palette sets it).
     nonisolated(unsafe) static var canvasOverride: Color?
     #if os(macOS)
-    static var canvas: Color { canvasOverride ?? Color(nsColor: .textBackgroundColor) }
+    static var canvas: Color { canvasOverride ?? reverseInk }
+    /// The opposite of ink, for text on an ink-colored block wherever it sits (the canvas may be a palette's color).
+    static var reverseInk: Color { Color(nsColor: .textBackgroundColor) }
     #else
-    static var canvas: Color { canvasOverride ?? Color(uiColor: .systemBackground) }
+    static var canvas: Color { canvasOverride ?? reverseInk }
+    static var reverseInk: Color { Color(uiColor: .systemBackground) }
     #endif
 }
 

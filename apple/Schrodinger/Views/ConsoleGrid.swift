@@ -61,13 +61,15 @@ struct ConsoleTileInfo: Equatable {
     var needsYou = false
     /// How many of the items directly under it are done.
     var doneKids = 0
+    /// The open to-dos under it, at every level (`TodoPips`).
+    var openTodos = 0
     /// The items under it, and theirs, as nested pieces.
     var nest: [TileNest.Item] = []
     /// The width of the item's own page, which the pieces are a miniature of.
     var nestWidth: CGFloat? = nil
 }
 
-/// One item as a tile: its title at the top, and along the bottom its due date, its status marks, the number of
+/// One item as a tile: its title at the top, a small box for each open to-do under it, and along the bottom its due date, its status marks, the number of
 /// items under it and what is on it (attachments, links, notes). Colored like the outline's marks (strength by
 /// status, darkness by holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
 /// level down reads as a deeper piece within the one above (`TileNest`). Done items are struck through.
@@ -84,7 +86,7 @@ struct ConsoleTile: View {
     var shape: ConsoleTileShape = .rounded
     /// The tile's corners, when it is a piece of a zoomed item's page (nil: the tile shape's own).
     var radii: TileNest.Radii? = nil
-    /// The color of the zoomed item's page the tile is a piece of, which it lies on (nil: it lies on the canvas).
+    /// The color of the zoomed item's screen, which the tile lies on (nil: it lies on the canvas).
     var page: Color? = nil
     var info = ConsoleTileInfo()
     /// The people tagged on the item: their avatars at the start of the bottom row.
@@ -112,7 +114,7 @@ struct ConsoleTile: View {
 
     var body: some View {
         // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
-        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark, over: page))
+        let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark, over: page ?? .canvas))
         let small = span < 2
         let radii = self.radii ?? shape.radii
         let outline = ConsoleTileShape.outline(radii)
@@ -127,6 +129,8 @@ struct ConsoleTile: View {
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The open to-dos under it, a small box for each.
+            TodoPips(count: info.openTodos).layoutPriority(1)
             if info.todo || due != nil || hasMarks || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
                     // The box is drawn here; the grid lays the button that checks it over it (`checkTouch`).
@@ -159,6 +163,7 @@ struct ConsoleTile: View {
         // In the margin under the bottom row, so it takes no room from the title.
         .overlay(alignment: .bottom) { if count > 0 && info.doneKids > 0 { progress(ink: ink).offset(y: 5) } }
         .foregroundStyle(ink)
+        .environment(\.colorScheme, ink == .white ? .dark : .light)   // what is in it reads on the tile, not the screen
         .padding(.horizontal, onPage ? 9 : 12).padding(.vertical, onPage ? 8 : 10)
         // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
         // text gives way (the title is cut short), never the tile, which would run into the row below.
@@ -237,6 +242,7 @@ struct ConsoleTile: View {
     private var accessibilityText: String {
         var parts = [title.isEmpty ? "Untitled" : title]
         if count > 0 { parts.append("\(count) \(count == 1 ? "item" : "items") under it" + (info.doneKids > 0 ? ", \(info.doneKids) done" : "")) }
+        if info.openTodos > 0 { parts.append(TodoPips.label(info.openTodos)) }
         if info.todo { parts.append("to-do") }
         if done { parts.append("done") }
         else if info.state == .blocked { parts.append("blocked") }
@@ -273,14 +279,14 @@ extension TileNest {
         (kids[id] ?? []).map { Treemap.weight(count: kids[$0.id]?.count ?? 0) * scale($0.id) }
     }
 
-    /// The color `layers` of `fill` at `opacity` make laid over the canvas (white, or black in dark mode), or over a
-    /// zoomed item's page of the color `page`.
+    /// The color `layers` of `fill` at `opacity` make laid over the canvas (white, or black in dark mode), or over
+    /// what the screen shows behind it, `page`.
     static func composite(_ fill: Color, layers: Int, dark: Bool, over page: Color? = nil) -> Color {
         var env = EnvironmentValues()
         env.colorScheme = dark ? .dark : .light
         let r = fill.resolve(in: env)
         let a = 1 - pow(1 - opacity * Double(r.opacity), Double(max(0, layers)))
-        let under = (page.map { composite($0, layers: 1, dark: dark) } ?? (dark ? Color.black : Color.white)).resolve(in: env)
+        let under = (page ?? (dark ? Color.black : Color.white)).resolve(in: env)
         func mix(_ c: Float, _ bg: Float) -> Double { Double(c) * a + Double(bg) * (1 - a) }
         return Color(red: mix(r.red, under.red), green: mix(r.green, under.green), blue: mix(r.blue, under.blue))
     }
