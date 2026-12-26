@@ -102,8 +102,8 @@ final class ItemColorTests: XCTestCase {
             // Picked in a palette with more colors: still one of the swatches.
             XCTAssertTrue(look.paletteChoices.contains(look.paletteChoice(for: 7)), name)
         }
-        for (i, s) in TrendingPalettes.all.enumerated() {
-            look.choose(suite: i)
+        for s in TrendingPalettes.all {
+            look.choose(s)
             check(s.name)
             XCTAssertEqual(look.paletteChoices.count, s.items.count, s.name)
         }

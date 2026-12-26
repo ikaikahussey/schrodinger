@@ -1,7 +1,7 @@
 import XCTest
 @testable import Schrodinger
 
-/// The trending palettes and which one shows on a day (Shared/ColorSuite.swift, Shared/TrendingPalettes.swift).
+/// The palettes on offer and which one shows on a day (Shared/ColorSuite, WebPalettes, TrendingPalettes).
 final class PaletteRotationTests: XCTestCase {
     func testEveryPaletteReadsOnItsPage() {
         let all = TrendingPalettes.all
@@ -25,12 +25,51 @@ final class PaletteRotationTests: XCTestCase {
         }
     }
 
-    func testANewPaletteEachDayThroughTheWholeSuite() {
-        let r = PaletteRotation(rotates: true, index: 2, day: 100)
-        XCTAssertEqual((100..<105).map { r.current(on: $0, count: 4) }, [2, 3, 0, 1, 2])
-        XCTAssertEqual(r.current(on: 97, count: 4), 3, "a clock set back still gives a palette")
-        XCTAssertEqual(PaletteRotation(rotates: false, index: 2, day: 100).current(on: 900, count: 4), 2)
-        XCTAssertEqual(PaletteRotation(rotates: false, index: 9, day: 0).current(on: 0, count: 4), 1, "a shorter suite")
+    private let all = TrendingPalettes.all
+
+    func testAnotherPaletteEachDay() {
+        var r = PaletteRotation(shown: all[2], day: 100)
+        r.advance(to: 100, options: all)
+        XCTAssertEqual(r.shown, all[2], "the same day changes nothing")
+        for day in 101..<140 {
+            let last = r.shown
+            r.advance(to: day, options: Array(all[0..<6]))
+            XCTAssertNotEqual(r.shown, last)
+        }
+        r.advance(to: -3, options: all)
+        XCTAssertEqual(r.day, -3, "a clock set back still gives a palette")
+        let last = r.shown
+        r.advance(to: 5, options: [])
+        XCTAssertEqual(r.shown, last)
+        r.rotates = false
+        r.advance(to: 900, options: all)
+        XCTAssertEqual(r.shown, last, "held")
+    }
+
+    func testFiveNewPlacesADay() {
+        XCTAssertEqual(WebPalettes.places(on: 0, count: 12), [0, 1, 2, 3, 4])
+        XCTAssertEqual(WebPalettes.places(on: 2, count: 12), [10, 11, 0, 1, 2])
+        XCTAssertEqual(WebPalettes.places(on: -1, count: 12), [7, 8, 9, 10, 11])
+        XCTAssertEqual(WebPalettes.places(on: 9, count: 3).count, 3)
+        XCTAssertEqual(WebPalettes.places(on: 9, count: 0), [])
+    }
+
+    func testWebListKeepsOnlyUsablePalettes() throws {
+        let good = ["#69d2e7", "#a7dbd8", "#e0e4cc", "#f38630", "#fa6900"]
+        let more = (1...5).map { ["#1\($0)2233", "#cc3344", "#33aa66", "#eecc44", "#4488ee"] }
+        let bad = [["#111111", "#555555", "#999999", "#cccccc", "#ffffff"], ["#zzzzzz", "#cc3344", "#33aa66", "#eecc44"], ["#cc3344"], good]
+        let list = try XCTUnwrap(WebPalettes.parse(JSONEncoder().encode([good] + bad + more)))
+        XCTAssertEqual(list.count, 6)
+        XCTAssertEqual(list[0], ["69D2E7", "A7DBD8", "E0E4CC", "F38630", "FA6900"])
+        XCTAssertNil(WebPalettes.parse(Data("404: Not Found".utf8)))
+        XCTAssertEqual(WebPalettes.name(list[0]), "Orange & Teal")
+    }
+
+    func testAKeptPaletteComesBackWhole() throws {
+        let s = all[3]
+        XCTAssertEqual(try JSONDecoder().decode(ColorSuite.self, from: JSONEncoder().encode(s)), s)
+        let r = PaletteRotation(rotates: false, shown: s, day: 7)
+        XCTAssertEqual(try JSONDecoder().decode(PaletteRotation.self, from: JSONEncoder().encode(r)), r)
     }
 
     func testTheDayTurnsAtLocalMidnight() {

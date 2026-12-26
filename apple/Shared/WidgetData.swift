@@ -54,6 +54,8 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var darkTheme: Bool? = nil
     /// The palette's page color, as hex. Nil: the system's (custom colors, or an older app).
     var canvas: String? = nil
+    /// The palettes a widget can be set to (Edit Widget ▸ Colors): the day's new ones and the hearted ones.
+    var palettes: [ColorSuite]? = nil
     /// The app's typeface: a font family's name, or "rounded" or "condensed" for those of the system's. Nil: the system's.
     var typeface: String? = nil
 
