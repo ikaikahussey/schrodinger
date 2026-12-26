@@ -694,6 +694,7 @@ struct OutlineView: View {
         finishTyping()
         if harp { setHarp(false) }
         camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
+        balloon.paging = false     // nor do the card and the rows: this is not a zoom
         withAnimation(.snappy(duration: 0.3)) {
             if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
             look.displayMode = mode
@@ -1216,6 +1217,7 @@ struct OutlineView: View {
         if gridShown { aimCamera(from: zoomID, to: id) }
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
+        balloon.paging = !gridShown
         // Inward: grow from the item's mark, where it sits on screen now. Outward (or no row on screen): the top mark.
         if inward, let id, let f = drag.frames[id] {
             balloon.origin = CGPoint(x: f.minX + StatusBar.margin + StatusBar.w / 2, y: max(ZoomBalloon.top.y, f.midY - balloon.scrollY - 8))
@@ -1686,18 +1688,22 @@ struct OutlineView: View {
                     .zIndex(1)
             }
             if let z = zoomed {
-                // The item's own card: its title, then its date, notes and files. The path above stops at its parent.
-                nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
-                    .id("header-\(z.id)")
-                    .transition(.opacity)
-                    .zIndex(1)   // read over the outer level's tiles as they go by
+                // The item's page, apart from its tiles: its own card (title, then date, notes and files; the path above
+                // stops at its parent) and, in the Outline, its rows. One piece, so that a zoom between an item and one
+                // inside it moves it as one: the balloon in the Outline, a fade over the Console's tiles.
+                VStack(alignment: .leading, spacing: 10) {
+                    nodeTree(z, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, trail: [], context: look.contextColor(0), active: zoomActive ?? true, showChildren: false, focusCard: true, tint: pageColor(z, kids: kids))
+                    if !grid {
+                        // Outline <-> Console: only the children change, so only they move.
+                        childRows(of: z, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, active: zoomActive ?? true)
+                            .transition(Self.modeSwap)
+                    }
+                }
+                .id("page-\(z.id)")
+                .transition(ZoomOrSwap(balloon: balloon))
+                .zIndex(1)   // read over the outer level's tiles as they go by
             }
-            if !grid, let z = zoomed {
-                // The Outline: the item's rows.
-                childRows(of: z, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history, active: zoomActive ?? true)
-                    .id("rows-\(z.id)")
-                    .transition(Self.modeSwap)
-            } else {
+            if grid || zoomed == nil {
             // The level's tiles. A zoom swaps one level for another; both are drawn while it runs, in the same place
             // and moving as one (ConsoleZoom.swift), the deeper one in front.
             ZStack(alignment: .topLeading) {
@@ -2403,6 +2409,35 @@ struct OutlineView: View {
     /// In the outline's coordinates, as it will be laid out (scrolled to the top).
     var origin: CGPoint = ZoomBalloon.top
     var scrollY: CGFloat = 0
+    /// The change under way is a zoom in the Outline, from one item to another (not a switch of display mode, and not
+    /// a zoom in the Console grid, which has its own motion).
+    var paging = false
+}
+
+/// For a zoomed item's page (its card and, in the Outline, its rows), replaced when the zoom moves to another item.
+/// In the Outline: the balloon. Over the Console's tiles, which have their own motion: a fade. Which it is, is read
+/// from the balloon at the moment the transition runs.
+struct ZoomOrSwap: Transition {
+    let balloon: ZoomBalloon
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let zoom = balloon.paging
+        let s: CGFloat = phase.isIdentity ? 1
+            : zoom ? (phase == .willAppear ? (balloon.zoomingIn ? 0.12 : 1.2) : (balloon.zoomingIn ? 1.25 : 0.12))
+            : 1
+        // Scaled about the balloon's point: about the piece's own corner, then moved by the scaled distance from that
+        // corner to the point. (Its place on the page, under the path, is read where it is drawn.)
+        let origin = balloon.origin
+        let space = ConsolePath.space
+        return content
+            .visualEffect { view, proxy in
+                let at = proxy.frame(in: .named(space)).origin
+                return view
+                    .scaleEffect(s, anchor: zoom ? .topLeading : .top)
+                    .offset(x: zoom ? (origin.x - at.x) * (1 - s) : 0, y: zoom ? (origin.y - at.y) * (1 - s) : 0)
+            }
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
 }
 
 /// Zoom in: the new page inflates from the held item's mark while the old one swells past it and fades. Zoom out:
