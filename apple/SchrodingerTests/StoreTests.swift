@@ -1010,6 +1010,11 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TileMosaic.place(spans: [5], columns: 2).first?.column, 0)
         XCTAssertEqual(TileMosaic.columns(width: 300, minCell: 140, spacing: 8), 2)
         XCTAssertEqual(TileMosaic.columns(width: 100, minCell: 140, spacing: 8), 1)
+        // The rows fill the room there is, and scroll rather than get lower than they need.
+        XCTAssertEqual(TileMosaic.rowHeight(rows: 3, least: 106, spacing: 8, filling: 616), 200)
+        XCTAssertEqual(TileMosaic.rowHeight(rows: 9, least: 106, spacing: 8, filling: 616), 106)
+        XCTAssertEqual(TileMosaic.rowHeight(rows: 3, least: 106, spacing: 8, filling: nil), 106)
+        XCTAssertEqual(TileMosaic.rowHeight(rows: 0, least: 106, spacing: 8, filling: 616), 106)
     }
 
     /// Zooming into an item bounces in the list, but not in the grid; zooming out never bounces.
