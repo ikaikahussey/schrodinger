@@ -1,9 +1,8 @@
 /// Coolors' trending palettes (coolors.co/palettes/trending), in the page's order as read on December 25, 2026. Left out:
 /// unnamed ones, repeats of a name, and those too gray or too dark to tell items apart (Black & Gold Elegance, Light
-/// Steel, Blue Serenity, Midnight Magic). The app does not fetch the page: to refresh the suite, edit this list and the
-/// cases of `WidgetColors`, which must match it.
+/// Steel, Blue Serenity, Midnight Magic). Offered, five a day, until the list from the web
+/// (`WebPalettes`) has been downloaded.
 enum TrendingPalettes {
-    static let source = "https://coolors.co/palettes/trending"
     static let all: [ColorSuite] = [
         ColorSuite(id: "fieryOcean", name: "Fiery Ocean", hexes: ["780000", "C1121F", "FDF0D5", "003049", "669BBC"]),
         ColorSuite(id: "oliveGardenFeast", name: "Olive Garden Feast", hexes: ["606C38", "283618", "FEFAE0", "DDA15E", "BC6C25"]),
@@ -40,5 +39,4 @@ enum TrendingPalettes {
         ColorSuite(id: "pastelFantasy", name: "Pastel Fantasy", hexes: ["7BDFF2", "B2F7EF", "EFF7F6", "F7D6E0", "F2B5D4"]),
         ColorSuite(id: "warmEmbrace", name: "Warm Embrace", hexes: ["443742", "846C5B", "CEA07E", "EDD9A3", "E2E8C0"]),
     ]
-    static func named(_ id: String) -> ColorSuite? { all.first { $0.id == id } }
 }

@@ -38,7 +38,7 @@ struct OutlineProvider: AppIntentTimelineProvider {
         let setup = WidgetSetupValues(configuration)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
         // The widget's own Colors replace the app's.
-        if let suite = setup.colors.suite { snap?.use(suite) }
+        if let suite = setup.colors { snap?.use(suite) }
         return OutlineEntry(date: Date(), snapshot: snap, setup: setup, place: WidgetVault.place(for: setup.key))
     }
 }

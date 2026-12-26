@@ -67,12 +67,36 @@ struct ColorSuite: Sendable, Hashable, Identifiable {
     }
 }
 
-/// Which palette is showing: a new one each day, in the list's order, or the one chosen, held.
+/// Kept as its name and published colors; the rest is worked out again.
+extension ColorSuite: Codable {
+    private enum Key: String, CodingKey { case id, name, hexes }
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name), hexes: try c.decode([String].self, forKey: .hexes))
+    }
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(hexes, forKey: .hexes)
+    }
+}
+
+/// Which palette is showing, and whether another takes its place each day.
 struct PaletteRotation: Codable, Equatable, Sendable {
     var rotates = true
-    /// The palette shown on `day`; with rotation on, each later day shows the next one.
-    var index = 0
-    var day = 0
+    var shown: ColorSuite
+    /// The day `shown` came up or was chosen.
+    var day: Int
+
+    /// On a new day, with rotation on, shows another of that day's `options`.
+    mutating func advance(to today: Int, options: [ColorSuite]) {
+        guard today != day else { return }
+        day = today
+        guard rotates, !options.isEmpty else { return }
+        let start = Self.wrap(today, options.count)
+        shown = (0..<options.count).lazy.map { options[(start + $0) % options.count] }.first { $0.id != shown.id } ?? shown
+    }
+    /// The remainder, never negative.
+    static func wrap(_ n: Int, _ count: Int) -> Int { count > 0 ? ((n % count) + count) % count : 0 }
 
     /// Days since a fixed date, turning over at local midnight.
     static func dayNumber(_ date: Date, calendar: Calendar = .current) -> Int {
@@ -81,10 +105,5 @@ struct PaletteRotation: Codable, Equatable, Sendable {
         utc.timeZone = TimeZone(identifier: "UTC")!
         let midnight = utc.date(from: DateComponents(year: c.year, month: c.month, day: c.day)) ?? date
         return Int((midnight.timeIntervalSinceReferenceDate / 86400).rounded(.down))
-    }
-    func current(on today: Int, count: Int) -> Int {
-        guard count > 0 else { return 0 }
-        let i = (index + (rotates ? today - day : 0)) % count
-        return i < 0 ? i + count : i
     }
 }

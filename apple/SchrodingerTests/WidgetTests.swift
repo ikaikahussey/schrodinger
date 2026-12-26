@@ -134,9 +134,8 @@ final class WidgetTests: XCTestCase {
         let look = Appearance.shared
         let (palette, rotation) = (look.palette, look.rotation)
         defer { look.restore(palette: palette, rotation: rotation) }
-        for index in TrendingPalettes.all.indices {
-            look.choose(suite: index)
-            let suite = TrendingPalettes.all[index]
+        for suite in TrendingPalettes.all {
+            look.choose(suite)
             let tree = WidgetTree(WidgetSnapshot(levelColors: WidgetPublisher.levelColorHexes(), canvas: suite.canvas))
             for place in look.paletteChoices { XCTAssertEqual(tree.slot(showing: place), look.colorSlot(showing: place), suite.name) }
             for state in TaskState.allCases {

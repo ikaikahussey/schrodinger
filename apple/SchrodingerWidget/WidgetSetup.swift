@@ -79,8 +79,8 @@ struct OutlineWidgetSetup: WidgetConfigurationIntent {
     var showDone: Bool
     @Parameter(title: "Look", default: .app)
     var look: WidgetLook
-    @Parameter(title: "Colors", default: .app)
-    var colors: WidgetColors
+    @Parameter(title: "Colors", description: "A palette to hold on this widget. Empty: the same as the app.")
+    var palette: WidgetPalette?
 
     init() {}
 }
@@ -91,15 +91,16 @@ struct WidgetSetupValues: Hashable, Sendable {
     var start: UUID? = nil
     var showDone = false
     var look: WidgetLook = .app
-    var colors: WidgetColors = .app
+    /// The palette held on the widget; nil: the app's colors.
+    var colors: ColorSuite? = nil
     /// Names the setup in the widget's saved place (see `WidgetPlace`).
     var key: String { "\(view.rawValue)|\(start?.uuidString ?? "all")|\(showDone ? 1 : 0)" }
 
-    init(view: WidgetViewKind = .outline, start: UUID? = nil, showDone: Bool = false, look: WidgetLook = .app, colors: WidgetColors = .app) {
+    init(view: WidgetViewKind = .outline, start: UUID? = nil, showDone: Bool = false, look: WidgetLook = .app, colors: ColorSuite? = nil) {
         self.view = view; self.start = start; self.showDone = showDone; self.look = look; self.colors = colors
     }
     init(_ intent: OutlineWidgetSetup) {
-        self.init(view: intent.view, start: intent.start?.id, showDone: intent.showDone, look: intent.look, colors: intent.colors)
+        self.init(view: intent.view, start: intent.start?.id, showDone: intent.showDone, look: intent.look, colors: intent.palette?.suite)
     }
 }
 

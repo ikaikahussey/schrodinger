@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Where the colors come from: the suite of Coolors' trending palettes (Shared/TrendingPalettes.swift), one showing at
-/// a time and a new one each day unless held, or the user's own colors.
+/// Where the colors come from: a palette (five new ones a day from the web, Shared/WebPalettes.swift, and those the user
+/// has hearted), or the user's own colors.
 enum PaletteKind: String, CaseIterable, Identifiable {
     case trending, custom
     var id: String { rawValue }
-    /// A stored choice. The schemes of earlier versions ("retro70s", "neon"…) are gone and give the trending suite.
+    /// A stored choice. The schemes of earlier versions ("retro70s", "neon"…) are gone and give a palette.
     init(stored: String?) { self = stored == Self.custom.rawValue ? .custom : .trending }
 }
 
@@ -32,7 +32,7 @@ struct Palette {
     static let modeCount = 8
     static let contextCount = 6
 
-    /// One of the trending palettes. A custom scheme has a fixed number of slots, so `slots` repeats the colors to fill them.
+    /// A palette on offer. A custom scheme has a fixed number of slots, so `slots` repeats the colors to fill them.
     init(_ suite: ColorSuite, slots: Bool = false) {
         let c = suite.items.map(Color.init(hex:))
         func fill(_ n: Int) -> [Color] { c.isEmpty ? [] : (0..<n).map { c[$0 % c.count] } }
@@ -96,13 +96,25 @@ final class Appearance {
     var palette: PaletteKind {
         didSet { d.set(palette.rawValue, forKey: "palette"); applyCanvas() }
     }
-    /// Which trending palette shows, and whether a new one comes each day.
+    /// Which palette shows, and whether another comes each day.
     private(set) var rotation: PaletteRotation {
-        didSet { if let data = try? JSONEncoder().encode(rotation) { d.set(data, forKey: Self.rotationKey) } }
+        didSet {
+            if let data = try? JSONEncoder().encode(rotation) { d.set(data, forKey: Self.rotationKey) }
+            applyCanvas()
+        }
     }
-    private static let rotationKey = "paletteRotation"
-    /// Today, as `PaletteRotation` counts days. Kept rather than read from the clock, so views redraw when it changes.
-    private var today: Int
+    private static let rotationKey = "paletteShown"
+    /// The palettes the user has kept, the latest first.
+    private(set) var hearts: [ColorSuite] {
+        didSet { if let data = try? JSONEncoder().encode(hearts) { d.set(data, forKey: Self.heartsKey) } }
+    }
+    private static let heartsKey = "heartedPalettes"
+    /// The web's list, once downloaded (empty: not yet).
+    private(set) var webPalettes: [[String]]
+    private static let webKey = "webPalettes"
+    private var loadingWeb = false
+    /// The rotation as versions before the hearts kept it: a place in the built-in list.
+    private struct OldRotation: Decodable { var rotates: Bool; var index: Int; var day: Int }
     var font: AppFontFamily { didSet { d.set(font.rawValue, forKey: "fontFamily") } }
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
     /// Rows sit closer together, so more items fit on a screen.
@@ -127,7 +139,7 @@ final class Appearance {
     var customModes: [Color.Resolved] { didSet { store(customModes, "customModeColors") } }
     var customContexts: [Color.Resolved] { didSet { store(customContexts, "customContextColors") } }
     /// Custom scheme: the color a tag or focus (Mine, AI, Review…) takes under the search field while it is selected.
-    /// nil: the scheme's own "on" color (its second level color), as in the trending palettes.
+    /// nil: the scheme's own "on" color (its second level color), as in the palettes.
     var customSelected: Color.Resolved? {
         didSet {
             if let c = customSelected, let data = try? JSONEncoder().encode(c) { d.set(data, forKey: Self.selectedKey) }
@@ -143,8 +155,21 @@ final class Appearance {
         d.set(mode.rawValue, forKey: "displayMode")
         displayMode = mode
         palette = PaletteKind(stored: storedPalette)
-        rotation = d.data(forKey: Self.rotationKey).flatMap { try? JSONDecoder().decode(PaletteRotation.self, from: $0) } ?? PaletteRotation()
-        today = PaletteRotation.dayNumber(Date())
+        func stored<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+            UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
+        }
+        let today = PaletteRotation.dayNumber(Date())
+        let web = stored([[String]].self, Self.webKey) ?? []
+        webPalettes = web
+        hearts = stored([ColorSuite].self, Self.heartsKey) ?? []
+        if let kept = stored(PaletteRotation.self, Self.rotationKey) {
+            rotation = kept   // `refreshDay` moves it on
+        } else if let old = stored(OldRotation.self, "paletteRotation") {
+            let place = PaletteRotation.wrap(old.index + (old.rotates ? today - old.day : 0), TrendingPalettes.all.count)
+            rotation = PaletteRotation(rotates: old.rotates, shown: TrendingPalettes.all[place], day: today)
+        } else {
+            rotation = PaletteRotation(shown: Self.newPalettes(on: today, web: web)[0], day: today)
+        }
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         compactRows = d.bool(forKey: "compactRows")
@@ -159,20 +184,36 @@ final class Appearance {
         applyCanvas()
     }
 
-    // MARK: The trending suite
+    // MARK: Palettes
 
-    /// The trending palette showing, or that would show if the colors were not the user's own.
-    var suiteIndex: Int { rotation.current(on: today, count: TrendingPalettes.all.count) }
     /// The palette the app is drawn with; nil with custom colors.
-    var suite: ColorSuite? { palette == .custom ? nil : TrendingPalettes.all[suiteIndex] }
-    /// A new palette each day. Turning it off holds the one showing; turning it on goes on from there tomorrow.
+    var suite: ColorSuite? { palette == .custom ? nil : rotation.shown }
+    /// The day's new palettes: five from the web, or from the built-in list until the web's is here.
+    var newPalettes: [ColorSuite] { Self.newPalettes(on: rotation.day, web: webPalettes) }
+    private static func newPalettes(on day: Int, web: [[String]]) -> [ColorSuite] {
+        if web.isEmpty { return WebPalettes.places(on: day, count: TrendingPalettes.all.count).map { TrendingPalettes.all[$0] } }
+        return WebPalettes.places(on: day, count: web.count).map { WebPalettes.suite(web[$0]) }
+    }
+    /// Every palette on offer: the day's new ones, then the hearted ones that are not among them.
+    var palettes: [ColorSuite] { newPalettes + keptPalettes }
+    /// The hearted palettes that are not among the day's new ones, the latest first.
+    var keptPalettes: [ColorSuite] {
+        let new = Set(newPalettes.map(\.id))
+        return hearts.filter { !new.contains($0.id) }
+    }
+    func isHearted(_ s: ColorSuite) -> Bool { hearts.contains { $0.id == s.id } }
+    /// Keeps a palette for good, or lets it go.
+    func toggleHeart(_ s: ColorSuite) {
+        if isHearted(s) { hearts.removeAll { $0.id == s.id } } else { hearts.insert(s, at: 0) }
+    }
+    /// Another palette each day, out of `palettes`. Off holds the one showing.
     var rotates: Bool {
         get { rotation.rotates }
-        set { rotation = PaletteRotation(rotates: newValue, index: suiteIndex, day: today) }
+        set { rotation.rotates = newValue }
     }
-    /// Shows a palette now. Rotation, when on, goes on from it tomorrow.
-    func choose(suite index: Int) {
-        rotation = PaletteRotation(rotates: rotation.rotates, index: index, day: today)
+    /// Shows a palette now. Rotation, when on, goes on tomorrow.
+    func choose(_ s: ColorSuite) {
+        rotation.shown = s
         palette = .trending
     }
     /// Puts back a palette and rotation read earlier.
@@ -180,13 +221,25 @@ final class Appearance {
         self.rotation = rotation
         self.palette = palette
     }
-    /// Moves on to the day's palette if the day has changed. Called when the app comes to the front, at midnight, and
+    /// Moves on to the day's palettes if the day has changed. Called when the app comes to the front, at midnight, and
     /// before the widgets are written.
     func refreshDay(_ now: Date = Date()) {
         let day = PaletteRotation.dayNumber(now)
-        guard day != today else { return }
-        today = day
-        applyCanvas()
+        guard day != rotation.day else { return }
+        let new = Self.newPalettes(on: day, web: webPalettes)
+        rotation.advance(to: day, options: new + hearts.filter { h in !new.contains { $0.id == h.id } })
+    }
+    /// Downloads the web's list if it is not here yet. Offline, the built-in palettes stay and the next call tries again.
+    func loadWebPalettes() async {
+        guard webPalettes.isEmpty, !loadingWeb, let url = URL(string: WebPalettes.list) else { return }
+        loadingWeb = true
+        defer { loadingWeb = false }
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+        // A thousand palettes are checked: off the main actor.
+        guard let list = await Task.detached(operation: { WebPalettes.parse(data) }).value else { return }
+        webPalettes = list
+        if let kept = try? JSONEncoder().encode(list) { d.set(kept, forKey: Self.webKey) }
     }
     private func applyCanvas() { Color.canvasOverride = (suite?.canvas).map(Color.init(hex:)) }
 
@@ -228,7 +281,7 @@ final class Appearance {
               lum[hi] - lum[lo] > 0.05 else { return nil }
         return (hi, lo)
     }
-    /// The palette place of an item's own hue, from its level (and, in a trending palette, its place among its siblings).
+    /// The palette place of an item's own hue, from its level (and, in a palette, its place among its siblings).
     private func paletteIndex(depth: Int, sibling: Int = 0) -> Int {
         varied ? max(depth, 0) * ColorSuite.levelStep(count: contextCount) + max(sibling, 0) : max(depth, 0)
     }
@@ -256,7 +309,7 @@ final class Appearance {
     ///   holder → darkness: the AI's items are a darker shade (shared, a little darker).
     /// (Date, notes, links and photos are glyphs inside the mark; review / blocked are an outline / dashed outline. See StatusBar.)
     /// A gray keeps status and holder as strength, so it still follows light and dark mode.
-    /// A trending palette moves the hue along by the item's place among its siblings too (`sibling`), so items side by
+    /// A palette moves the hue along by the item's place among its siblings too (`sibling`), so items side by
     /// side differ.
     /// `picked`: the palette place chosen for the item by hand (`ItemColors`), in place of the hue of its level.
     func itemColor(depth: Int, state: TaskState, assignee: Assignee, sibling: Int = 0, picked: Int? = nil) -> Color {
@@ -280,7 +333,7 @@ final class Appearance {
         return (h, mx == 0 ? 0 : d / mx, mx)
     }
 
-    /// Copy a trending palette into the custom slots (starting point for editing).
+    /// Copy a palette into the custom slots (starting point for editing).
     func copyToCustom(_ s: ColorSuite) {
         let env = EnvironmentValues(), p = Palette(s, slots: true)
         customModes = p.modes.map { $0.resolve(in: env) }

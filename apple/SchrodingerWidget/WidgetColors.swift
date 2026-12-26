@@ -1,59 +1,36 @@
 import SwiftUI
 import AppIntents
 
-/// The widget's own colors (Edit Widget ▸ Colors): the app's, which follow its daily palette, or one trending palette
-/// held on this widget. The cases are the ids in `TrendingPalettes`; App Intents reads the names at build time, so they
-/// are written out here.
-enum WidgetColors: String, AppEnum {
-    case app
-    case fieryOcean, oliveGardenFeast, oceanBlueSerenity, darkSunset, cherryBlossomBloom, freshGreens
-    case goldenSummerFields, oceanBreeze, softLavender, pastelDreamlandAdventure, boldBerry, deepSea
-    case sunnyBeachDay, warmNeutralTones, refreshingSummerFun, oceanSunset, boldHues, summerOceanBreeze
-    case vibrantColorFiesta, autumnHarvest, harmoniousMidnightSerenade, earthyForestHues, neutralElegance, vividNightfall
-    case minimalistElegance, sereneBlue, peachyDelight, fieryRed, goldenTwilight, enchantedForest
-    case neutralHarmonyBliss, vibrantNature, pastelFantasy, warmEmbrace
+/// A palette held on a widget (Edit Widget ▸ Colors); none: the app's colors, which change with its palette. The choices
+/// are the app's: the day's new palettes and the hearted ones. The id carries the whole palette, so a widget keeps the
+/// one it was given after the app no longer offers it.
+struct WidgetPalette: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Palette"
+    static let defaultQuery = WidgetPaletteQuery()
+    let id: String
+    let name: String
+    let hexes: [String]
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    var suite: ColorSuite { ColorSuite(id: hexes.joined(separator: "-"), name: name, hexes: hexes) }
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Colors"
-    static let caseDisplayRepresentations: [WidgetColors: DisplayRepresentation] = [
-        .app: "Same as the app",
-        .fieryOcean: "Fiery Ocean",
-        .oliveGardenFeast: "Olive Garden Feast",
-        .oceanBlueSerenity: "Ocean Blue Serenity",
-        .darkSunset: "Dark Sunset",
-        .cherryBlossomBloom: "Cherry Blossom Bloom",
-        .freshGreens: "Fresh Greens",
-        .goldenSummerFields: "Golden Summer Fields",
-        .oceanBreeze: "Ocean Breeze",
-        .softLavender: "Soft Lavender",
-        .pastelDreamlandAdventure: "Pastel Dreamland Adventure",
-        .boldBerry: "Bold Berry",
-        .deepSea: "Deep Sea",
-        .sunnyBeachDay: "Sunny Beach Day",
-        .warmNeutralTones: "Warm Neutral Tones",
-        .refreshingSummerFun: "Refreshing Summer Fun",
-        .oceanSunset: "Ocean Sunset",
-        .boldHues: "Bold Hues",
-        .summerOceanBreeze: "Summer Ocean Breeze",
-        .vibrantColorFiesta: "Vibrant Color Fiesta",
-        .autumnHarvest: "Autumn Harvest",
-        .harmoniousMidnightSerenade: "Harmonious Midnight Serenade",
-        .earthyForestHues: "Earthy Forest Hues",
-        .neutralElegance: "Neutral Elegance",
-        .vividNightfall: "Vivid Nightfall",
-        .minimalistElegance: "Minimalist Elegance",
-        .sereneBlue: "Serene Blue",
-        .peachyDelight: "Peachy Delight",
-        .fieryRed: "Fiery Red",
-        .goldenTwilight: "Golden Twilight",
-        .enchantedForest: "Enchanted Forest",
-        .neutralHarmonyBliss: "Neutral Harmony Bliss",
-        .vibrantNature: "Vibrant Nature",
-        .pastelFantasy: "Pastel Fantasy",
-        .warmEmbrace: "Warm Embrace",
-    ]
+    init(_ s: ColorSuite) {
+        name = s.name; hexes = s.hexes
+        id = s.name + "|" + s.hexes.joined(separator: "-")
+    }
+    init?(id: String) {
+        let parts = id.components(separatedBy: "|")
+        guard parts.count == 2 else { return nil }
+        let colors = parts[1].components(separatedBy: "-")
+        guard colors.allSatisfy({ $0.count == 6 && UInt32($0, radix: 16) != nil }) else { return nil }
+        self.id = id; name = parts[0]; hexes = colors
+    }
+}
 
-    /// The palette held; nil: the app's colors.
-    var suite: ColorSuite? { self == .app ? nil : TrendingPalettes.named(rawValue) }
+struct WidgetPaletteQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [WidgetPalette] { identifiers.compactMap { WidgetPalette(id: $0) } }
+    func suggestedEntities() async throws -> [WidgetPalette] {
+        (WidgetVault.snapshot()?.palettes ?? TrendingPalettes.all).map { WidgetPalette($0) }
+    }
 }
 
 extension WidgetSnapshot {

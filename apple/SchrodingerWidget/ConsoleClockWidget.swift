@@ -19,8 +19,8 @@ struct ConsoleClockSetup: WidgetConfigurationIntent {
 
     @Parameter(title: "Show completed items", default: false)
     var showDone: Bool
-    @Parameter(title: "Colors", default: .app)
-    var colors: WidgetColors
+    @Parameter(title: "Colors", description: "A palette to hold on this widget. Empty: the same as the app.")
+    var palette: WidgetPalette?
 
     init() {}
 }
@@ -38,9 +38,9 @@ struct ConsoleClockProvider: AppIntentTimelineProvider {
         Timeline(entries: entries(for: configuration, preview: false, minutes: 60), policy: .atEnd)
     }
     private func entries(for configuration: ConsoleClockSetup, preview: Bool, minutes: Int) -> [ConsoleClockEntry] {
-        let setup = WidgetSetupValues(view: .outline, start: nil, showDone: configuration.showDone, look: .console, colors: configuration.colors)
+        let setup = WidgetSetupValues(view: .outline, start: nil, showDone: configuration.showDone, look: .console, colors: configuration.palette?.suite)
         var snap: WidgetSnapshot? = WidgetVault.snapshot() ?? (preview ? WidgetSnapshot.sample : nil)
-        if let suite = setup.colors.suite { snap?.use(suite) }
+        if let suite = setup.colors { snap?.use(suite) }
         return ConsoleClock.ticks(from: Date(), minutes: minutes).map { ConsoleClockEntry(date: $0, snapshot: snap, setup: setup) }
     }
 }
