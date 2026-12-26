@@ -37,15 +37,18 @@ enum ConsoleDepth {
         }
     }
 
-    /// The page, `width` wide, for these weights. No piece is narrower than `minTileWidth` and no row lower than
+    /// The page for these weights, in rows chosen for a place of this size (about what is left of the screen under an
+    /// item's title: the same for every level, so that each is arranged the same on its page and in miniature). No piece is narrower than `minTileWidth` and no row lower than
     /// `minRowHeight`; beyond that, an item with more under it gets a wider piece and its row more of the height.
-    static func page(_ weights: [Double], width: CGFloat) -> Page {
+    static func page(_ weights: [Double], in place: CGSize) -> Page {
+        let width = place.width
         guard !weights.isEmpty, width > gutter else { return Page(units: weights.map { _ in .zero }) }
         let ws = weights.map { max(0.01, $0) }
         let total = ws.reduce(0, +)
         let across = Double(width - gutter), least = Double(minTileWidth + gutter), low = Double(minRowHeight)
         let most = max(1, Int(across / least))
-        let nominal = min(across * 1.3, 620)
+        let modest = min(across * 1.3, 620)
+        let nominal = place.height > 0 ? Double(place.height) : modest
 
         /// How far a row of these items is from good tile shapes.
         func cost(_ row: ArraySlice<Double>) -> Double {
@@ -67,19 +70,20 @@ enum ConsoleDepth {
         var end = ws.count
         while end > 0 { rows.insert(start[end]..<end, at: 0); end = start[end] }
 
-        let natural = max(nominal, Double(rows.count) * low * 1.25)
-        let heights = shares(rows.map { ws[$0].reduce(0, +) }, of: natural, least: low)
+        let whole = max(nominal, Double(rows.count) * low * 1.25)
+        let heights = shares(rows.map { ws[$0].reduce(0, +) }, of: whole, least: low)
         var units: [CGRect] = []
         var y = 0.0
         for (row, h) in zip(rows, heights) {
             var x = 0.0
             for w in shares(Array(ws[row]), of: across, least: least) {
-                units.append(CGRect(x: x / across, y: y / natural, width: w / across, height: h / natural))
+                units.append(CGRect(x: x / across, y: y / whole, width: w / across, height: h / whole))
                 x += w
             }
             y += h
         }
-        return Page(units: units, least: CGFloat(natural * low / (heights.min() ?? low)) + gutter, natural: CGFloat(natural) + gutter)
+        let need = whole * low / (heights.min() ?? low)
+        return Page(units: units, least: CGFloat(need) + gutter, natural: CGFloat(max(need, min(whole, modest))) + gutter)
     }
 
     /// `whole` divided in proportion to `weights`, no share under `least` (or an even split, where that is less).

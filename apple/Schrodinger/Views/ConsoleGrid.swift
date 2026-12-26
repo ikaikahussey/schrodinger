@@ -65,8 +65,8 @@ struct ConsoleTileInfo: Equatable {
     var openTodos = 0
     /// The items under it, and theirs, as nested pieces.
     var nest: [TileNest.Item] = []
-    /// The width of the item's own page, which the pieces are a miniature of.
-    var nestWidth: CGFloat? = nil
+    /// The place the item's own page fills, which the pieces are a miniature of.
+    var nestPage: CGSize? = nil
 }
 
 /// One item as a tile: its title at the top, a small box for each open to-do under it, and along the bottom its due date, its status marks, the number of
@@ -174,7 +174,7 @@ struct ConsoleTile: View {
                 // A done piece of a page is an outline only, as it was inside the tile.
                 if onPage && done { outline.stroke(fill.opacity(TileNest.opacity), lineWidth: 3) }
                 else { outline.fill(fill.opacity(TileNest.opacity)) }
-                if !info.nest.isEmpty { TileNestView(items: info.nest, pageWidth: info.nestWidth, fill: fill, radii: radii) }
+                if !info.nest.isEmpty { TileNestView(items: info.nest, page: info.nestPage, fill: fill, radii: radii) }
             }
         }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
@@ -264,13 +264,13 @@ struct ConsoleTile: View {
 /// and SwiftUI.
 extension TileNest {
     /// The items under `id`, `levels` deep, weighted like the tessellation's tiles (by what is under each, times
-    /// `scale`, its size set by hand). `width`: how wide an item's own page is, which gives each its arrangement.
-    static func items(under id: UUID, kids: [UUID?: [Node]], levels: Int = maxDepth, width: CGFloat = 360, scale: (UUID) -> Double = { _ in 1 }) -> [Item] {
+    /// `scale`, its size set by hand). `page`: the place an item's own page fills, which gives each its arrangement.
+    static func items(under id: UUID, kids: [UUID?: [Node]], levels: Int = maxDepth, page: CGSize = CGSize(width: 360, height: 480), scale: (UUID) -> Double = { _ in 1 }) -> [Item] {
         guard levels > 0 else { return [] }
         return (kids[id] ?? []).map { c in
             Item(weight: Treemap.weight(count: kids[c.id]?.count ?? 0) * scale(c.id), done: c.state == .done,
-                 children: items(under: c.id, kids: kids, levels: levels - 1, width: width, scale: scale),
-                 pageWidth: width)
+                 children: items(under: c.id, kids: kids, levels: levels - 1, page: page, scale: scale),
+                 page: page)
         }
     }
 
@@ -295,7 +295,7 @@ extension TileNest {
 /// Draws a tile's nest of pieces (`TileNest`) in the tile's color.
 struct TileNestView: View {
     let items: [TileNest.Item]
-    var pageWidth: CGFloat? = nil
+    var page: CGSize? = nil
     let fill: Color
     /// The tile's corner radii, which the pieces in its corners follow.
     var radii = TileNest.Radii.zero
@@ -303,7 +303,7 @@ struct TileNestView: View {
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, pageWidth: pageWidth, in: CGRect(origin: .zero, size: size), radii: radii) {
+            for b in TileNest.boxes(items, page: page, in: CGRect(origin: .zero, size: size), radii: radii) {
                 let r = b.radii
                 let path = UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading,
                                                   bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing,
@@ -374,11 +374,82 @@ enum TileMosaic {
         return out
     }
 
-    /// How tall each of `rows` rows is: enough to fill `room` between them (what is left of the screen), and never less
-    /// than `least`, however many rows there are. nil: no place to fill, so `least`.
-    static func rowHeight(rows: Int, least: CGFloat, spacing: CGFloat, filling room: CGFloat?) -> CGFloat {
-        guard rows > 0, let room else { return least }
-        return max(least, (room - spacing * CGFloat(rows - 1)) / CGFloat(rows))
+    /// The gap between tiles, the narrowest a cell gets (unless there is only one across), and the lowest a row gets.
+    static let spacing: CGFloat = 8
+    static let minCell: CGFloat = 140
+    static let minRow: CGFloat = 96
+    /// The shape tiles are kept near: this many times as wide as high.
+    private static let tileShape = 1.25
+
+    /// The cells a tile covers.
+    struct Cell: Equatable {
+        var column: Int, row: Int, across: Int, down: Int
+    }
+
+    /// The tiles' cells, with each tile grown into the empty cells beside and below it, so none are left at the end of
+    /// a row (as far as whole tiles allow).
+    static func filled(spans: [Int], columns: Int) -> [Cell] {
+        let cols = max(1, columns)
+        var cells = zip(place(spans: spans, columns: cols), spans).map { at, raw in
+            let s = min(max(1, raw), cols)
+            return Cell(column: at.column, row: at.row, across: s, down: s)
+        }
+        let rows = cells.map { $0.row + $0.down }.max() ?? 0
+        var taken = Array(repeating: Array(repeating: false, count: cols), count: rows)
+        func mark(_ c: Cell) { for y in c.row..<(c.row + c.down) { for x in c.column..<(c.column + c.across) { taken[y][x] = true } } }
+        cells.forEach(mark)
+        // Sideways first, so the last row runs to the edge.
+        for i in cells.indices {
+            var c = cells[i]
+            while c.column + c.across < cols, (c.row..<(c.row + c.down)).allSatisfy({ !taken[$0][c.column + c.across] }) { c.across += 1 }
+            while c.column > 0, (c.row..<(c.row + c.down)).allSatisfy({ !taken[$0][c.column - 1] }) { c.column -= 1; c.across += 1 }
+            cells[i] = c
+            mark(c)
+        }
+        // Then down, where a gap is left under a tile.
+        for i in cells.indices {
+            var c = cells[i]
+            while c.row + c.down < rows, (c.column..<(c.column + c.across)).allSatisfy({ !taken[c.row + c.down][$0] }) { c.down += 1 }
+            cells[i] = c
+            mark(c)
+        }
+        return cells
+    }
+
+    /// A level's tiles, laid out in a place.
+    struct Plan: Equatable {
+        var columns = 1
+        var rects: [CGRect] = []
+        var height: CGFloat = 0
+    }
+
+    /// The tiles across all of `width` and down all of `room` (what is left of the screen; taller, and scrolled, if the
+    /// rows need more; nil: no place to fill, so rows take the height that suits their width). Of the numbers of
+    /// columns that fit, the one that keeps the tiles nearest a good shape: a few tiles on a wide window are a few big
+    /// ones, not a row of narrow strips.
+    static func plan(spans: [Int], width: CGFloat, filling room: CGFloat?) -> Plan {
+        guard !spans.isEmpty, width > 0 else { return Plan() }
+        var best = Plan(), least = Double.infinity
+        for cols in 1...columns(width: width, minCell: minCell, spacing: spacing) {
+            let cells = filled(spans: spans, columns: cols)
+            let rows = CGFloat(cells.map { $0.row + $0.down }.max() ?? 1)
+            let cell = (width - spacing * CGFloat(cols - 1)) / CGFloat(cols)
+            let row = room.map { max(minRow, ($0 - spacing * (rows - 1)) / rows) } ?? max(minRow, cell * 0.62)
+            let height = rows * row + (rows - 1) * spacing
+            let rects = cells.map { c in
+                CGRect(x: CGFloat(c.column) * (cell + spacing), y: CGFloat(c.row) * (row + spacing),
+                       width: CGFloat(c.across) * (cell + spacing) - spacing, height: CGFloat(c.down) * (row + spacing) - spacing)
+            }
+            let off = rects.reduce(0.0) { $0 + pow(log(Double($1.width / $1.height) / tileShape), 2) } / Double(rects.count)
+            let empty = 1 - Double(cells.reduce(0) { $0 + $1.across * $1.down }) / (Double(cols) * Double(rows))
+            // Bigger tiles cut down to fit the columns lose what their size says.
+            let cutDown = Double(spans.filter { $0 > cols }.count) / Double(spans.count)
+            // Scrolling, or (with no place to fill) height used.
+            let long = room.map { $0 > 0 ? max(0, Double(height / $0) - 1) : Double(height / width) } ?? Double(height / width) * 0.1
+            let cost = off + empty * 2 + cutDown + long
+            if cost < least { least = cost; best = Plan(columns: cols, rects: rects, height: height) }
+        }
+        return best
     }
 
     /// How many columns fit in `width`, for cells at least `minCell` wide.
@@ -390,42 +461,23 @@ enum TileMosaic {
 /// A tile's span, read by `MosaicLayout`.
 struct TileSpanKey: LayoutValueKey { static let defaultValue = 1 }
 
-/// Lays tiles out as `TileMosaic` says: even cells across the width, each tile covering span × span of them, the rows
-/// stretched to fill `room`.
+/// Lays tiles out as `TileMosaic.plan` says: across the whole width, and down all of `room`.
 struct MosaicLayout: Layout {
-    var minCell: CGFloat = 140
-    var spacing: CGFloat = 8
     /// The height the rows fill, if they need no more than that (nil: they take only what they need).
     var room: CGFloat? = nil
-    /// The least a row gets: a little over half as tall as a cell is wide, and never less than 96 points.
-    private func leastRow(_ cell: CGFloat) -> CGFloat { max(96, cell * 0.62) }
 
-    private func grid(_ width: CGFloat, _ subviews: Subviews) -> (cell: CGFloat, row: CGFloat, places: [(column: Int, row: Int)], spans: [Int], cols: Int) {
-        let cols = TileMosaic.columns(width: width, minCell: minCell, spacing: spacing)
-        let cell = (width - spacing * CGFloat(cols - 1)) / CGFloat(cols)
-        let spans = subviews.map { min($0[TileSpanKey.self], cols) }
-        let places = TileMosaic.place(spans: spans, columns: cols)
-        let row = TileMosaic.rowHeight(rows: rows(places, spans), least: leastRow(cell), spacing: spacing, filling: room)
-        return (cell, row, places, spans, cols)
-    }
-    private func rows(_ places: [(column: Int, row: Int)], _ spans: [Int]) -> Int {
-        zip(places, spans).map { place, span in place.row + span }.max() ?? 0
+    private func plan(_ width: CGFloat, _ subviews: Subviews) -> TileMosaic.Plan {
+        TileMosaic.plan(spans: subviews.map { $0[TileSpanKey.self] }, width: width, filling: room)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? (minCell * 3 + spacing * 2)
-        let g = grid(width, subviews)
-        let n = rows(g.places, g.spans)
-        return CGSize(width: width, height: n == 0 ? 0 : CGFloat(n) * g.row + CGFloat(n - 1) * spacing)
+        let width = proposal.width ?? (TileMosaic.minCell * 3 + TileMosaic.spacing * 2)
+        return CGSize(width: width, height: plan(width, subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let g = grid(bounds.width, subviews)
-        for (i, v) in subviews.enumerated() {
-            let p = g.places[i], s = CGFloat(g.spans[i])
-            let x = bounds.minX + CGFloat(p.column) * (g.cell + spacing)
-            let y = bounds.minY + CGFloat(p.row) * (g.row + spacing)
-            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: s * g.cell + (s - 1) * spacing, height: s * g.row + (s - 1) * spacing))
+        for (v, r) in zip(subviews, plan(bounds.width, subviews).rects) {
+            v.place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), proposal: ProposedViewSize(r.size))
         }
     }
 }
@@ -608,7 +660,7 @@ enum TileArrange {
     }
 
     /// Mosaic gap between tiles (MosaicLayout's spacing).
-    static let spacing: CGFloat = 8
+    static let spacing: CGFloat = TileMosaic.spacing
     /// The largest span a tile can be dragged to (MosaicLayout still keeps it within the grid's columns).
     static let maxSpan = 4
     /// The smallest and largest a tessellation tile's area can be scaled to by hand.

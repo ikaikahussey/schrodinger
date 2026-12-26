@@ -6,6 +6,7 @@ import SwiftUI
 final class ConsoleDepthTests: XCTestCase {
     let weights: [Double] = [6, 1, 3, 1, 2, 8, 1]
     let width: CGFloat = 350
+    let place = CGSize(width: 350, height: 480)
 
     private func assertEqual(_ a: CGRect, _ b: CGRect, accuracy: CGFloat = 0.01, _ message: String = "", line: UInt = #line) {
         for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.width, b.width), (a.height, b.height)] {
@@ -15,9 +16,9 @@ final class ConsoleDepthTests: XCTestCase {
 
     /// The miniature in a tile and the item's own page put every item in the same place.
     func testMiniatureMatchesPage() {
-        let units = ConsoleDepth.page(weights, width: width).units
+        let units = ConsoleDepth.page(weights, in: place).units
         let tile = CGRect(x: 20, y: 30, width: 171, height: 106)
-        let boxes = TileNest.boxes(weights.map { TileNest.Item(weight: $0) }, pageWidth: width, in: tile)
+        let boxes = TileNest.boxes(weights.map { TileNest.Item(weight: $0) }, page: place, in: tile)
         XCTAssertEqual(boxes.count, weights.count)
         for (b, unit) in zip(boxes, units) {
             assertEqual(b.rect, ConsoleDepth.place(unit, in: tile, gutter: TileNest.gutter))
@@ -28,8 +29,8 @@ final class ConsoleDepthTests: XCTestCase {
     /// the items keep their order, and every tile is big enough to read.
     func testPageIsFilledAndLegible() {
         let levels: [[Double]] = [weights, [1], [1, 1], [1, 1, 1, 1, 6], [1, 40, 1], [40, 1, 1, 1, 1, 1], [0.25, 8, 0.25], Array(repeating: 1, count: 40)]
-        for level in levels { for width in [280, 350, 700, 1100] as [CGFloat] { for room in [0, 200, 480, 900] as [CGFloat] {
-            let plan = ConsoleDepth.page(level, width: width)
+        for level in levels { for width in [280, 350, 700, 1100] as [CGFloat] { for room in [0, 200, 480, 900] as [CGFloat] { for planned in [0, 480, 880] as [CGFloat] {
+            let plan = ConsoleDepth.page(level, in: CGSize(width: width, height: planned))
             let page = CGRect(x: 0, y: 0, width: width, height: plan.height(filling: room))
             XCTAssertGreaterThanOrEqual(page.height, room)
             let placed = plan.units.map { ConsoleDepth.place($0, in: page, gutter: ConsoleDepth.gutter) }
@@ -43,22 +44,30 @@ final class ConsoleDepthTests: XCTestCase {
                 XCTAssertFalse(placed[i].insetBy(dx: 0.1, dy: 0.1).intersects(placed[j]))
                 XCTAssertTrue(placed[j].minY > placed[i].minY + 0.1 || placed[j].minX > placed[i].minX, "in order")
             } }
-        } } }
+        } } } }
     }
 
     /// Four items with nothing under them and one with five, on a phone: two rows of two, then the big one across.
     func testBigItemGetsARowOfItsOwn() {
-        let units = ConsoleDepth.page([1, 1, 1, 1, 6], width: width).units
+        let units = ConsoleDepth.page([1, 1, 1, 1, 6], in: place).units
         XCTAssertEqual(units.map(\.width), [0.5, 0.5, 0.5, 0.5, 1])
         XCTAssertGreaterThan(units[4].height, units[0].height * 2)
     }
 
+    /// On a wide, tall window tiles are not narrow strips: rows are chosen for the window's height too.
+    func testWideWindowHasNoStrips() {
+        let size = CGSize(width: 1860, height: 880)
+        for level in [[1, 1, 1], Array(repeating: 1, count: 8), weights] as [[Double]] {
+            for u in ConsoleDepth.page(level, in: size).units { XCTAssertGreaterThan(u.width * size.width, u.height * size.height * 0.5, "\(level) \(u)") }
+        }
+    }
+
     /// A page fills the room there is, and is taller only when its rows need it.
     func testPageHeight() {
-        let few = ConsoleDepth.page([1, 1, 1], width: width)
+        let few = ConsoleDepth.page([1, 1, 1], in: place)
         XCTAssertEqual(few.height(filling: 600), 600)
-        XCTAssertGreaterThan(ConsoleDepth.page(Array(repeating: 1, count: 40), width: width).height(filling: 600), 600)
-        XCTAssertEqual(ConsoleDepth.page([], width: 1000).height(filling: 600), ConsoleDepth.emptyHeight)
+        XCTAssertGreaterThan(ConsoleDepth.page(Array(repeating: 1, count: 40), in: place).height(filling: 600), 600)
+        XCTAssertEqual(ConsoleDepth.page([], in: CGSize(width: 1000, height: 600)).height(filling: 600), ConsoleDepth.emptyHeight)
     }
 
     /// All through a zoom, the tile on the outer level and the inner level's page cover the same place.
