@@ -283,14 +283,16 @@ struct OutlineView: View {
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { bottomBar(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts) }
         // The height the Console's tiles fill. Measured outside the bottom bar, so a note being written does not count.
         .modifier(PageHeight(height: $viewHeight))
-        // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
-        // user has gone on to type in another item.
-        .onChange(of: floatingNote?.id) { _, now in
+        // The floating note was closed: if nothing was put in it, it goes; if not, it is now listed below the outline.
+        // Bring it into view there, unless the user has gone on to type in another item.
+        .onChange(of: floatingNote?.id) { was, now in
+            if let was, was != now { discardIfEmpty(was) }
             guard now == nil, let old = floatingID else { return }
             floatingID = nil
             guard focused == nil, editRequest == nil, store.node(old)?.isQuickNote == true else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
+                guard let n = store.node(old), !store.isEmptyNote(n) else { return }
                 withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(old, anchor: .center) }
             }
         }
@@ -313,6 +315,8 @@ struct OutlineView: View {
         .task(id: CalendarSync.signature(all) + AppSettings.shared.syncCalendarID) { await CalendarSync.syncAll(container: ctx.container) }
         // Notifications for dated items are rescheduled whenever one of them (or the notification settings) changes.
         .task(id: Reminders.signature(all)) { await Reminders.syncAll(container: ctx.container) }
+        // Empty quick notes left from before (the app was closed on one, say) are cleared out.
+        .task { store.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(-3600), except: sel.infoID) }
         // The system search index (Spotlight) is brought up to date whenever items change.
         .task(id: SpotlightIndex.signature(all)) { await SpotlightIndex.sync(container: ctx.container) }
         // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
@@ -1276,6 +1280,16 @@ struct OutlineView: View {
         let n = store.createQuickNote()
         store.save()
         withAnimation(.snappy(duration: 0.22)) { floatingID = n.id; beginEdit(n.id) }
+    }
+    /// Deletes a quick note that was closed with nothing in it. The outline does this, not the note's row: the row in
+    /// the floating card goes away as the note closes, before it can.
+    private func discardIfEmpty(_ id: UUID) {
+        Task { @MainActor in
+            // After the row, on its way out, has saved what was typed and not saved yet.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard sel.infoID != id, focused != id, editRequest != id, let n = store.node(id), store.isEmptyNote(n) else { return }
+            withAnimation(.snappy(duration: 0.22)) { store.delete(n); store.save() }
+        }
     }
     /// The floating note's card: the note's ordinary row (so everything an open item offers is there), on a raised card.
     private func floatingCard(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {

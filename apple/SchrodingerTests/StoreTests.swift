@@ -1264,6 +1264,26 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.children(of: p.id).map(\.title), ["buy rice"])
     }
 
+    /// Only a quick note with nothing in it at all is empty, and only old ones that are not open are cleared out.
+    func testEmptyQuickNotesAreClearedOut() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let blank = s.createQuickNote(title: " "), open = s.createQuickNote()
+        let titled = s.createQuickNote(title: "jot")
+        let noted = s.createQuickNote(); noted.notes = "text"
+        let dated = s.createQuickNote(); dated.due = Date()
+        let parent = s.createQuickNote(); _ = s.create(title: "under", parentID: parent.id)
+        let photo = s.createQuickNote(); s.addPhoto(Data([1]), to: photo.id)
+        let outline = s.create(title: "")
+        s.save()
+        XCTAssertTrue(s.isEmptyNote(blank))
+        for n in [titled, noted, dated, parent, photo, outline] { XCTAssertFalse(s.isEmptyNote(n)) }
+        s.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(-3600))
+        XCTAssertEqual(s.quickNotes().count, 7, "just made: left alone")
+        s.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(1), except: open.id)
+        XCTAssertEqual(Set(s.quickNotes().map(\.id)), Set([open, titled, noted, dated, parent, photo].map(\.id)))
+        XCTAssertNotNil(s.node(outline.id))
+    }
+
     func testDeletedQuickNoteShowsInHistoryAndComesBackAsAQuickNote() throws {
         let c = try makeContainer(); let s = Store(c.mainContext)
         _ = s.create(title: "P")
