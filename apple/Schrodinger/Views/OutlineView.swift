@@ -671,8 +671,8 @@ struct OutlineView: View {
     private func navCluster(_ z: Node?) -> some View {
         VStack(spacing: Self.navSpacing) {
             // Not over the keyboard: the column is short of room there (see the fold button), and the display is not
-            // changed in the middle of typing.
-            if !searchShown && !keyboardUp { modeSwitch }
+            // changed in the middle of typing. It stays while a search or filter is on: it is the way back to the grid.
+            if !keyboardUp { modeSwitch }
             if !searchShown {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -713,15 +713,15 @@ struct OutlineView: View {
             }
     }
 
-    /// Moves to the outline or the Console grid. Xylophone mode ends either way; a filter and History are lists, so
-    /// they end when the grid is asked for.
+    /// Moves to the outline or the Console grid. Xylophone mode ends either way; a search, a filter and
+    /// History are lists, so they end when the grid is asked for.
     private func show(_ mode: DisplayMode) {
         finishTyping()
         if harp { setHarp(false) }
         camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
         balloon.paging = false     // nor do the card and the rows: this is not a zoom
         withAnimation(.snappy(duration: 0.3)) {
-            if mode == .console { filter = .all; tagFilter = nil; historyOn = false }
+            if mode == .console { filter = .all; tagFilter = nil; search = ""; searchOpen = false; historyOn = false }
             look.displayMode = mode
         }
     }
