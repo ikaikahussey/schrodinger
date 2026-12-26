@@ -296,7 +296,8 @@ struct OutlineView: View {
         // Bring it into view there, unless the user has gone on to type in another item.
         .onChange(of: floatingNote?.id) { was, now in
             if let was, was != now { discardIfEmpty(was) }
-            guard now == nil, let old = floatingID else { return }
+            // Not when + has already put another note in its place.
+            guard now == nil, let old = floatingID, old == was else { return }
             floatingID = nil
             guard focused == nil, editRequest == nil, store.node(old)?.isQuickNote == true else { return }
             Task { @MainActor in
@@ -3166,6 +3167,11 @@ struct NodeRow: View {
     /// SwiftData traps when a deleted model's attributes are read, and a row can be re-rendered once more after its node
     /// is deleted (before @Query drops it). Render nothing for a deleted node.
     private var gone: Bool { node.isDeleted || node.modelContext == nil }
+    /// Nothing typed in the item, nothing attached or under it, and none of its sheets up.
+    private var isBlank: Bool {
+        !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
+            && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty
+    }
 
     var body: some View {
         // Files, photos and links dragged onto the row are attached to its item.
@@ -3365,7 +3371,11 @@ struct NodeRow: View {
         .onChange(of: node.title) { _, v in if v != title { title = v } }
         // Opening the item remembers its notes; closing it saves the notes and turns list lines typed since into children.
         .onChange(of: infoOpen) { _, open in
-            if open { notesAtOpen = noteSource; jobs.markSeen(node.id) } else { commitNote(convertLists: true); adviceNote = nil; listTrail = [] }
+            if open { notesAtOpen = noteSource; jobs.markSeen(node.id) } else {
+                commitNote(convertLists: true); adviceNote = nil; listTrail = []
+                // Closed from its notes with nothing typed: the item goes, as when the keyboard leaves its text.
+                if isBlank { if sel.nodeID == node.id { sel.nodeID = nil }; store.delete(node); store.save() }
+            }
         }
         .onChange(of: noteSource) { _, v in if v != note && !noteFocused { note = v; showNote = !v.isEmpty } }
         // The outline's OK: save everything typed here (text, then notes) and close, as this row's own Done does.
@@ -3408,8 +3418,7 @@ struct NodeRow: View {
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
                 // Nor when the keyboard has only moved to its notes.
-                if !gone && !noteTyping && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                if !noteTyping && isBlank { deleteItem() }
             }
         }
         }
