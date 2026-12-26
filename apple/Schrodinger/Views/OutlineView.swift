@@ -620,18 +620,20 @@ struct OutlineView: View {
         if !calendared.isEmpty || !reviewing.isEmpty || !flagged.isEmpty {
             VStack(spacing: Self.navSpacing) {
                 if !flagged.isEmpty {
-                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, label: "Flagged for deletion") {
+                    navBoxButton(.flagged, systemImage: "flag", count: flagged.count, needsAction: true, label: "Flagged for deletion") {
                         FlagBox(items: flagged, onOpen: { id in navBox = nil; sel.open(id) }, onDelete: { deleteFlagged($0) }, onKeep: { keepFlagged($0) },
                                 onPush: { navBox = nil })
                     }
                 }
                 if !reviewing.isEmpty {
-                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, label: "Results to review") {
+                    navBoxButton(.review, systemImage: TaskState.review.icon, count: reviewing.count, needsAction: true, label: "Results to review") {
                         ReviewBox(items: reviewing, fresh: JobQueue.shared.unseen, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil })
                     }
                 }
                 if !calendared.isEmpty {
-                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, label: "Calendar") {
+                    let due = Self.dueByToday(calendared.compactMap(\.due))
+                    navBoxButton(.calendar, systemImage: "calendar", count: calendared.count, needsAction: due > 0,
+                                 label: due > 0 ? "Calendar, \(due) due today or overdue" : "Calendar") {
                         AgendaBox(items: calendared, onOpen: { id in navBox = nil; sel.open(id) }, onPush: { navBox = nil },
                                   onExpand: { navBox = nil; finishTyping(); openAgenda() })
                     }
@@ -640,23 +642,27 @@ struct OutlineView: View {
         }
     }
 
-    /// One of the nav's box buttons: a round button with the box's glyph and a count badge; its box opens in a
-    /// popover beside it (a popover on iPhone too, not a sheet).
-    private func navBoxButton<Box: View>(_ box: NavBox, systemImage: String, count: Int, label: String, @ViewBuilder content: @escaping () -> Box) -> some View {
+    /// How many of these dates are today or past: what makes the calendar's button say there is something to do.
+    nonisolated static func dueByToday(_ dates: [Date], now: Date = Date(), calendar: Calendar = .current) -> Int {
+        dates.filter { calendar.startOfDay(for: $0) <= now }.count
+    }
+
+    /// One of the nav's box buttons: the box's glyph with its count under it, both inside the circle. Its colors are
+    /// reversed while something in the box needs action. The box opens in a popover beside it (a popover on iPhone
+    /// too, not a sheet).
+    private func navBoxButton<Box: View>(_ box: NavBox, systemImage: String, count: Int, needsAction: Bool, label: String, @ViewBuilder content: @escaping () -> Box) -> some View {
         let open = Binding(get: { navBox == box }, set: { if !$0, navBox == box { navBox = nil } })
-        return smallNavButton(systemImage, label: "\(label), \(count)", help: label) {
-            finishTyping(); navBox = navBox == box ? nil : box
+        return Button { finishTyping(); navBox = navBox == box ? nil : box } label: {
+            navDisc(on: needsAction) {
+                VStack(spacing: 0) {
+                    Image(systemName: systemImage).font(.system(size: 11, weight: .bold)).frame(height: 13)
+                    Text(count > 99 ? "99+" : "\(count)").font(.system(size: 11, weight: .heavy)).monospacedDigit().frame(height: 12)
+                }
+            }
         }
-        .overlay(alignment: .topLeading) {
-            Text(count > 99 ? "99+" : "\(count)")
-                .font(.system(size: 9, weight: .heavy)).monospacedDigit()
-                .foregroundStyle(Color.canvas)
-                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
-                .background { Capsule().fill(Color.ink) }
-                .offset(x: -6, y: -4)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel("\(label), \(count) in all")
         .popover(isPresented: open, arrowEdge: .trailing) {
             content()
                 .frame(width: 340)
@@ -684,7 +690,7 @@ struct OutlineView: View {
 
     /// Outline or Console, one or the other: a single button that is a coin with the outline's glyph on one side and
     /// the grid's on the other. The side facing out is the mode on screen; tap it and it turns over to the other. The
-    /// two arrows on the rim of each side say that it turns.
+    /// arrow around the rim of each side says that it turns.
     private var modeSwitch: some View {
         let shown: DisplayMode = gridShown ? .console : .list
         let other: DisplayMode = shown == .console ? .list : .console
@@ -700,17 +706,14 @@ struct OutlineView: View {
         .accessibilityHint("Switches to \(other.label)")
     }
 
-    /// One side of the switch: the mode's glyph, with the two arrows at its lower right.
+    /// One side of the switch: the mode's glyph, a little smaller than the other buttons', inside an arrow that runs
+    /// around the button's edge.
     private func modeFace(_ mode: DisplayMode) -> some View {
-        navGlyph(mode.symbol)
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(Color.canvas)
-                    .frame(width: 16, height: 16)
-                    .background { Circle().fill(Color.ink) }
-                    .offset(x: 5, y: 4)
-            }
+        navDisc {
+            Image(systemName: mode.symbol).font(.system(size: 12, weight: .bold))
+                .frame(width: Self.navButtonSize, height: Self.navButtonSize)
+                .overlay { RimArrow().fill(Color.ink) }
+        }
     }
 
     /// Moves to the outline or the Console grid. Xylophone mode ends either way; a filter and History are lists, so
@@ -759,7 +762,7 @@ struct OutlineView: View {
         navDisc(on: on) { Image(systemName: systemImage).font(.system(size: 15, weight: .bold)) }
     }
     /// The one look of the nav's round buttons: a disc in the page color with its glyph in the text color, so it
-    /// reads on any item's color. A filter that is on swaps the two.
+    /// reads on any item's color. A filter that is on, or a box with something to act on, swaps the two.
     private func navDisc<Glyph: View>(on: Bool = false, @ViewBuilder glyph: () -> Glyph) -> some View {
         glyph()
             .foregroundStyle(on ? Color.canvas : Color.ink)
