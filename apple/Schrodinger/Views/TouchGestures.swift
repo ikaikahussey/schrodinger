@@ -10,6 +10,7 @@ import UIKit.UIGestureRecognizerSubclass
 // always allow the scroll view's own pan to run alongside them, so vertical swipes keep scrolling the list.
 
 /// A sideways pan: begins only when the finger moves mostly horizontally, so vertical swipes stay with the list.
+/// Waits for the left-edge swipe (LeftEdgePanGesture) to rule itself out, so going up a level never also indents a row.
 /// Reports translation while moving, and translation + horizontal velocity (points/s) when it ends.
 struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
     var onChanged: (CGSize) -> Void
@@ -40,6 +41,9 @@ struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
             guard let pan = g as? UIPanGestureRecognizer else { return true }
             let v = pan.velocity(in: pan.view)
             return abs(v.x) > abs(v.y) * 1.2
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            other.name == LeftEdgePanGesture.name
         }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
@@ -115,15 +119,23 @@ struct PinchGesture: UIGestureRecognizerRepresentable {
 /// A swipe in from the left edge of the screen (the system's edge pan). Reports translation while moving, and
 /// translation + horizontal velocity (points/s) when it ends; a cancelled one ends with zero.
 struct LeftEdgePanGesture: UIGestureRecognizerRepresentable {
+    static let name = "schrodinger.leftEdge"
+    var enabled = true
     var onChanged: (CGSize) -> Void
     var onEnded: (CGSize, CGFloat) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
         let g = UIScreenEdgePanGestureRecognizer()
+        g.name = Self.name
         g.edges = .left
+        g.isEnabled = enabled
         g.delegate = context.coordinator
         g.cancelsTouchesInView = false
         return g
+    }
+
+    func updateUIGestureRecognizer(_ g: UIScreenEdgePanGestureRecognizer, context: Context) {
+        g.isEnabled = enabled
     }
 
     func handleUIGestureRecognizerAction(_ g: UIScreenEdgePanGestureRecognizer, context: Context) {

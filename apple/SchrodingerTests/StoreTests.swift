@@ -733,6 +733,10 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(v.matches(search: "bob #call", filter: "mine", tag: "x", zoomID: nil))
         XCTAssertTrue(SavedView.isPlain(search: " # ", filter: "all", tag: nil, zoomID: nil))
         XCTAssertFalse(SavedView.isPlain(search: "", filter: "all", tag: nil, zoomID: z))
+        // A view with a search or filter covers the whole outline; one with neither is a place to go to.
+        XCTAssertTrue(v.isLimited)
+        XCTAssertTrue(SavedView(name: "V", tag: "x").isLimited)
+        XCTAssertFalse(SavedView(name: "V", search: " ", zoomID: z).isLimited)
         XCTAssertEqual(SavedView.suggestedName(search: " bob  #call ", filterLabel: "Mine", tag: "x", zoomTitle: "Campaign"), "Campaign \u{00B7} Mine \u{00B7} #x \u{00B7} bob #call")
         XCTAssertEqual(SavedView.suggestedName(search: "", filterLabel: nil, tag: nil, zoomTitle: nil), "")
         XCTAssertEqual(SavedView(json: v.json), v)
@@ -963,7 +967,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(titles(b.id), ["C"])
     }
 
-    /// Console: a swipe in from the left edge goes up a level when it is far or quick enough and level.
+    /// A swipe in from the left edge goes up a level when it is far or quick enough and level.
     func testEdgeSwipeUp() {
         XCTAssertTrue(OutlineView.isEdgeSwipeUp(dx: 100, dy: 10, vx: 50), "far, slow")
         XCTAssertTrue(OutlineView.isEdgeSwipeUp(dx: 40, dy: 5, vx: 600), "short, quick")

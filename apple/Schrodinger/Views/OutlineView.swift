@@ -77,8 +77,17 @@ struct OutlineView: View {
     /// the keyboard, so it is on screen however long the outline is. Closed, it takes its place below the outline.
     @State private var floatingID: UUID?
     @State private var drag = OutlineDrag()
-    /// Item the outline is zoomed into (shown at the top with its children), or nil for the whole outline.
-    @State private var zoomID: UUID? = nil
+    /// Where the outline is zoomed, kept while a search is on, to return to when it ends. Read `zoomID` for what is on screen.
+    @State private var zoomPlace: UUID? = nil
+    /// Item the outline is zoomed into (shown at the top with its children), or nil for the whole outline. A search or
+    /// a filter always shows the whole outline, so its results are the same wherever it is started.
+    private var zoomID: UUID? {
+        get { Self.shownZoom(place: zoomPlace, limited: limited) }
+        nonmutating set { zoomPlace = newValue }
+    }
+    nonisolated static func shownZoom(place: UUID?, limited: Bool) -> UUID? { limited ? nil : place }
+    /// A search or a filter is on.
+    private var limited: Bool { searching || filtering }
     /// Where the outline has been zoomed, for Back and Forward (ZoomHistory.swift).
     @State private var zoomHistory = ZoomHistory()
     /// How far a back swipe has gone (points to the right), for the arrow at the left edge. 0 when not swiping.
@@ -322,6 +331,7 @@ struct OutlineView: View {
         // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
         // top-level item, to the whole outline). A left caret at the right edge follows the finger. In the grid, where
         // a sideways drag does nothing else, a slow long swipe works too; in the list a slow drag on a row outdents it.
+        // On iPhone/iPad a swipe in from the left edge of the screen goes up one level as well, in both.
         // (One modifier, so the body's long chain stays quick to type-check on the Mac.)
         .modifier(BackSwipe(allowSlow: gridShown, canGoBack: zoomID != nil,
                             changed: { t in backSwipeChanged(t) }, ended: { isBack in backSwipeEnded(isBack) },
@@ -516,7 +526,7 @@ struct OutlineView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // The search field, when it is out (the nav itself is the column down the right edge).
-            navRow(zoomed: zoomID.flatMap { store.node($0) })
+            navRow
             // (The calendar, review and flagged boxes are in the nav column, each behind a button of its own.)
         }
         .animation(.snappy(duration: 0.22), value: floatingNote?.id)
@@ -531,13 +541,13 @@ struct OutlineView: View {
     /// The search, when it is out: a bar across the bottom of the screen, riding above the keyboard. (The rest of the nav
     /// is the column down the right edge: see `navColumn`.)
     @ViewBuilder
-    private func navRow(zoomed z: Node?) -> some View {
+    private var navRow: some View {
         let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching || filtering)
         VStack(alignment: .trailing, spacing: 6) {
             // Not while an item is being typed in: the keyboard needs the room.
             if searchShown && shown && !(keyboardUp && !searchFocused) {
                 HStack(alignment: .bottom, spacing: 8) {
-                    searchField(z)
+                    searchField
                     Group {
                         if searchFocused {
                             smallNavButton("checkmark", label: "Done", help: "Finish searching") { finishTyping() }
@@ -740,12 +750,19 @@ struct OutlineView: View {
     private func show(_ mode: DisplayMode) {
         finishTyping()
         if harp { setHarp(false) }
-        camera.fade(zoomID, nil)   // the tiles fade in or out here; they don't replay the last zoom
-        balloon.paging = false     // nor do the card and the rows: this is not a zoom
+        crossFade()
         withAnimation(.snappy(duration: 0.3)) {
             if mode == .console { filter = .all; tagFilter = nil; search = ""; searchOpen = false; historyOn = false }
             look.displayMode = mode
         }
+    }
+
+    /// What is on screen is about to be swapped without a zoom (Outline/Console, a search or filter turned on or off):
+    /// the tiles, the card and the rows fade, and don't replay the last zoom.
+    private func crossFade() {
+        camera.fade(zoomPlace, nil)
+        balloon.paging = false
+        balloon.still = true
     }
 
     /// Zoomed in: a left caret (back up one level; from a top-level item, the whole outline).
@@ -825,7 +842,7 @@ struct OutlineView: View {
     private func reveal(_ id: UUID?, _ proxy: ScrollViewProxy) {
         guard let id, let n = store.node(id) else { return }
         sel.revealID = nil
-        if !matches(n) { filter = .all; tagFilter = nil }
+        if !matches(n) { endLimits() }
         // Zoom so the item is on screen: in the grid, into the item itself, where its controls and notes are.
         if !store.isInQuickNotes(n), case .some(let place) = Self.revealZoom(target: id, zoomed: zoomID, grid: gridShown,
                                                                                inZoomedSubtree: zoomID.map { isInSubtree(id, of: $0) } ?? true) {
@@ -849,7 +866,6 @@ struct OutlineView: View {
         sel.zoomRequest = nil
         guard let n = store.node(id) else { return }
         if id == Node.quickNotesID || store.isInQuickNotes(n) { sel.open(id); return }
-        if !matches(n) { filter = .all; tagFilter = nil }
         if id != zoomID { zoom(to: id) }
     }
 
@@ -1106,7 +1122,7 @@ struct OutlineView: View {
                 Button(role: .destructive) { withAnimation(.snappy(duration: 0.25)) { filter = .all; tagFilter = nil } } label: { Label("Clear filters", systemImage: "xmark") }
                 Divider()
             }
-            // Saved views: a search, filter and zoom kept under a name. Tap one to return to it.
+            // Saved views: a search and filter, or an item zoomed into, kept under a name. Tap one to return to it.
             let views = savedViews
             if !views.isEmpty {
                 Section("Saved views") {
@@ -1197,7 +1213,7 @@ struct OutlineView: View {
         let level = abs(dy) < max(50, left * 0.5)
         return (left > 60 && level && speed > 300) || (allowSlow && left > Self.slowBackDistance && level)
     }
-    /// A swipe in from the left edge (Console): rightward and level, far enough or quick enough.
+    /// A swipe in from the left edge (Outline and Console): rightward and level, far enough or quick enough.
     nonisolated static func isEdgeSwipeUp(dx: CGFloat, dy: CGFloat, vx: CGFloat) -> Bool {
         dx > 0 && abs(dy) < max(50, dx * 0.6) && (dx > 80 || (dx > 30 && vx > 300))
     }
@@ -1210,10 +1226,10 @@ struct OutlineView: View {
     private var gridShown: Bool { Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp) }
     /// Back and Forward through where the outline has been zoomed.
     private func historyBack() {
-        if case .some(let place) = zoomHistory.goBack(from: zoomID, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
+        if case .some(let place) = zoomHistory.goBack(from: zoomPlace, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
     }
     private func historyForward() {
-        if case .some(let place) = zoomHistory.goForward(from: zoomID, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
+        if case .some(let place) = zoomHistory.goForward(from: zoomPlace, exists: { store.node($0) != nil }) { zoom(to: place, recording: false) }
     }
     /// Text is being typed (an item's text or notes, or the search): ⌘← and ⌘→ move in the text then.
     private var typingText: Bool { focused != nil || editRequest != nil || searchFocused || sel.infoID != nil }
@@ -1250,24 +1266,25 @@ struct OutlineView: View {
         }
     }
 
-    /// Zoom into an item (nil = whole outline), animated.
+    /// Zoom into an item (nil = whole outline), animated. A search or filter that is on ends: it shows the whole outline.
     /// `recording`: remember where this came from, for Back (Back and Forward themselves don't).
     private func zoom(to id: UUID?, recording: Bool = true) {
         // Quick notes are not in the outline yet: there is nothing to zoom into there, or out to.
         if let id, id == Node.quickNotesID || (store.node(id).map { store.isInQuickNotes($0) } ?? false) { return }
-        if recording { zoomHistory.visit(from: zoomID, to: id) }
+        if recording { zoomHistory.visit(from: zoomPlace, to: id) }
         endEdit()
-        if gridShown { aimCamera(from: zoomID, to: id) }
+        if gridShown { aimCamera(from: zoomID, to: id) } else { camera.fade(zoomPlace, id) }
         let inward = id.map { target in zoomID.map { isInSubtree(target, of: $0) && target != $0 } ?? true } ?? false
         balloon.zoomingIn = inward
         balloon.paging = !gridShown
+        balloon.still = false
         // Inward: grow from the item's mark, where it sits on screen now. Outward (or no row on screen): the top mark.
         if inward, let id, let f = drag.frames[id] {
             balloon.origin = CGPoint(x: f.minX + StatusBar.margin + StatusBar.w / 2, y: max(ZoomBalloon.top.y, f.midY - balloon.scrollY - 8))
         } else { balloon.origin = ZoomBalloon.top }
         // Inward overshoots and settles, as a balloon does when it fills; outward lets the air out quickly.
         // In the grid the page moves into the tile, or back out of it, with no bounce.
-        withAnimation(Self.zoomAnimation(inward: inward, grid: gridShown)) { zoomID = id; sel.nodeID = nil; sel.infoID = nil }
+        withAnimation(Self.zoomAnimation(inward: inward, grid: gridShown)) { endLimits(); zoomID = id; sel.nodeID = nil; sel.infoID = nil }
     }
     /// The + button: a circle with a plus. It makes a quick note.
     private func newItemButton(_ action: @escaping () -> Void) -> some View {
@@ -1315,7 +1332,6 @@ struct OutlineView: View {
     /// pull to the left, or "Move into Outline" in its menu, sends it to the end of the outline. Search and filters
     /// apply to them as to the outline. In History mode, deleted notes show here and can be brought back.
     @ViewBuilder private func quickNotesSection(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
-        let limited = filtering || searching
         // The note floating over the outline is drawn there, not here.
         let floating = floatingNote?.id
         let notes = (kids[Node.quickNotesID] ?? []).filter { $0.id != floating && (!limited || pinnedNote($0) || subtreeMatches($0, kids: kids)) }
@@ -1393,25 +1409,25 @@ struct OutlineView: View {
 
     /// The search bar (`SearchBar`), given what is on and what the word being typed could stand for. Type words to match
     /// text, #tag or @person to match tags; the name of a saved view, tag or filter (Mine, AI, Review…) offers it.
-    private func searchField(_ z: Node?) -> some View {
-        SearchBar(text: $search, focused: $searchFocused, prompt: z == nil ? "Search, #tag or view" : "Search here",
+    private var searchField: some View {
+        SearchBar(text: $search, focused: $searchFocused, prompt: "Search, #tag or view",
                   tokens: searchTokens, choices: searchFocused ? searchChoices : [], clear: closeSearch)
     }
     /// What is on besides the text: the filter, and a saved view's tag.
     private var searchTokens: [SearchBar.Token] {
         var out: [SearchBar.Token] = []
         if filter != .all {
-            out.append(.init(id: "filter", icon: filter.icon, label: filter.label) { withAnimation(.snappy(duration: 0.25)) { filter = .all } })
+            out.append(.init(id: "filter", icon: filter.icon, label: filter.label) { crossFade(); withAnimation(.snappy(duration: 0.25)) { filter = .all } })
         }
         if let t = tagFilter {
-            out.append(.init(id: "tag", label: Tags.label(t)) { withAnimation(.snappy(duration: 0.25)) { tagFilter = nil } })
+            out.append(.init(id: "tag", label: Tags.label(t)) { crossFade(); withAnimation(.snappy(duration: 0.25)) { tagFilter = nil } })
         }
         return out
     }
     /// The saved views, tags and filters the word being typed begins to name. Views and filters carry the number of
-    /// items they show (a filter's is for what is in view: the zoomed item, or the whole outline).
+    /// items they show.
     private var searchChoices: [SearchBar.Choice] {
-        SearchSuggestion.all(for: search, views: savedViews, tags: tagsInView, filter: filter).map { s -> SearchBar.Choice in
+        SearchSuggestion.all(for: search, views: savedViews, tags: allTags, filter: filter).map { s -> SearchBar.Choice in
             switch s {
             case .view(let v):
                 let n = count(v)
@@ -1419,18 +1435,24 @@ struct OutlineView: View {
                              pick: { apply(v) }, rename: { beginRename(v) }, delete: { deleteView(v) })
             case .tag(let t):
                 return .init(id: s.id, label: Tags.label(t), spoken: "Tag: \(Tags.label(t))",
-                             pick: { withAnimation(.snappy(duration: 0.25)) { search = SearchSuggestion.completing(search, with: t) } })
+                             pick: { crossFade(); withAnimation(.snappy(duration: 0.25)) { search = SearchSuggestion.completing(search, with: t) } })
             case .filter(let f):
-                let n = count(f, zoom: zoomID)
+                let n = count(f, zoom: nil)
                 return .init(id: s.id, icon: f.icon, label: f.label, count: n, spoken: "Show: \(f.label), \(n) \(n == 1 ? "item" : "items")",
-                             pick: { withAnimation(.snappy(duration: 0.25)) { filter = f; search = SearchSuggestion.droppingWord(search) } })
+                             pick: { crossFade(); withAnimation(.snappy(duration: 0.25)) { filter = f; search = SearchSuggestion.droppingWord(search) } })
             }
         }
     }
-    /// Turns off everything in the search bar (text, filter, tag) and puts it away. The zoom is left as it is.
+    /// Turns off everything in the search bar (text, filter, tag) and puts it away: back to where the outline was zoomed.
     private func closeSearch() {
-        withAnimation(.snappy(duration: 0.25)) { filter = .all; tagFilter = nil; search = ""; searchOpen = false }
+        crossFade()
+        withAnimation(.snappy(duration: 0.25)) { endLimits(); searchOpen = false }
         searchFocused = false
+    }
+    /// Turns off the search text, the filter and the tag.
+    private func endLimits() {
+        guard limited || !search.isEmpty else { return }
+        filter = .all; tagFilter = nil; search = ""; searchOpen = false
     }
     /// The title of the filter that is on, above the outline: its glyph, its name and what it shows. It says what
     /// the glyph on the filter's token means, and what the list below is limited to.
@@ -1464,21 +1486,24 @@ struct OutlineView: View {
     /// The outline is showing exactly this saved view. A view whose zoomed item is gone counts as not zoomed.
     private func isCurrent(_ v: SavedView) -> Bool {
         var e = v
-        e.zoomID = v.zoomID.flatMap { store.node($0)?.id }
+        e.zoomID = place(of: v)
         return canSaveView && e.matches(search: search, filter: filter.rawValue, tag: tagFilter, zoomID: zoomID)
     }
+    /// The item a saved view zooms into, if it is still there. None for a view with a search or filter, which shows the
+    /// whole outline (one saved by an earlier version may name an item all the same).
+    private func place(of v: SavedView) -> UUID? { v.isLimited ? nil : v.zoomID.flatMap { store.node($0)?.id } }
     private var viewPromptTitle: String { renamingView == nil ? "Save this view" : "Rename saved view" }
     private var viewPromptButton: String { renamingView == nil ? "Save" : "Rename" }
     private var viewPromptMessage: String {
-        renamingView == nil ? "Saves the current search, filter and zoom. A view already saved under this name is replaced."
+        renamingView == nil ? "Saves the current search and filter, or the item you are in. A view already saved under this name is replaced."
                             : "Another saved view can't have the same name."
     }
-    /// Go to a saved view: its zoom, filter, tag and search replace the current ones.
+    /// Go to a saved view: its search, filter and tag replace the current ones, or it zooms into its item.
     private func apply(_ v: SavedView) {
         finishTyping()
-        // An item deleted since the view was saved: the rest of the view still applies, on the whole outline.
-        let target = v.zoomID.flatMap { store.node($0)?.id }
-        if target != zoomID { zoom(to: target) }
+        // An item deleted since the view was saved: the whole outline.
+        guard v.isLimited else { zoom(to: place(of: v)); return }
+        crossFade()
         withAnimation(.snappy(duration: 0.25)) {
             filter = Filter(rawValue: v.filter) ?? .all
             tagFilter = v.tag
@@ -1535,12 +1560,12 @@ struct OutlineView: View {
     }
     /// The count for a saved view: what it would show. A view whose zoomed item is gone counts the whole outline.
     private func count(_ v: SavedView) -> Int {
-        count(Filter(rawValue: v.filter) ?? .all, tag: v.tag, terms: SavedView.terms(v.search), zoom: v.zoomID.flatMap { store.node($0)?.id })
+        count(Filter(rawValue: v.filter) ?? .all, tag: v.tag, terms: SavedView.terms(v.search), zoom: place(of: v))
     }
-    /// Tags in use in what is in view (under the zoomed item, or the whole outline), most used first.
-    private var tagsInView: [String] {
+    /// Tags in use across the outline, most used first.
+    private var allTags: [String] {
         var count: [String: Int] = [:]
-        for n in all where zoomID.map({ n.id != $0 && isInSubtree(n.id, of: $0) }) ?? true { for t in searchIndex.tags(n) { count[t, default: 0] += 1 } }
+        for n in all { for t in searchIndex.tags(n) { count[t, default: 0] += 1 } }
         return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
     }
     private func matches(_ n: Node) -> Bool {
@@ -2353,6 +2378,8 @@ struct OutlineView: View {
     /// The change under way is a zoom in the Outline, from one item to another (not a switch of display mode, and not
     /// a zoom in the Console grid, which has its own motion).
     var paging = false
+    /// The outline is being swapped, not zoomed: it only fades.
+    var still = false
 }
 
 /// For a zoomed item's page (its card and, in the Outline, its rows), replaced when the zoom moves to another item.
@@ -2387,7 +2414,8 @@ struct BalloonTransition: Transition {
     let balloon: ZoomBalloon
 
     private func scale(_ phase: TransitionPhase) -> CGFloat {
-        switch phase {
+        if balloon.still { return 1 }
+        return switch phase {
         case .identity: 1
         case .willAppear: balloon.zoomingIn ? 0.12 : 1.2
         case .didDisappear: balloon.zoomingIn ? 1.25 : 0.12
@@ -3185,10 +3213,12 @@ struct NodeRow: View {
             // Open, or the item focused on: the text is a field, with the item's controls under it.
             if !open {
                 // An empty quick note shows only its blinking mark, with no placeholder text beside it.
-                Text(title.isEmpty ? (node.isQuickNote ? " " : "New item") : title)
+                // Its tags are links to their pages (in the text's own color, underlined).
+                Text(title.isEmpty ? AttributedString(node.isQuickNote ? " " : "New item") : TagLink.linked(title))
                     .font(titleFont)
                     .strikethrough(done)
                     .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
+                    .tint(done ? Color.ink.opacity(0.4) : Color.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { tapped() }
@@ -3265,7 +3295,7 @@ struct NodeRow: View {
             // On the item focused on they are formatted until they are tapped, then typed in where they are.
             if open && showNote {
                 if focusCard && !noteTyping, let text = NodeRow.focusNotes(note) {
-                    noteStyle(Text(styledNotes(text)).fixedSize(horizontal: false, vertical: true))
+                    noteStyle(Text(TagLink.linked(styledNotes(text))).fixedSize(horizontal: false, vertical: true))
                         .contentShape(Rectangle())
                         .onTapGesture { openNote() }
                         .accessibilityLabel("Notes")
@@ -3290,6 +3320,7 @@ struct NodeRow: View {
                                resultText: { ItemSheetBody(node: node) })
             }
             peopleChips
+            tagChips
             if open && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
                 ItemLinkList(links: links,
@@ -3526,6 +3557,14 @@ struct NodeRow: View {
                               onAdd: { openPeople() })
                     .padding(.top, 4)
             }
+        }
+    }
+
+    /// The open item: its hashtags, each a link to its page.
+    @ViewBuilder private var tagChips: some View {
+        if open {
+            let tags = node.tags.filter { !$0.hasPrefix("@") }.sorted()
+            if !tags.isEmpty { ItemTagRow(tags: tags) { t in commit(); sel.openTag(t) }.padding(.top, 4) }
         }
     }
 

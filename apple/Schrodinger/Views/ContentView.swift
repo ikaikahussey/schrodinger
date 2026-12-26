@@ -48,12 +48,20 @@ final class Selection {
     /// Opens the People sheet at a person.
     func openPerson(_ handle: String) { personHandle = handle; panel = .people }
     /// Show an item from anywhere in the app: switch to the outline and open its info.
-    func open(_ id: UUID) { panel = .outline; nodeID = id; infoID = id; revealID = id }
+    func open(_ id: UUID) { panel = .outline; collectionTag = nil; nodeID = id; infoID = id; revealID = id }
     /// Set by a breadcrumb: the outline zooms into this item, so it is the top item on screen whatever was zoomed
     /// before (List or Console), with its Control Strip showing. The outline clears it.
     var zoomRequest: UUID? = nil
     /// Go to an item's place in the hierarchy, as a breadcrumb does: zoom into it .
-    func goTo(_ id: UUID) { panel = .outline; zoomRequest = id }
+    func goTo(_ id: UUID) { panel = .outline; collectionTag = nil; zoomRequest = id }
+    /// Tag whose page (every item with it) is shown over the whole window (see CollectionPage).
+    var collectionTag: String? = nil
+    /// Goes where a tag's link leads: a hashtag's page, or the person (whose page in People lists their items).
+    func openTag(_ tag: String) {
+        resultID = nil
+        if tag.hasPrefix("@") { collectionTag = nil; openPerson(String(tag.dropFirst())) }
+        else { panel = .outline; collectionTag = tag }
+    }
 }
 
 struct ContentView: View {
@@ -70,12 +78,14 @@ struct ContentView: View {
             #if os(iOS)
             .shakeToUndo()
             #endif
-            // An AI result, read full-window. The outline underneath takes no keys or taps meanwhile.
-            .disabled(sel.resultID != nil)
+            // An AI result or a tag's page, full-window. The outline underneath takes no keys or taps meanwhile.
+            .disabled(sel.resultID != nil || sel.collectionTag != nil)
             .overlay {
                 if let id = sel.resultID { ResultViewer(nodeID: id, sel: sel).transition(.opacity) }
+                else if let tag = sel.collectionTag { CollectionPage(tag: tag, sel: sel).transition(.opacity) }
             }
             .animation(.snappy(duration: 0.2), value: sel.resultID)
+            .animation(.snappy(duration: 0.2), value: sel.collectionTag)
             .sheet(item: Binding(get: { sel.panel == .outline ? nil : sel.panel }, set: { sel.panel = $0 ?? .outline })) { p in
                 NavigationStack {
                     panelView(p)
@@ -89,8 +99,10 @@ struct ContentView: View {
             }
         .environment(sel)
         .font(Appearance.shared.font.font(.body))
-        // A link in a woven piece that leads to an item (item:…) opens that item in the outline. Other links open as usual.
+        // A tag in an item's text opens its page. A link in a woven piece that leads to an item (item:…) opens that item
+        // in the outline. Other links open as usual.
         .environment(\.openURL, OpenURLAction { url in
+            if let tag = TagLink.tag(of: url) { sel.openTag(tag); return .handled }
             guard WeaveLinks.ref(in: url) != nil else { return .systemAction }
             let ids = Store(AppData.container.mainContext).allNodes().map(\.id)
             if let id = WeaveLinks.target(of: url, among: ids) { sel.resultID = nil; sel.open(id) }
@@ -99,9 +111,10 @@ struct ContentView: View {
         // A file shared to the app (iOS share sheet, Open in…; on the Mac, Open With or the Dock icon) becomes a
         // quick note with the file attached, and opens.
         .onOpenURL { url in
+            if let tag = TagLink.tag(of: url) { sel.openTag(tag); return }
             // A tap on the widget: an item to show, or + for a new quick note.
             if let target = WidgetLink.target(of: url) {
-                sel.resultID = nil
+                sel.resultID = nil; sel.collectionTag = nil
                 switch target {
                 case .item(let id): sel.open(id)
                 case .newNote: sel.panel = .outline; sel.quickNoteRequested = true

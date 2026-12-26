@@ -56,6 +56,8 @@ struct SavedView: Codable, Equatable, Identifiable, Sendable {
     static func isPlain(search: String, filter: String, tag: String?, zoomID: UUID?) -> Bool {
         terms(search).isEmpty && filter == "all" && tag == nil && zoomID == nil
     }
+    /// It has a search, a filter or a tag, and so shows the whole outline, whatever its zoom.
+    var isLimited: Bool { !Self.isPlain(search: search, filter: filter, tag: tag, zoomID: nil) }
     /// The outline is showing exactly this view.
     func matches(search: String, filter: String, tag: String?, zoomID: UUID?) -> Bool {
         Self.terms(self.search) == Self.terms(search) && self.filter == filter && self.tag == tag && self.zoomID == zoomID
