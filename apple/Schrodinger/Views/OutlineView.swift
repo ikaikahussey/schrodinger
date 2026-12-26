@@ -3171,10 +3171,12 @@ struct NodeRow: View {
             // Open, or the item focused on: the text is a field, with the item's controls under it.
             if !open {
                 // An empty quick note shows only its blinking mark, with no placeholder text beside it.
-                Text(title.isEmpty ? (node.isQuickNote ? " " : "New item") : title)
+                // Its tags are links to their pages (in the text's own color, underlined).
+                Text(title.isEmpty ? AttributedString(node.isQuickNote ? " " : "New item") : TagLink.linked(title))
                     .font(titleFont)
                     .strikethrough(done)
                     .foregroundStyle(title.isEmpty ? Color.ink.opacity(0.3) : done ? Color.ink.opacity(0.4) : Color.ink)
+                    .tint(done ? Color.ink.opacity(0.4) : Color.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { tapped() }
@@ -3251,7 +3253,7 @@ struct NodeRow: View {
             // On the item focused on they are formatted until they are tapped, then typed in where they are.
             if open && showNote {
                 if focusCard && !noteTyping, let text = NodeRow.focusNotes(note) {
-                    noteStyle(Text(styledNotes(text)).fixedSize(horizontal: false, vertical: true))
+                    noteStyle(Text(TagLink.linked(styledNotes(text))).fixedSize(horizontal: false, vertical: true))
                         .contentShape(Rectangle())
                         .onTapGesture { openNote() }
                         .accessibilityLabel("Notes")
@@ -3276,6 +3278,7 @@ struct NodeRow: View {
                                resultText: { ItemSheetBody(node: node) })
             }
             peopleChips
+            tagChips
             if open && !links.isEmpty {
                 // Linked items: tap one to go to it; the x removes the link (from both items).
                 ItemLinkList(links: links,
@@ -3512,6 +3515,14 @@ struct NodeRow: View {
                               onAdd: { openPeople() })
                     .padding(.top, 4)
             }
+        }
+    }
+
+    /// The open item: its hashtags, each a link to its page.
+    @ViewBuilder private var tagChips: some View {
+        if open {
+            let tags = node.tags.filter { !$0.hasPrefix("@") }.sorted()
+            if !tags.isEmpty { ItemTagRow(tags: tags) { t in commit(); sel.openTag(t) }.padding(.top, 4) }
         }
     }
 
