@@ -86,7 +86,7 @@ struct OutlineView: View {
     /// Where the zoom animation grows from, and which way it runs. Read by the transition when it runs.
     @State private var balloon = ZoomBalloon()
     /// Every item's searchable text and tags, rebuilt whenever items change (see `body`). Search, filters and the
-    /// counts on the filter buttons read it.
+    /// counts in the search bar read it.
     @State private var searchIndex = SearchIndex()
     /// The calendar box is open in full (swiped up): every calendared item, by day, in a sheet (iPhone/iPad).
     @State private var agendaFull = false
@@ -139,7 +139,7 @@ struct OutlineView: View {
             }
         }
         /// Whether the filter shows this item. `.all` shows everything. The one definition, used for the outline
-        /// and for the counts on the filter buttons.
+        /// and for the counts in the search bar.
         func includes(_ n: Node, now: Date = Date()) -> Bool {
             switch self {
             case .all: true
@@ -505,25 +505,27 @@ struct OutlineView: View {
         .onChange(of: searchFocused) { _, now in if !now && search.isEmpty { withAnimation(.snappy(duration: 0.22)) { searchOpen = false } } }
     }
 
-    /// The search field is out: opened from the nav, being typed in, or holding a search.
-    private var searchShown: Bool { searchOpen || searchFocused || !search.isEmpty }
+    /// The search field is out: opened from the nav, being typed in, or holding a search or a filter.
+    private var searchShown: Bool { searchOpen || searchFocused || !search.isEmpty || filtering }
 
-    /// The search, when it is out: a field across the bottom of the screen, with the filters and tags above it,
-    /// riding above the keyboard. (The rest of the nav is the column down the right edge: see `navColumn`.)
+    /// The search, when it is out: a bar across the bottom of the screen, riding above the keyboard. (The rest of the nav
+    /// is the column down the right edge: see `navColumn`.)
     @ViewBuilder
     private func navRow(zoomed z: Node?) -> some View {
-        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
+        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching || filtering)
         VStack(alignment: .trailing, spacing: 6) {
             // Not while an item is being typed in: the keyboard needs the room.
             if searchShown && shown && !(keyboardUp && !searchFocused) {
-                tagBar.frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 8) {
+                HStack(alignment: .bottom, spacing: 8) {
                     searchField(z)
-                    if searchFocused {
-                        smallNavButton("checkmark", label: "Done", help: "Finish searching") { finishTyping() }
-                    } else {
-                        filterMenu
+                    Group {
+                        if searchFocused {
+                            smallNavButton("checkmark", label: "Done", help: "Finish searching") { finishTyping() }
+                        } else {
+                            filterMenu
+                        }
                     }
+                    .padding(.bottom, (SearchBar.height - Self.navButtonSize) / 2)   // level with the field when the bar is taller
                 }
                 .padding(.leading, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -566,7 +568,7 @@ struct OutlineView: View {
     @ViewBuilder
     private func navColumn(zoomed z: Node?) -> some View {
         let editing = Self.showsOK(focused: focused, editRequest: editRequest, open: sel.infoID)
-        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching)
+        let shown = Self.showsNav(hidden: bottomBarHidden, searching: searchFocused || searching || filtering)
         VStack(spacing: Self.navSpacing) {
             if !searchFocused && (shown || editing) {
                 // Fold all is for lists only (the grid shows one level, with nothing to fold; it also leaves
@@ -1062,10 +1064,10 @@ struct OutlineView: View {
     nonisolated static func isBottomBarDismissSwipe(dx: CGFloat, dy: CGFloat) -> Bool { isBarDismissSwipe(dx: dx, dy: -dy) }
 
     /// The header menu: saved views, import and export, and the rest of the app. Its colors are reversed while a filter
-    /// is on (filters themselves are picked under the search field).
+    /// is on (filters themselves are picked by typing their names in the search bar).
     private var filterMenu: some View {
         Menu {
-            // What to show (Mine, AI, Review…) and the tags are picked under the search field: tap it.
+            // What to show (Mine, AI, Review…) and the tags are picked in the search bar, by name.
             if filtering {
                 Button(role: .destructive) { withAnimation(.snappy(duration: 0.25)) { filter = .all; tagFilter = nil } } label: { Label("Clear filters", systemImage: "xmark") }
                 Divider()
@@ -1345,164 +1347,49 @@ struct OutlineView: View {
             .accessibilityHint("Saves the text and puts the keyboard away")
     }
 
-    /// Search, in the nav at the bottom: a capsule the width of the screen, a magnifying glass at its start. Type
-    /// words to match text; tap a tag button (or type #tag or @person) to match tags. No color: a neutral fill.
-    private static let searchHeight: CGFloat = 44
-    /// Leading inset + glyph (24) + spacing (8) + spacing (8) + glyph (24) + trailing inset (2), rounded up.
-    private static let searchMinWidth: CGFloat = 12 + 24 + 8 + 8 + 24 + 2
+    /// The search bar (`SearchBar`), given what is on and what the word being typed could stand for. Type words to match
+    /// text, #tag or @person to match tags; the name of a saved view, tag or filter (Mine, AI, Review…) offers it.
     private func searchField(_ z: Node?) -> some View {
-        let h = Self.searchHeight
-        let fill = Color.primary.opacity(searching || searchFocused ? 0.12 : 0.07)
-        let ink = Color.primary
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .heavy)).foregroundStyle(ink.opacity(0.5))
-                .frame(width: 24, height: h)
-                .accessibilityHidden(true)
-            TextField(z == nil ? "Search" : "Search here", text: $search)
-                .textFieldStyle(.plain)
-                .font(PanelPalette.label(.subheadline)).foregroundStyle(ink).tint(ink)
-                .focused($searchFocused)
-                .submitLabel(.search)
-                .onSubmit { searchFocused = false }
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-            // Clears the search and puts the field away.
-            Button { withAnimation(.snappy(duration: 0.25)) { search = ""; searchOpen = false }; searchFocused = false } label: {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(ink.opacity(0.7))
-                    .frame(width: 24, height: h).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Clear search")
-        }
-        .padding(.leading, 12).padding(.trailing, 8)
-        .frame(minWidth: Self.searchMinWidth, maxWidth: .infinity, alignment: .leading).frame(height: h)
-        .background {
-            ZStack {
-                Capsule().fill(Color.canvas)
-                Capsule().fill(fill).panelBlink(33)
-            }
-        }
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-        .contentShape(Capsule())
-        .onTapGesture { searchFocused = true }
-        .accessibilityLabel("Search")
+        SearchBar(text: $search, focused: $searchFocused, prompt: z == nil ? "Search, #tag or view" : "Search here",
+                  tokens: searchTokens, choices: searchFocused ? searchChoices : [], clear: closeSearch)
     }
-
-    /// The options under the search field, shown when it is tapped, while searching, and while a filter is on. First
-    /// a grid of the filters (Mine, AI, Review…), each with its glyph and how many items it shows; under it a row of
-    /// saved views, each with its count; under that a row of tags. Tap a filter to turn it on, and again to turn it
-    /// off; tap a saved view to go to it (hold or right-click it to rename or delete); tap a tag to add or remove it
-    /// from the search.
-    @ViewBuilder private var tagBar: some View {
-        let tags = allTags
-        let views = savedViews
-        if searchFocused || searching || filtering {
-            let active = Set(searchTerms.compactMap { Tags.tag(term: $0) })
-            VStack(alignment: .leading, spacing: 6) {
-                // What to show. One at a time; the one that is on is checked, and tapping it shows everything again.
-                // The counts are for what is in view (the zoomed item, or the whole outline).
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
-                    ForEach(Filter.allCases.filter { $0 != .all }) { f in
-                        let on = filter == f
-                        let n = count(f, zoom: zoomID)
-                        let fill = on ? PanelPalette.selected : PanelPalette.periwinkle
-                        Button { withAnimation(.snappy(duration: 0.25)) { filter = on ? .all : f } } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: f.icon).font(.system(size: 11, weight: .heavy)).frame(width: 14)
-                                Text((on ? "\u{2713} " : "") + f.label.uppercased()).font(PanelPalette.label(.caption)).lineLimit(1).minimumScaleFactor(0.7)
-                                Spacer(minLength: 2)
-                                Text("\(n)").font(PanelPalette.label(.caption)).monospacedDigit().opacity(n == 0 ? 0.45 : 0.8)
-                            }
-                            .foregroundStyle(PanelPalette.text(on: fill))
-                            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 34)
-                            .background { fill.panelBlink(60 + f.label.count) }
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Show: \(f.label), \(n) \(n == 1 ? "item" : "items")")
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 12)
-                if !views.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 3) {
-                            ForEach(views) { v in
-                                let on = isCurrent(v)
-                                let n = count(v)
-                                let fill = on ? PanelPalette.selected : PanelPalette.lavender
-                                Button { apply(v) } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: on ? "bookmark.fill" : "bookmark").font(.system(size: 9, weight: .heavy))
-                                        Text(v.name.uppercased()).font(PanelPalette.label(.caption)).lineLimit(1)
-                                        Text("\(n)").font(PanelPalette.label(.caption)).monospacedDigit().opacity(n == 0 ? 0.45 : 0.7)
-                                    }
-                                    .foregroundStyle(PanelPalette.text(on: fill))
-                                    .padding(.horizontal, 9).frame(height: 24)
-                                    .background { fill.panelBlink(50 + v.position) }
-                                }
-                                .contextMenu {
-                                    Button { beginRename(v) } label: { Label("Rename\u{2026}", systemImage: "pencil") }
-                                    Button(role: .destructive) { deleteView(v) } label: { Label("Delete", systemImage: "trash") }
-                                }
-                                .accessibilityLabel("Saved view: \(v.name), \(n) \(n == 1 ? "item" : "items")")
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                    }
-                }
-                if !tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 3) {
-                            ForEach(tags, id: \.self) { t in
-                                // On through the search (#tag typed or tapped), or as a saved view's tag filter.
-                                let filtered = tagFilter == t
-                                let on = active.contains(t) || filtered
-                                let fill = on ? PanelPalette.selected : PanelPalette.color(for: t)
-                                Button {
-                                    if filtered { withAnimation(.snappy(duration: 0.25)) { tagFilter = nil } }
-                                    if !filtered || active.contains(t) { toggleTag(t) }
-                                } label: {
-                                    // A selected tag also gets a check: in a two-color scheme the fill alone may not differ.
-                                    Text((on ? "\u{2713} " : "") + Tags.label(t).uppercased())
-                                        .font(PanelPalette.label(.caption)).foregroundStyle(PanelPalette.text(on: fill))
-                                        .padding(.horizontal, 9).frame(height: 24)
-                                        .background { fill.panelBlink(40 + t.count) }
-                                }
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                    }
-                }
-                // Something is selected (a filter, a tag, a saved view): one button turns all of it off.
-                if filtering || !active.isEmpty || views.contains(where: isCurrent) {
-                    Button { clearSelections() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .heavy))
-                            Text("CLEAR ALL").font(PanelPalette.label(.caption)).lineLimit(1)
-                        }
-                        .foregroundStyle(Color.ink)
-                        .padding(.horizontal, 9).frame(height: 24)
-                        .background(PanelPalette.field)
-                        .contentShape(Rectangle())
-                    }
-                    .padding(.horizontal, 12)
-                    .accessibilityLabel("Clear all filters and tags")
-                    .transition(.opacity)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 6)
-            .background(Color.canvas)
-            .transition(.opacity)
+    /// What is on besides the text: the filter, and a saved view's tag.
+    private var searchTokens: [SearchBar.Token] {
+        var out: [SearchBar.Token] = []
+        if filter != .all {
+            out.append(.init(id: "filter", icon: filter.icon, label: filter.label) { withAnimation(.snappy(duration: 0.25)) { filter = .all } })
         }
+        if let t = tagFilter {
+            out.append(.init(id: "tag", label: Tags.label(t)) { withAnimation(.snappy(duration: 0.25)) { tagFilter = nil } })
+        }
+        return out
+    }
+    /// The saved views, tags and filters the word being typed begins to name. Views and filters carry the number of
+    /// items they show (a filter's is for what is in view: the zoomed item, or the whole outline).
+    private var searchChoices: [SearchBar.Choice] {
+        SearchSuggestion.all(for: search, views: savedViews, tags: allTags, filter: filter).map { s -> SearchBar.Choice in
+            switch s {
+            case .view(let v):
+                let n = count(v)
+                return .init(id: s.id, icon: "bookmark", label: v.name, count: n, spoken: "Saved view: \(v.name), \(n) \(n == 1 ? "item" : "items")",
+                             pick: { apply(v) }, rename: { beginRename(v) }, delete: { deleteView(v) })
+            case .tag(let t):
+                return .init(id: s.id, label: Tags.label(t), spoken: "Tag: \(Tags.label(t))",
+                             pick: { withAnimation(.snappy(duration: 0.25)) { search = SearchSuggestion.completing(search, with: t) } })
+            case .filter(let f):
+                let n = count(f, zoom: zoomID)
+                return .init(id: s.id, icon: f.icon, label: f.label, count: n, spoken: "Show: \(f.label), \(n) \(n == 1 ? "item" : "items")",
+                             pick: { withAnimation(.snappy(duration: 0.25)) { filter = f; search = SearchSuggestion.droppingWord(search) } })
+            }
+        }
+    }
+    /// Turns off everything in the search bar (text, filter, tag) and puts it away. The zoom is left as it is.
+    private func closeSearch() {
+        withAnimation(.snappy(duration: 0.25)) { filter = .all; tagFilter = nil; search = ""; searchOpen = false }
+        searchFocused = false
     }
     /// The title of the filter that is on, above the outline: its glyph, its name and what it shows. It says what
-    /// the glyph on the filter's button means, and what the list below is limited to.
+    /// the glyph on the filter's token means, and what the list below is limited to.
     @ViewBuilder private var filterTitle: some View {
         if filter != .all {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1593,7 +1480,7 @@ struct OutlineView: View {
     /// outline asks the search index (which gives the same answer without lowercasing the text again).
     static func textMatches(_ n: Node, terms: [String]) -> Bool { terms.isEmpty || SearchIndex.Entry(n).matches(terms) }
     /// How many items a filter, tag and search show, under `zoom` (nil = the whole outline). The number on a filter
-    /// button or a saved view.
+    /// or a saved view offered in the search bar.
     private func count(_ f: Filter, tag: String? = nil, terms: [String] = [], zoom: UUID?) -> Int {
         let now = Date()
         return all.reduce(0) { c, n in
@@ -1612,18 +1499,6 @@ struct OutlineView: View {
         for n in all { for t in searchIndex.tags(n) { count[t, default: 0] += 1 } }
         return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
     }
-    /// Turn off everything picked under the search field: the filter, the tag filter, the search (its #tags and
-    /// words, so no saved view stays selected). The zoom and the search field's focus are left as they are.
-    private func clearSelections() {
-        withAnimation(.snappy(duration: 0.25)) { filter = .all; tagFilter = nil; search = "" }
-    }
-    private func toggleTag(_ tag: String) {
-        var terms = search.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        let term = Tags.label(tag)
-        if let i = terms.firstIndex(where: { $0.lowercased() == term }) { terms.remove(at: i) } else { terms.append(term) }
-        withAnimation(.snappy(duration: 0.25)) { search = terms.joined(separator: " ") }
-    }
-
     private func matches(_ n: Node) -> Bool {
         if !searchMatches(n) { return false }
         if n.isProject { return true }

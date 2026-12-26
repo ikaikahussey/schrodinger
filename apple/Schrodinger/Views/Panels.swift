@@ -424,7 +424,7 @@ struct AppearanceSection: View {
                 ForEach(0..<Palette.contextCount, id: \.self) { i in
                     ColorPicker("Level \(i + 1) color", selection: contextBinding(i), supportsOpacity: false)
                 }
-                // The color a tag or focus (Mine, AI, Review…) takes while it is selected under the search field.
+                // The color a tag or focus (Mine, AI, Review…) takes in the search bar while it is on.
                 ColorPicker("Selected tag or focus color", selection: selectedBinding, supportsOpacity: false)
                 if look.customSelected != nil {
                     Button("Use the level 2 color for selections") { look.customSelected = nil }
