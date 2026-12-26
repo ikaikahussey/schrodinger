@@ -1049,7 +1049,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: 1010).columns, 3)
         XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 350, filling: 640).columns, 2)
         XCTAssertEqual(TileMosaic.filled(spans: [1, 1, 1, 1, 1], columns: 3).last, TileMosaic.Cell(column: 1, row: 1, across: 2, down: 1))
-        // With no place to fill (quick notes below), still the whole width.
+        // With no place to fill, still the whole width.
         XCTAssertEqual(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: nil).rects.map(\.maxX).max()!, 1860, accuracy: 0.01)
         XCTAssertLessThan(TileMosaic.plan(spans: [1, 1, 1, 1, 1, 1], width: 1860, filling: nil).height, 700)
         XCTAssertEqual(TileMosaic.plan(spans: [], width: 350, filling: 600), TileMosaic.Plan())

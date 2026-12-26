@@ -30,7 +30,7 @@ struct OutlineView: View {
     @State private var tileFrames: [UUID: CGRect] = [:]
     /// Console grid: how wide a level is drawn (an item's page, which sets how its items are arranged).
     @State private var consoleWidth: CGFloat = 340
-    /// Console grid: how tall the page's visible part is (keyboard away), and how far down it the tiles start. The
+    /// Console grid: how tall the page's visible part is (without the keyboard, see `PageHeight`), and how far down it the tiles start. The
     /// tiles fill what is between.
     @State private var viewHeight: CGFloat = 0
     @State private var consoleTop: CGFloat = 0
@@ -265,10 +265,6 @@ struct OutlineView: View {
         // column ignores it to reach the edge, so it reads 0 there. With a strip the nav sits in it and the outline
         // runs to the strip (the full width it has); without one the outline leaves room for the nav.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideStrip = $0 }
-        // The height the Console's tiles fill. Not while the keyboard is up: they keep their size behind it.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-            if !keyboardUp, abs(h - viewHeight) > 0.5 { viewHeight = h }
-        }
         // How far the list is scrolled, so the balloon can start at the held row's place on screen. Not view state:
         // scrolling must not redraw the outline.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in balloon.scrollY = y }
@@ -283,6 +279,8 @@ struct OutlineView: View {
         #endif
         // The bottom bar: its two ridges on top, the tabs and the corner button, the boxes (see `bottomBar`).
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { bottomBar(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts) }
+        // The height the Console's tiles fill. Measured outside the bottom bar, so a note being written does not count.
+        .modifier(PageHeight(height: $viewHeight))
         // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
         // user has gone on to type in another item.
         .onChange(of: floatingNote?.id) { _, now in
@@ -1671,11 +1669,9 @@ struct OutlineView: View {
         let page: Color? = zoomed.map { _ in screenColor(kids: kids) }
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
         let plan = ConsoleDepth.page(weights, in: consolePlace)
-        // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
-        // (The note floating over the page is not listed there.)
-        let floating = floatingNote?.id
-        let fills = page != nil || !(kids[Node.quickNotesID] ?? []).contains { $0.id != floating }
-        let room: CGFloat? = fills ? consoleRoom : nil
+        // The tiles fill the screen on every page. Quick notes are listed below them, a scroll away: they never
+        // change the tiles' size.
+        let room = consoleRoom
         let height = plan.height(filling: room)
         let corners: [UUID: TileNest.Radii] = page == nil ? [:] : Dictionary(zip(shown, plan.units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
@@ -4057,5 +4053,24 @@ struct HarpIcon: Shape {
             p.move(to: pt(x, y + 0.04)); p.addLine(to: pt(x, bottom - 0.04))
         }
         return p
+    }
+}
+
+/// Measures the height of the page as it is with nothing over it. The keyboard, and the bottom bar this is applied
+/// outside of (a quick note being written, the search field), come and go over the page without changing it. Reading
+/// the list's own height, which they do change, left the tiles at the smaller size after a quick note was closed.
+private struct PageHeight: ViewModifier {
+    @Binding var height: CGFloat
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                    if abs(h - height) > 0.5 { height = h }
+                }
+                .ignoresSafeArea(.keyboard)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
