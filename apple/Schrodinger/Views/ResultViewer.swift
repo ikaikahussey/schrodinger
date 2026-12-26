@@ -208,9 +208,9 @@ struct ResultViewer: View {
             await Task.yield()
             writing = session
             // The field may not be on screen yet: ask again until it has the keyboard, then place the cursor.
-            for _ in 0..<20 {
+            for _ in 0..<80 {
                 try? await Task.sleep(for: .milliseconds(25))
-                guard editing?.session == session else { return }
+                guard editing?.session == session, draft == ready.before else { return }
                 if writing != session { writing = session; continue }
                 guard let caret else { return }
                 if Caret.place(at: caret) { return }
