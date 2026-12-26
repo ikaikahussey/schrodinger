@@ -45,7 +45,7 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var levelColors: [String] = []
     /// Items left out because the outline is longer than a widget can hold.
     var truncated: Int = 0
-    /// How the app lays the outline out: "list" or "console" (Settings ▸ Appearance ▸ Display). Nil from an older app.
+    /// How the app lays the outline out: "list" or "console" (chosen in the nav or the menu). Nil from an older app.
     var display: String? = nil
     /// The app's Console tile shape: "rounded" or "rectangle" ("tessellation" in data from
     /// older versions, drawn the same as "rectangle").

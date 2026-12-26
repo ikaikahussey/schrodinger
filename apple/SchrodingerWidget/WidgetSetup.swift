@@ -12,7 +12,7 @@ enum WidgetViewKind: String, AppEnum {
     ]
 }
 
-/// How a widget draws: as the app is set (Settings ▸ Appearance ▸ Display), as a list, or as the Console's tiles.
+/// How a widget draws: as the app is set (Outline or Console), as a list, or as the Console's tiles.
 enum WidgetLook: String, AppEnum {
     case app, list, console
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Look"

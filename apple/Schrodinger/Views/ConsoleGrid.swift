@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-// The Console display mode's outline (Settings → Appearance → Display; any color scheme): the items at the current
+// The Console display mode's outline (chosen in the nav or the menu; any color scheme): the items at the current
 // level as a grid of tiles, not a list. The Move button in the nav column puts Move controls on each tile: earlier,
 // later, out a level, into the tile before, and Move To (the whole outline in a sheet). Tap a tile to zoom
 // into its item: the page moves into the tile until it fills the page, and the pieces that were drawn inside it are
