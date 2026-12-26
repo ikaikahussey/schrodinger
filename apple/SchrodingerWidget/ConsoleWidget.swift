@@ -129,7 +129,7 @@ struct ConsoleTilesView: View {
 }
 
 /// One tile, drawn as the app's (`ConsoleTile`): its color at `TileNest.opacity`, the items under it inside it as
-/// pieces of the same color; the title at the top, in the app's typeface, the same size on every tile; along the
+/// pieces of the same color; the title at the top, in the app's typeface, the same size on every tile; a small box for each open to-do under it; along the
 /// bottom a to-do's check box (tap: check off), date, status marks, the number of items under it, attachments, links and
 /// notes, and under that a hairline of how many of its items are done.
 struct ConsoleWidgetTile: View {
@@ -154,6 +154,9 @@ struct ConsoleWidgetTile: View {
     private static let rowHeight: CGFloat = 13
     /// Room for the bottom row under a line of title. A lower tile is one line: title, count, check box.
     private var showsRow: Bool { size.height >= vPad * 2 + titleSize * 1.38 + 1 + Self.rowHeight }
+    /// Room for the open to-dos' boxes too, between the title's first line and the bottom row.
+    private var showsPips: Bool { size.height >= vPad * 2 + titleSize * 1.38 + 1 + Self.rowHeight + Self.pipsHeight }
+    private static let pipSide: CGFloat = 6, pipsHeight: CGFloat = 9
     private var checkable: Bool { item.isTodo && size.width > 44 && size.height >= 20 }
 
     var body: some View {
@@ -207,13 +210,19 @@ struct ConsoleWidgetTile: View {
     }
 
     private func label(_ ink: Color) -> some View {
-        Group {
+        let todos = showsPips ? model.tree.openTodos(under: item.id) : 0
+        return Group {
             if showsRow {
                 // At the top of every tile, whatever else is on it, so titles line up; as many lines as fit, then cut.
                 // The bottom row has its own place, so nothing above can push it down.
                 title.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.bottom, Self.rowHeight + 1)
-                    .overlay(alignment: .bottom) { bottomRow }
+                    .padding(.bottom, Self.rowHeight + 1 + (todos > 0 ? Self.pipsHeight : 0))
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: Self.pipsHeight - Self.pipSide) {
+                            TodoPips(count: todos, side: Self.pipSide)
+                            bottomRow
+                        }
+                    }
             } else {
                 HStack(spacing: 4) {
                     title.frame(maxWidth: .infinity, alignment: .leading)
