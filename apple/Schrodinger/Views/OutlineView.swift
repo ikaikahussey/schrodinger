@@ -292,14 +292,17 @@ struct OutlineView: View {
         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { bottomBar(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts) }
         // The height the Console's tiles fill. Measured outside the bottom bar, so a note being written does not count.
         .modifier(PageHeight(height: $viewHeight))
-        // The floating note was closed: it is now listed below the outline. Bring it into view there, unless the
-        // user has gone on to type in another item.
-        .onChange(of: floatingNote?.id) { _, now in
-            guard now == nil, let old = floatingID else { return }
+        // The floating note was closed: if nothing was put in it, it goes; if not, it is now listed below the outline.
+        // Bring it into view there, unless the user has gone on to type in another item.
+        .onChange(of: floatingNote?.id) { was, now in
+            if let was, was != now { discardIfEmpty(was) }
+            // Not when + has already put another note in its place.
+            guard now == nil, let old = floatingID, old == was else { return }
             floatingID = nil
             guard focused == nil, editRequest == nil, store.node(old)?.isQuickNote == true else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
+                guard let n = store.node(old), !store.isEmptyNote(n) else { return }
                 withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(old, anchor: .center) }
             }
         }
@@ -322,6 +325,8 @@ struct OutlineView: View {
         .task(id: CalendarSync.signature(all) + AppSettings.shared.syncCalendarID) { await CalendarSync.syncAll(container: ctx.container) }
         // Notifications for dated items are rescheduled whenever one of them (or the notification settings) changes.
         .task(id: Reminders.signature(all)) { await Reminders.syncAll(container: ctx.container) }
+        // Empty quick notes left from before (the app was closed on one, say) are cleared out.
+        .task { store.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(-3600), except: sel.infoID) }
         // The system search index (Spotlight) is brought up to date whenever items change.
         .task(id: SpotlightIndex.signature(all)) { await SpotlightIndex.sync(container: ctx.container) }
         // Zoomed in: a quick swipe left anywhere on the page goes up one level (to the zoomed item's parent; from a
@@ -1293,6 +1298,16 @@ struct OutlineView: View {
         let n = store.createQuickNote()
         store.save()
         withAnimation(.snappy(duration: 0.22)) { floatingID = n.id; beginEdit(n.id) }
+    }
+    /// Deletes a quick note that was closed with nothing in it. The outline does this, not the note's row: the row in
+    /// the floating card goes away as the note closes, before it can.
+    private func discardIfEmpty(_ id: UUID) {
+        Task { @MainActor in
+            // After the row, on its way out, has saved what was typed and not saved yet.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard sel.infoID != id, focused != id, editRequest != id, let n = store.node(id), store.isEmptyNote(n) else { return }
+            withAnimation(.snappy(duration: 0.22)) { store.delete(n); store.save() }
+        }
     }
     /// The floating note's card: the note's ordinary row (so everything an open item offers is there), on a raised card.
     private func floatingCard(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
@@ -3152,6 +3167,11 @@ struct NodeRow: View {
     /// SwiftData traps when a deleted model's attributes are read, and a row can be re-rendered once more after its node
     /// is deleted (before @Query drops it). Render nothing for a deleted node.
     private var gone: Bool { node.isDeleted || node.modelContext == nil }
+    /// Nothing typed in the item, nothing attached or under it, and none of its sheets up.
+    private var isBlank: Bool {
+        !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
+            && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty
+    }
 
     var body: some View {
         // Files, photos and links dragged onto the row are attached to its item.
@@ -3351,7 +3371,11 @@ struct NodeRow: View {
         .onChange(of: node.title) { _, v in if v != title { title = v } }
         // Opening the item remembers its notes; closing it saves the notes and turns list lines typed since into children.
         .onChange(of: infoOpen) { _, open in
-            if open { notesAtOpen = noteSource; jobs.markSeen(node.id) } else { commitNote(convertLists: true); adviceNote = nil; listTrail = [] }
+            if open { notesAtOpen = noteSource; jobs.markSeen(node.id) } else {
+                commitNote(convertLists: true); adviceNote = nil; listTrail = []
+                // Closed from its notes with nothing typed: the item goes, as when the keyboard leaves its text.
+                if isBlank { if sel.nodeID == node.id { sel.nodeID = nil }; store.delete(node); store.save() }
+            }
         }
         .onChange(of: noteSource) { _, v in if v != note && !noteFocused { note = v; showNote = !v.isEmpty } }
         // The outline's OK: save everything typed here (text, then notes) and close, as this row's own Done does.
@@ -3393,8 +3417,8 @@ struct NodeRow: View {
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
                 // Notes typed but not saved yet count as text: an item with only notes is kept.
-                if !gone && OutlineView.nothingTyped(title: title, note: note, storedNote: noteSource) && !hasChildren && node.artifact == nil
-                    && attachments.isEmpty && links.isEmpty && !showPhotos && !showFiles && !showLinkEntry && !showCalendar && !showLinkPicker && movingAttachment == nil && !showPrompt && !showPeople && !showColors && node.due == nil && store.children(of: node.id).isEmpty { deleteItem() }
+                // Nor when the keyboard has only moved to its notes.
+                if !noteTyping && isBlank { deleteItem() }
             }
         }
         }

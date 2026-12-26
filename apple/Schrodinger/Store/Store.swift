@@ -29,6 +29,20 @@ struct Store {
     /// A new quick note, after the ones already there.
     @discardableResult
     func createQuickNote(title: String = "") -> Node { create(title: title, parentID: Node.quickNotesID) }
+    /// A quick note with nothing in it at all: no text, notes, date, result, files, links or items under it.
+    func isEmptyNote(_ n: Node) -> Bool {
+        n.isQuickNote && [n.title, n.notes, n.goal].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && n.due == nil && n.artifact == nil
+            && children(of: n.id).isEmpty && attachments(for: n.id).isEmpty && itemLinks(of: n.id).isEmpty
+    }
+    /// Deletes the empty quick notes not touched since `cutoff`, except `open`. The cutoff spares a note just made on
+    /// another device, which syncs here before its text does.
+    func deleteEmptyNotes(untouchedSince cutoff: Date, except open: UUID? = nil) {
+        let empty = quickNotes().filter { $0.id != open && $0.updatedAt < cutoff && isEmptyNote($0) }
+        guard !empty.isEmpty else { return }
+        empty.forEach { delete($0) }
+        save()
+    }
     /// The item is a quick note, or sits under one.
     func isInQuickNotes(_ n: Node) -> Bool {
         var cur = n
