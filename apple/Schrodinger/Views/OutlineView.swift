@@ -1379,7 +1379,7 @@ struct OutlineView: View {
     /// The saved views, tags and filters the word being typed begins to name. Views and filters carry the number of
     /// items they show (a filter's is for what is in view: the zoomed item, or the whole outline).
     private var searchChoices: [SearchBar.Choice] {
-        SearchSuggestion.all(for: search, views: savedViews, tags: allTags, filter: filter).map { s -> SearchBar.Choice in
+        SearchSuggestion.all(for: search, views: savedViews, tags: tagsInView, filter: filter).map { s -> SearchBar.Choice in
             switch s {
             case .view(let v):
                 let n = count(v)
@@ -1505,10 +1505,10 @@ struct OutlineView: View {
     private func count(_ v: SavedView) -> Int {
         count(Filter(rawValue: v.filter) ?? .all, tag: v.tag, terms: SavedView.terms(v.search), zoom: v.zoomID.flatMap { store.node($0)?.id })
     }
-    /// Tags in use across the outline, most used first.
-    private var allTags: [String] {
+    /// Tags in use in what is in view (under the zoomed item, or the whole outline), most used first.
+    private var tagsInView: [String] {
         var count: [String: Int] = [:]
-        for n in all { for t in searchIndex.tags(n) { count[t, default: 0] += 1 } }
+        for n in all where zoomID.map({ n.id != $0 && isInSubtree(n.id, of: $0) }) ?? true { for t in searchIndex.tags(n) { count[t, default: 0] += 1 } }
         return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
     }
     private func matches(_ n: Node) -> Bool {
