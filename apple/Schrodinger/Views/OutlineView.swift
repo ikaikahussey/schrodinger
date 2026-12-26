@@ -406,6 +406,17 @@ struct OutlineView: View {
     private func outlineRows(zoomed: Node?, roots: [Node], kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             let grid = Self.usesGrid(mode: look.displayMode, searching: searching, filtering: filtering, history: historyOn, harp: harp)
+            // The path, with the logo at its start: on every page, the top level included, and in the one place. It
+            // is not part of the pages under it, so a zoom or a switch of display mode leaves it where it is (only
+            // the steps after the logo come and go). Not over the xylophone's keys.
+            if !harp {
+                consolePath(path(to: zoomed?.id), zoomed: zoomed, kids: kids)
+                    .padding(.leading, Self.gridIndent)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .zIndex(1)   // read over a page as it inflates, and over the outer level's tiles as they go by
+                    .transition(.opacity)
+            }
             if grid || zoomed != nil {
                 // Console display mode: the current level as a grid of tiles (ConsoleGrid.swift).
                 // It moves between levels itself (ConsoleZoom.swift).
@@ -417,6 +428,7 @@ struct OutlineView: View {
                 listRows(zoomed: zoomed, roots: roots, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
             }
         }
+        .coordinateSpace(name: ConsolePath.space)
         // Quick notes: jotted down, not placed yet. Listed after the outline (zoomed in or not), each ready to
         // be dragged into position.
         quickNotesSection(kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, history: history)
@@ -1685,15 +1697,8 @@ struct OutlineView: View {
         let level = zoomed == nil ? 0 : 1
         // Paused and archived projects don't run.
         let zoomActive = zoomed.map { store.project(of: $0).projectStatus == .active }
-        let trail = path(to: zoomed?.id)
+        // (The path is above this, in `outlineRows`: it is the same on every page.)
         VStack(alignment: .leading, spacing: 10) {
-            // The path: tap any item above to move up to it.
-            if !trail.isEmpty {
-                consolePath(trail, zoomed: zoomed, kids: kids)
-                    .padding(.leading, Self.gridIndent)
-                    .transition(.opacity)
-                    .zIndex(1)
-            }
             if let z = zoomed {
                 // The item's page, apart from its tiles: its own card (title, then date, notes and files; the path above
                 // stops at its parent) and, in the Outline, its rows. One piece, so that a zoom between an item and one
@@ -1745,8 +1750,6 @@ struct OutlineView: View {
                 }
             }
         }
-        .coordinateSpace(name: ConsolePath.space)
-        .padding(.top, 6)
         // Coming from the list with a row open: a tile has no open state, so nothing is left marked as open.
         .onAppear { if grid, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
         .onChange(of: grid) { _, tiles in if tiles, let id = sel.infoID, isTile(id) { sel.infoID = nil } }
@@ -1860,7 +1863,7 @@ struct OutlineView: View {
         let steps: [ConsolePath.Step] = trail.dropLast().compactMap { id in
             store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: $0.isChecked, color: pageColor($0, kids: kids)) }
         }
-        return ConsolePath(steps: steps, go: { id in if !tileGestureActive { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
+        return ConsolePath(steps: steps, go: { id in if !tileGestureActive, id != zoomID { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.path) { _, new in new != nil }
     }
 
@@ -2482,9 +2485,17 @@ struct BalloonTransition: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         // Scaling about `origin`: scale from the top-left corner, then shift so that point stays where it is.
-        content
-            .scaleEffect(scale(phase), anchor: .topLeading)
-            .offset(x: balloon.origin.x * (1 - scale(phase)), y: balloon.origin.y * (1 - scale(phase)))
+        // (The page starts under the path, so its own corner is not the outline's: its place is read where it is drawn.)
+        let s = scale(phase)
+        let origin = balloon.origin
+        let space = ConsolePath.space
+        return content
+            .visualEffect { view, proxy in
+                let at = proxy.frame(in: .named(space)).origin
+                return view
+                    .scaleEffect(s, anchor: .topLeading)
+                    .offset(x: (origin.x - at.x) * (1 - s), y: (origin.y - at.y) * (1 - s))
+            }
             .opacity(phase.isIdentity ? 1 : 0)
     }
 }
