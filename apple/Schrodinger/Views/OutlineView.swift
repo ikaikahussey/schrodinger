@@ -548,7 +548,7 @@ struct OutlineView: View {
             // `sideStrip` is measured on the outline: inside this reader, which ignores the trailing safe area, the
             // strip always reads 0.
             let strip = Self.hasSideStrip(sideStrip)
-            navColumn(zoomed: zoomID.flatMap { store.node($0) }, tall: Self.fitsModeSelector(height: geo.size.height))
+            navColumn(zoomed: zoomID.flatMap { store.node($0) }, tall: Self.fitsModeSelector(height: geo.size.height, keyboardUp: keyboardUp))
                 .frame(width: strip ? sideStrip : Self.navColumnWidth)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -570,7 +570,8 @@ struct OutlineView: View {
                 // Fold all is for lists only (the grid shows one level, with nothing to fold; it also leaves
                 // xylophone mode, which the menu turns on). It sits at the top of the column, which is justified to
                 // the bottom, so that it comes and goes with the mode without moving any other button.
-                if shown && !gridShown { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                // Not over the keyboard: the column is short of room there, and would run up into the system's strip.
+                if shown && !gridShown && !keyboardUp { foldAllButton.transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 cornerControl(barShown: shown)
                 if shown {
                     navBoxButtons.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -644,7 +645,9 @@ struct OutlineView: View {
     /// The nav's controls, one above another: Outline/Console, search, menu, up a level.
     private func navCluster(_ z: Node?, tall: Bool) -> some View {
         VStack(spacing: Self.navSpacing) {
-            if !searchShown { modeSelector(tall: tall) }
+            // Not over the keyboard: the column is short of room there (see the fold button), and the display is not
+            // changed in the middle of typing.
+            if !searchShown && !keyboardUp { modeSelector(tall: tall) }
             if !searchShown {
                 smallNavButton("magnifyingglass", label: "Search", help: "Search and filter (\u{2318}F)") { openSearch() }
                     .keyboardShortcut("f", modifiers: .command)
@@ -655,7 +658,9 @@ struct OutlineView: View {
     }
 
     /// Room for both halves of the Outline/Console selector: not on a phone on its side, or over a keyboard.
-    nonisolated static func fitsModeSelector(height: CGFloat) -> Bool { height >= 480 }
+    /// (The keyboard is asked about by itself: where the system's strip runs down the side, the column starts under
+    /// the strip, and a screen tall enough by this measure still has too little room left above the keyboard.)
+    nonisolated static func fitsModeSelector(height: CGFloat, keyboardUp: Bool = false) -> Bool { height >= 480 && !keyboardUp }
 
     /// Outline or Console: both glyphs, one above the other, with the one on screen in reversed colors; tap the other to move
     /// to it. Where the nav is short of room it is one button, showing the mode it goes to.
@@ -2012,6 +2017,7 @@ struct OutlineView: View {
                                notes: !n.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                state: n.isProject ? .unset : n.state, todo: n.isTodo, needsYou: n.isYourTurn,
                                doneKids: under.filter { $0.state == .done }.count,
+                               openTodos: Self.openTodos(under: n.id, kids: kids),
                                nest: TileNest.items(under: n.id, kids: kids, width: consoleWidth, scale: { tileWeight($0) }),
                                nestWidth: consoleWidth)
     }
@@ -2254,6 +2260,10 @@ struct OutlineView: View {
 
     /// The items directly under this one: its children only, nothing further down. This is the count in an item's mark.
     static func childCount(of id: UUID, kids: [UUID?: [Node]]) -> Int { kids[id]?.count ?? 0 }
+    /// The to-dos under this one whose box is not checked, at every level below it.
+    static func openTodos(under id: UUID, kids: [UUID?: [Node]]) -> Int {
+        TodoPips.open(under: id, kids: kids, id: { $0.id }, isOpen: { $0.isTodo && !$0.isChecked })
+    }
     private func leafCount(_ n: Node, kids: [UUID?: [Node]]) -> (done: Int, total: Int) {
         let c = kids[n.id] ?? []
         if c.isEmpty { return (n.state == .done ? 1 : 0, 1) }
@@ -2868,6 +2878,10 @@ struct NodeRow: View {
     @State private var runFailure: AgentJob? = nil
     /// The note on what the AI brought back is up (the info glyph in the item's controls was tapped).
     @State private var title: String = ""
+    /// The stored text and notes have been read into `title` and `note` (on appearing). Until then they are empty, and
+    /// nothing may be saved from them: a row that appears while its item has the keyboard (the title card, on focusing
+    /// on an item being typed in) hears the keyboard leave before it has appeared.
+    @State private var loaded = false
     @State private var pull: CGFloat = 0
     /// A long press lifted this item during the current touch; the tap that its release completes must not zoom.
     @State private var holdFired = false
@@ -3347,7 +3361,7 @@ struct NodeRow: View {
         }
         .padding(.vertical, Appearance.shared.rowPadding)
         .onAppear {
-            title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource
+            title = node.title; note = noteSource; showNote = !noteSource.isEmpty; notesAtOpen = noteSource; loaded = true
             if open { jobs.markSeen(node.id) }   // focused on: its result is on show
         }
         // Text is saved however the typing ends: also when the row goes away with the keyboard still in it.
@@ -3397,7 +3411,7 @@ struct NodeRow: View {
         } message: { Text(runFailure.map { $0.error.isEmpty ? "Did not finish." : $0.error } ?? "") }
         .onChange(of: focused.wrappedValue) { old, new in
             if new == node.id { sel.nodeID = node.id; sel.infoID = node.id; if editRequest == node.id { editRequest = nil } }
-            if old == node.id && new != node.id {
+            if loaded && old == node.id && new != node.id {
                 commit()
                 // Left with no text at all: the item is removed (this is how an item is deleted on a touch screen).
                 // Not while its photo picker is up (it takes the keyboard away), nor once it holds a file or a child.
@@ -3890,7 +3904,7 @@ struct NodeRow: View {
     /// Saves the notes. With `convertLists` (the item is closing), list lines typed since it opened become children.
     /// Links typed go to the item's chips either way.
     private func commitNote(convertLists: Bool) {
-        guard !gone else { return }
+        guard !gone, loaded else { return }
         var n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if convertLists {
             let (rest, items) = ListText.extract(from: n, includeLastLine: true, keeping: Set(notesAtOpen.components(separatedBy: "\n")))
@@ -3911,7 +3925,7 @@ struct NodeRow: View {
     }
 
     private func commit() {
-        guard !gone else { return }
+        guard !gone, loaded else { return }
         let kept = store.setTitle(typed: title, on: node)
         if kept != title.trimmingCharacters(in: .whitespaces) { title = kept }
     }

@@ -756,6 +756,7 @@ final class StoreTests: XCTestCase {
         // Outline/Console: both halves on an upright phone, one button on its side.
         XCTAssertTrue(OutlineView.fitsModeSelector(height: 647))
         XCTAssertFalse(OutlineView.fitsModeSelector(height: 370))
+        XCTAssertFalse(OutlineView.fitsModeSelector(height: 647, keyboardUp: true))
         XCTAssertEqual(DisplayMode.allCases.map(\.label), ["Outline", "Console"])
         XCTAssertTrue(OutlineView.isBarDismissSwipe(dx: 4, dy: -40))
         XCTAssertFalse(OutlineView.isBarDismissSwipe(dx: 0, dy: -10), "too short")
@@ -1060,6 +1061,28 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(OutlineView.navShowsOK(focused: nil, editRequest: id, open: nil))
         XCTAssertFalse(OutlineView.navShowsOK(focused: id, editRequest: nil, open: id))
         XCTAssertFalse(OutlineView.navShowsOK(focused: nil, editRequest: nil, open: id))
+    }
+
+    func testOpenTodosCountsEveryLevelBelow() throws {
+        let c = try makeContainer(); let s = Store(c.mainContext)
+        let p = s.create(title: "P")
+        let a = s.create(title: "A", parentID: p.id)
+        let a1 = s.create(title: "A1", parentID: a.id)
+        let a1a = s.create(title: "A1a", parentID: a1.id)
+        let b = s.create(title: "B", parentID: p.id)
+        func open(_ n: Node) -> Int { OutlineView.openTodos(under: n.id, kids: Dictionary(grouping: s.allNodes(), by: { $0.parentID })) }
+        XCTAssertEqual(open(p), 0)
+        for n in [p, a, a1a, b] { s.setTodo(n, true) }
+        XCTAssertEqual(open(p), 3)   // not itself, and not A1, an ordinary item
+        XCTAssertEqual(open(a), 1)
+        XCTAssertEqual(open(b), 0)
+        s.setChecked(b, true)
+        XCTAssertEqual(open(p), 2)
+        s.setChecked(a, true)
+        XCTAssertEqual(open(p), 1)   // an open to-do under a checked one still counts
+        let tree = WidgetTree(WidgetPublisher.snapshot(of: s))
+        XCTAssertEqual(tree.openTodos(under: p.id), 1)
+        XCTAssertEqual(tree.openTodos(under: b.id), 0)
     }
 
     func testChildCountIsDirectChildrenOnly() throws {

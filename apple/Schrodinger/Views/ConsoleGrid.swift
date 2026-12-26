@@ -61,13 +61,15 @@ struct ConsoleTileInfo: Equatable {
     var needsYou = false
     /// How many of the items directly under it are done.
     var doneKids = 0
+    /// The open to-dos under it, at every level (`TodoPips`).
+    var openTodos = 0
     /// The items under it, and theirs, as nested pieces.
     var nest: [TileNest.Item] = []
     /// The width of the item's own page, which the pieces are a miniature of.
     var nestWidth: CGFloat? = nil
 }
 
-/// One item as a tile: its title at the top, and along the bottom its due date, its status marks, the number of
+/// One item as a tile: its title at the top, a small box for each open to-do under it, and along the bottom its due date, its status marks, the number of
 /// items under it and what is on it (attachments, links, notes). Colored like the outline's marks (strength by
 /// status, darkness by holder), laid over the page translucent; the items under it are pieces of the same color laid inside it, so each
 /// level down reads as a deeper piece within the one above (`TileNest`). Done items are struck through.
@@ -127,6 +129,8 @@ struct ConsoleTile: View {
                 .lineLimit(nil)   // as many lines as the tile has room for, then cut: never scaled down to fit
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The open to-dos under it, a small box for each.
+            TodoPips(count: info.openTodos).layoutPriority(1)
             if info.todo || due != nil || hasMarks || hasBadges || count > 0 {
                 HStack(spacing: small ? 5 : 8) {
                     // The box is drawn here; the grid lays the button that checks it over it (`checkTouch`).
@@ -238,6 +242,7 @@ struct ConsoleTile: View {
     private var accessibilityText: String {
         var parts = [title.isEmpty ? "Untitled" : title]
         if count > 0 { parts.append("\(count) \(count == 1 ? "item" : "items") under it" + (info.doneKids > 0 ? ", \(info.doneKids) done" : "")) }
+        if info.openTodos > 0 { parts.append(TodoPips.label(info.openTodos)) }
         if info.todo { parts.append("to-do") }
         if done { parts.append("done") }
         else if info.state == .blocked { parts.append("blocked") }
