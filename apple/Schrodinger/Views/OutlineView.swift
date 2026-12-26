@@ -1123,7 +1123,7 @@ struct OutlineView: View {
                 let notices = openProposals.filter { $0.type != .new_task && $0.type != .delete }.count
                 Label(notices == 0 ? "Inbox" : "Inbox (\(notices))", systemImage: "tray")
             }
-            // List or Console grid (Settings has the same choice, apart from the colors).
+            // List or Console grid: the same choice as the switch in the nav.
             Button { finishTyping(); withAnimation(.snappy(duration: 0.3)) { look.displayMode = look.displayMode == .console ? .list : .console } } label: {
                 let other: DisplayMode = look.displayMode == .console ? .list : .console
                 Label("Show as \(other.label)", systemImage: other.symbol)
@@ -2350,7 +2350,7 @@ struct OutlineView: View {
         s.save()
     }
 
-    enum Key { case enter, child, tab, shiftTab, backspaceEmpty, altUp, altDown }
+    enum Key { case enter, below, child, tab, shiftTab, backspaceEmpty, altUp, altDown }
     private func handleKey(_ key: Key, _ n: Node, kids: [UUID?: [Node]]) {
         let s = store
         // Moves keep editing only if the item was being edited (strip buttons move without opening the keyboard).
@@ -2362,6 +2362,12 @@ struct OutlineView: View {
             if n.id == zoomID || (!(kids[n.id] ?? []).isEmpty && !n.collapsed) { created = s.create(parentID: n.id, position: 0) }
             else { created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1) }
             // Command-Return in the floating note: the next note floats in its place.
+            if n.id == floatingID && created.isQuickNote { floatingID = created.id }
+            s.save(); beginEdit(created.id)
+        case .below:
+            // New Item Below, by name: always next to this item, after it (and after its children on screen). Never a
+            // child, which is what New Child Item is for.
+            let created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1)
             if n.id == floatingID && created.isQuickNote { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .child:
@@ -2975,6 +2981,9 @@ struct NodeRow: View {
     private var open: Bool { NodeRow.showsControls(infoOpen: infoOpen, typing: editing, focusedOn: zoomed || focusCard) }
     /// The Control Strip shows on an item that is open or being typed in, and always on the item focused on.
     nonisolated static func showsControls(infoOpen: Bool, typing: Bool, focusedOn: Bool) -> Bool { infoOpen || typing || focusedOn }
+    /// New Item Below is offered on a row, not on the item focused on: the item's level is not on screen there, so
+    /// only New Child Item applies.
+    nonisolated static func offersItemBelow(focusedOn: Bool) -> Bool { !focusedOn }
     /// The strip's checkmark: on the item focused on, only while typing (its strip stays, so there is nothing to close).
     nonisolated static func showsDone(typing: Bool, focusedOn: Bool) -> Bool { typing || !focusedOn }
     /// The notes as the focus card shows them: trimmed, with runs of blank lines closed up; nil when there are none.
@@ -3668,7 +3677,9 @@ struct NodeRow: View {
             // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
             // link yet; it can take attachments.
             FieldMenu(systemImage: "plus") {
-                Button { commit(); onKey(.enter) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
+                if NodeRow.offersItemBelow(focusedOn: zoomed || focusCard) {
+                    Button { commit(); onKey(.below) } label: { Label("New Item Below", systemImage: "plus") }.disabled(empty)
+                }
                 Button { commit(); onKey(.child) } label: { Label("New Child Item", systemImage: "arrow.turn.down.right") }.disabled(empty)
                 Divider()
                 AttachMenuItems(onAddPhotos: { showPhotos = true }, onAddFiles: { showFiles = true }, onAddLink: { commit(); showLinkEntry = true })
@@ -3847,7 +3858,7 @@ struct NodeRow: View {
         }
         Button("Move up") { onKey(.altUp) }
         Button("Move down") { onKey(.altDown) }
-        Button("Add item below") { onKey(.enter) }
+        if NodeRow.offersItemBelow(focusedOn: zoomed || focusCard) { Button("Add item below") { onKey(.below) } }
         Button(showNote ? "Edit notes" : "Add notes") { openNote() }
         Button { showLinkPicker = true } label: { Label("Link to Item…", systemImage: ItemLink.symbol) }
         Divider()
