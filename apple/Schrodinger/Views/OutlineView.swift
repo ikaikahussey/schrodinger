@@ -1778,12 +1778,15 @@ struct OutlineView: View {
         let pageSlot: Int? = zoomed.map { colorSlot($0, kids: kids) }
         let plan = ConsoleDepth.page(weights, width: consoleWidth)
         // At the top, quick notes listed under the tiles stay in reach: the tiles then take only the height they need.
-        let fills = page != nil || (kids[Node.quickNotesID] ?? []).isEmpty
-        let height = plan.height(filling: fills ? consoleRoom : nil)
+        // (The note floating over the page is not listed there.)
+        let floating = floatingNote?.id
+        let fills = page != nil || !(kids[Node.quickNotesID] ?? []).contains { $0.id != floating }
+        let room: CGFloat? = fills ? consoleRoom : nil
+        let height = plan.height(filling: room)
         let corners: [UUID: TileNest.Radii] = page == nil ? [:] : Dictionary(zip(shown, plan.units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
             ? AnyLayout(ConsolePageLayout(units: plan.units, height: height))
-            : shape == .rectangle ? AnyLayout(ConsolePageLayout(units: plan.units, height: height, gutter: 2)) : AnyLayout(MosaicLayout())
+            : shape == .rectangle ? AnyLayout(ConsolePageLayout(units: plan.units, height: height, gutter: 2)) : AnyLayout(MosaicLayout(room: room))
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
                 placedTile(n, fill: tileColor(n, slot: childSlot(n, of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)

@@ -374,6 +374,13 @@ enum TileMosaic {
         return out
     }
 
+    /// How tall each of `rows` rows is: enough to fill `room` between them (what is left of the screen), and never less
+    /// than `least`, however many rows there are. nil: no place to fill, so `least`.
+    static func rowHeight(rows: Int, least: CGFloat, spacing: CGFloat, filling room: CGFloat?) -> CGFloat {
+        guard rows > 0, let room else { return least }
+        return max(least, (room - spacing * CGFloat(rows - 1)) / CGFloat(rows))
+    }
+
     /// How many columns fit in `width`, for cells at least `minCell` wide.
     static func columns(width: CGFloat, minCell: CGFloat, spacing: CGFloat) -> Int {
         max(1, Int((width + spacing) / (minCell + spacing)))
@@ -383,18 +390,23 @@ enum TileMosaic {
 /// A tile's span, read by `MosaicLayout`.
 struct TileSpanKey: LayoutValueKey { static let defaultValue = 1 }
 
-/// Lays tiles out as `TileMosaic` says: square cells across the width, each tile covering span × span of them.
+/// Lays tiles out as `TileMosaic` says: even cells across the width, each tile covering span × span of them, the rows
+/// stretched to fill `room`.
 struct MosaicLayout: Layout {
     var minCell: CGFloat = 140
     var spacing: CGFloat = 8
-    /// A row is a little over half as tall as a cell is wide, and never less than 96 points.
-    private func rowHeight(_ cell: CGFloat) -> CGFloat { max(96, cell * 0.62) }
+    /// The height the rows fill, if they need no more than that (nil: they take only what they need).
+    var room: CGFloat? = nil
+    /// The least a row gets: a little over half as tall as a cell is wide, and never less than 96 points.
+    private func leastRow(_ cell: CGFloat) -> CGFloat { max(96, cell * 0.62) }
 
     private func grid(_ width: CGFloat, _ subviews: Subviews) -> (cell: CGFloat, row: CGFloat, places: [(column: Int, row: Int)], spans: [Int], cols: Int) {
         let cols = TileMosaic.columns(width: width, minCell: minCell, spacing: spacing)
         let cell = (width - spacing * CGFloat(cols - 1)) / CGFloat(cols)
         let spans = subviews.map { min($0[TileSpanKey.self], cols) }
-        return (cell, rowHeight(cell), TileMosaic.place(spans: spans, columns: cols), spans, cols)
+        let places = TileMosaic.place(spans: spans, columns: cols)
+        let row = TileMosaic.rowHeight(rows: rows(places, spans), least: leastRow(cell), spacing: spacing, filling: room)
+        return (cell, row, places, spans, cols)
     }
     private func rows(_ places: [(column: Int, row: Int)], _ spans: [Int]) -> Int {
         zip(places, spans).map { place, span in place.row + span }.max() ?? 0
