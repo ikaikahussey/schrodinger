@@ -278,7 +278,7 @@ struct OutlineView: View {
         // Dragging the list also puts the keyboard away (which ends editing).
         .scrollDismissesKeyboard(.interactively)
         #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { keyboardUp = Self.showsKeyboard($0.userInfo) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         #endif
         // The bottom bar: its two ridges on top, the tabs and the corner button, the boxes (see `bottomBar`).
@@ -712,6 +712,15 @@ struct OutlineView: View {
                     .offset(x: 5, y: 4)
             }
     }
+
+    #if os(iOS)
+    /// A "keyboard will show" notice is about a keyboard that is really there. Once the keyboard has been used, turning
+    /// an open iPhone Duo sends the notice with a keyboard of no height, and no "will hide" after it.
+    nonisolated static func showsKeyboard(_ info: [AnyHashable: Any]?) -> Bool {
+        guard let end = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return true }
+        return end.height > 0
+    }
+    #endif
 
     /// Moves to the outline or the Console grid. Xylophone mode ends either way; a search, a filter and
     /// History are lists, so they end when the grid is asked for.
