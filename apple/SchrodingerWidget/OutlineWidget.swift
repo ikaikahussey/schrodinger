@@ -150,7 +150,7 @@ struct OutlineWidgetView: View {
             WidgetHeader(model: m, page: page, family: family, height: headerHeight - 4).frame(height: headerHeight, alignment: .top)
             Group {
                 if entry.snapshot == nil {
-                    emptyNote("Open Schrodinger once to show your outline here.")
+                    emptyNote("Open Schrodinger's Tasks once to show your outline here.")
                 } else if m.rows.isEmpty {
                     if let level = m.level { EmptyCursor(item: level, linked: !compact) }
                     else { emptyNote(m.setup.view == .upcoming ? "No dated items." : m.setup.view == .quickNotes ? "No quick notes." : "Nothing here yet.") }

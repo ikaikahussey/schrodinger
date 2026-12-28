@@ -68,12 +68,12 @@ struct NextUpView: View {
             if let first = entry.rows.first {
                 Text(first.item.title)
             } else {
-                Text(entry.hasData ? "Nothing dated" : "Schrodinger")
+                Text(entry.hasData ? "Nothing dated" : "Schrodinger's Tasks")
             }
         default:
             VStack(alignment: .leading, spacing: 1) {
                 if entry.rows.isEmpty {
-                    Text("Schrodinger").font(.headline)
+                    Text("Schrodinger's Tasks").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                     Text(entry.hasData ? "Nothing open." : "Open the app once.").font(.caption)
                 } else {
                     ForEach(entry.rows) { r in

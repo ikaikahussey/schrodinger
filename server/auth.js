@@ -18,7 +18,7 @@ function createAuth({ password = process.env.APP_PASSWORD, secret, maxAgeDays = 
   const cookieHeader = (v, req) => `sid=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeDays * 86400}${req.secure || req.get('x-forwarded-proto') === 'https' ? '; Secure' : ''}`;
 
   const PUBLIC = new Set(['/login', '/logo.svg', '/healthz']);
-  const loginPage = (err = '') => `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Schrodinger</title><link rel="icon" href="/logo.svg">
+  const loginPage = (err = '') => `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Schrodinger's Tasks</title><link rel="icon" href="/logo.svg">
 <style>body{font:15px system-ui,sans-serif;background:#fafaf9;color:#1c1917;display:grid;place-items:center;height:100vh;margin:0}form{background:#fff;border:1px solid #e7e5e4;border-radius:10px;padding:24px;width:300px}img{display:block;margin:0 auto 12px}input{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #e7e5e4;border-radius:6px;margin:8px 0}button{width:100%;font:inherit;padding:8px;background:#1c1917;color:#fff;border:0;border-radius:6px}.e{color:#b91c1c;font-size:13px}</style></head>
 <body><form method="post" action="/login"><img src="/logo.svg" width="48" height="48"><input type="password" name="password" placeholder="Password" autofocus>${err ? `<div class="e">${err}</div>` : ''}<button>Enter</button></form></body></html>`;
 

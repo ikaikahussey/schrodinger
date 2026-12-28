@@ -69,7 +69,7 @@ struct OutlineItemQuery: EntityStringQuery {
 /// The widget's settings (touch and hold the widget ▸ Edit Widget).
 struct OutlineWidgetSetup: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Outline"
-    static let description = IntentDescription("Your Schrodinger outline: check items off, open an item to see what is under it, and jump into the app.")
+    static let description = IntentDescription("Your Schrodinger's Tasks outline: check items off, open an item to see what is under it, and jump into the app.")
 
     @Parameter(title: "Show", default: .outline)
     var view: WidgetViewKind

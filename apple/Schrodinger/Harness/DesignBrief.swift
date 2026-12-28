@@ -11,7 +11,7 @@ import Foundation
 /// Pure functions: no store here.
 enum DesignBrief {
     /// The limitation, in the words shown to the owner (Settings, the prompt sheet).
-    static let limitation = "Claude Design is part of Claude\u{2019}s own apps and is not offered through the Anthropic API, so the AI in Schrodinger cannot use it or make images."
+    static let limitation = "Claude Design is part of Claude\u{2019}s own apps and is not offered through the Anthropic API, so the AI in Schrodinger's Tasks cannot use it or make images."
     /// What happens to a design prompt, in the words shown to the owner.
     static let remedy = "A prompt or hand-off that asks for a design gets design guidance added: the result is the design written out (layout, type, colors, copy), a self-contained SVG or HTML file, and a prompt to paste into Claude Design."
 

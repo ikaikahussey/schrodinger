@@ -81,14 +81,14 @@ function taskToVevent(task, project, baseUrl = '') {
     `DTEND;VALUE=DATE:${dateOnly(next.toISOString())}`,
     `SUMMARY:${icsEscape(`${task.state === 'done' ? '✓ ' : ''}${task.title}${task.assignee === 'ai' ? ' (AI)' : ''}`)}`,
     `DESCRIPTION:${icsEscape(`Project: ${project?.title || ''}\nMode: ${task.mode || '-'}\nAssignee: ${task.assignee}\nState: ${task.state}${baseUrl ? `\n${baseUrl}/#${task.id}` : ''}`)}`,
-    `CATEGORIES:${['Schrodinger', project?.title, task.mode].filter(Boolean).map(icsEscape).join(',')}`,
+    `CATEGORIES:${["Schrodinger's Tasks", project?.title, task.mode].filter(Boolean).map(icsEscape).join(',')}`,
     task.state === 'done' ? 'STATUS:CONFIRMED' : 'STATUS:TENTATIVE',
     'END:VEVENT',
   ];
   return lines.map(fold).join('\r\n');
 }
 
-function buildCalendar(vevents, name = 'Schrodinger') {
+function buildCalendar(vevents, name = "Schrodinger's Tasks") {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Schrodinger//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsEscape(name)}`, ...vevents, 'END:VCALENDAR', ''].join('\r\n');
 }
 

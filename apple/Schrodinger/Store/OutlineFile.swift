@@ -58,8 +58,8 @@ struct OutlineFile: Codable, Equatable, Sendable {
         case notAnOutline, newer
         var errorDescription: String? {
             switch self {
-            case .notAnOutline: "This file is not a Schrodinger outline."
-            case .newer: "This outline was saved by a newer version of Schrodinger. Update the app to open it."
+            case .notAnOutline: "This file is not a Schrodinger's Tasks outline."
+            case .newer: "This outline was saved by a newer version of Schrodinger's Tasks. Update the app to open it."
             }
         }
     }
@@ -87,8 +87,8 @@ struct OutlineFile: Codable, Equatable, Sendable {
         return try read(Data(contentsOf: url))
     }
 
-    /// What the save panel suggests: "Schrodinger outline 2026-11-24".
-    static var defaultFilename: String { "Schrodinger outline " + Date().dayString }
+    /// What the save panel suggests: "Schrodinger's Tasks outline 2026-11-24".
+    static var defaultFilename: String { "Schrodinger's Tasks outline " + Date().dayString }
 
     // MARK: To and from the store
 
