@@ -28,10 +28,12 @@ targets:
     info:
       path: Schrodinger/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Schrodinger
+        # The official name. The target, module, bundle ids, URL scheme and data store keep "Schrodinger".
+        CFBundleDisplayName: "Schrodinger's Tasks"
+        CFBundleName: "Schrodinger's Tasks"   # the Mac's menu bar and About box
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCalendarsFullAccessUsageDescription: "Schrodinger reads your calendar to show upcoming events alongside tasks and lets you add tasks to your calendar."
+        NSCalendarsFullAccessUsageDescription: "Schrodinger's Tasks reads your calendar to show upcoming events alongside tasks and lets you add tasks to your calendar."
         BGTaskSchedulerPermittedIdentifiers: ["org.schrodinger.harness"]
         UIBackgroundModes: ["fetch", "processing", "remote-notification"]
         LSApplicationCategoryType: public.app-category.productivity
@@ -78,7 +80,7 @@ targets:
     info:
       path: SchrodingerWidget/Info.plist
       properties:
-        CFBundleDisplayName: Schrodinger
+        CFBundleDisplayName: "Schrodinger's Tasks"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SchrodingerKeychainGroup: $(AppIdentifierPrefix)org.schrodinger.app

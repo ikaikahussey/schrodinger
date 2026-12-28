@@ -212,7 +212,7 @@ struct AgendaWindow: View {
         let items = all.filter { !$0.isDeleted && $0.due != nil && $0.state != .done }
         AgendaFullView(items: items, onOpen: { id in
             ReminderRouter.shared.openID = id   // the outline opens the item (as for a tapped notification)
-            NSApp.windows.first { $0.isVisible && $0.title == "Schrodinger" }?.makeKeyAndOrderFront(nil)
+            NSApp.windows.first { $0.isVisible && $0.title == "Schrodinger's Tasks" }?.makeKeyAndOrderFront(nil)
         }, windowed: true)
         .font(Appearance.shared.font.font(.body))
         .frame(minWidth: 300, minHeight: 240)

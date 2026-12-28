@@ -354,7 +354,7 @@ struct OutlineView: View {
         .background { StatusBarInk(scheme: sel.resultID == nil ? pageScheme(kids: childrenMap) : nil) }
         #endif
         #if os(macOS)
-        .navigationTitle("Schrodinger")   // the window's title bar
+        .navigationTitle("Schrodinger's Tasks")   // the window's title bar
         #else
         .navigationTitle("")
         #endif
@@ -929,7 +929,7 @@ struct OutlineView: View {
     }
 
     /// Name for an export: the zoomed item's title, or the app's name for everything.
-    private var exportName: String { zoomID.flatMap { store.node($0)?.title }.flatMap { $0.isEmpty ? nil : $0 } ?? "Schrodinger" }
+    private var exportName: String { zoomID.flatMap { store.node($0)?.title }.flatMap { $0.isEmpty ? nil : $0 } ?? "Schrodinger's Tasks" }
     private var filtering: Bool { filter != .all || tagFilter != nil }
 
     /// Items whose children can be hidden (in view: the zoomed item's subtree, or everything).

@@ -371,7 +371,7 @@ struct RemindersSection: View {
                     ForEach(5...12, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) }
                 }
             }
-            if denied { Text("Notifications are off for Schrodinger. Allow them in Settings \u{2192} Notifications.").font(.caption).foregroundStyle(.red) }
+            if denied { Text("Notifications are off for Schrodinger's Tasks. Allow them in Settings \u{2192} Notifications.").font(.caption).foregroundStyle(.red) }
         } header: {
             Text("Notifications")
         } footer: {

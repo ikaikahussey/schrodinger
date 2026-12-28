@@ -43,7 +43,7 @@ struct SchrodingerApp: App {
         #if os(macOS)
         // A standard Mac window: title bar with the close / minimize / zoom buttons, full screen (green button,
         // ⌃⌘F, View > Enter Full Screen), resizable down to a minimum, several windows (File > New Window).
-        WindowGroup("Schrodinger") {
+        WindowGroup("Schrodinger's Tasks") {
             ContentView()
                 .frame(minWidth: 480, minHeight: 420)
                 .modifier(ThemeAppearance())
@@ -80,7 +80,7 @@ enum ReminderRefresh {
 }
 #endif
 
-/// The app's one data store, made on first use: by the app at launch, or by a Shortcuts action (Add to Schrodinger)
+/// The app's one data store, made on first use: by the app at launch, or by a Shortcuts action (Add to Schrodinger's Tasks)
 /// if that runs first.
 @MainActor enum AppData {
     static let container: ModelContainer = make()

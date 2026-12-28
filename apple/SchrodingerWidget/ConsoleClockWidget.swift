@@ -87,7 +87,7 @@ struct ConsoleClockView: View {
             VStack(alignment: .leading, spacing: TileNest.gutter) {
                 band.frame(height: bandHeight)
                 if entry.snapshot == nil {
-                    ConsoleNote(text: "Open Schrodinger once to show your outline here.", page: page)
+                    ConsoleNote(text: "Open Schrodinger's Tasks once to show your outline here.", page: page)
                 } else if model.rows.isEmpty {
                     ConsoleNote(text: "Nothing here yet.", page: page)
                 } else {

@@ -1,8 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Files that come in from outside the app: the iOS share sheet ("Schrodinger" in the row of apps, or Copy to
-/// Schrodinger / Open in… from Files, Mail, Photos and the like), and on the Mac Finder's Open With or a file dropped
+/// Files that come in from outside the app: the iOS share sheet ("Schrodinger's Tasks" in the row of apps, or Copy to
+/// Schrodinger's Tasks / Open in… from Files, Mail, Photos and the like), and on the Mac Finder's Open With or a file dropped
 /// on the Dock icon. The app declares that it opens any kind of file (`CFBundleDocumentTypes` in Info.plist), so the
 /// system hands it the file's URL and `ContentView` passes it here.
 ///

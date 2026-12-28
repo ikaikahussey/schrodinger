@@ -8,7 +8,7 @@ import AppIntents
 /// applies it the next time it runs (opened, or woken in the background).
 struct ToggleItemDoneIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Off Item"
-    static let description = IntentDescription("Checks an item off in Schrodinger, or marks it not done.")
+    static let description = IntentDescription("Checks an item off in Schrodinger's Tasks, or marks it not done.")
     static let isDiscoverable = false
     static let openAppWhenRun = false
 

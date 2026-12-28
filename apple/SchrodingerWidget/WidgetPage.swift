@@ -196,7 +196,7 @@ struct WidgetHeader: View {
             Button(intent: ZoomWidgetIntent(setup: model.setup.key, target: nil)) { cat }
                 .buttonStyle(.plain).accessibilityLabel("Up to the whole outline")
         } else {
-            Link(destination: WidgetLink.app) { cat }.accessibilityLabel("Open Schrodinger")
+            Link(destination: WidgetLink.app) { cat }.accessibilityLabel("Open Schrodinger's Tasks")
         }
         ForEach(model.steps.suffix(maxSteps)) { step in
             Button(intent: ZoomWidgetIntent(setup: model.setup.key, target: step.id)) {

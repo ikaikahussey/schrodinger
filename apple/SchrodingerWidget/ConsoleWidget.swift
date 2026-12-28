@@ -40,7 +40,7 @@ struct ConsoleWidgetView: View {
         VStack(alignment: .leading, spacing: TileNest.gutter) {
             WidgetHeader(model: m, page: page, family: family, height: headerHeight).frame(height: headerHeight)
             if entry.snapshot == nil {
-                ConsoleNote(text: "Open Schrodinger once to show your outline here.", page: page)
+                ConsoleNote(text: "Open Schrodinger's Tasks once to show your outline here.", page: page)
             } else if m.rows.isEmpty {
                 if let level = m.level { EmptyCursor(item: level, linked: !compact) } else { ConsoleNote(text: "Nothing here yet.", page: page) }
             } else {
