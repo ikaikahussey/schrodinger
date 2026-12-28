@@ -389,6 +389,8 @@ struct AppearanceSection: View {
     @State private var look = Appearance.shared
     /// The list of color schemes is open under the Colors row.
     @State private var choosingColors = false
+    /// The palettes to start the custom colors from are listed.
+    @State private var choosingStart = false
     var body: some View {
         Section {
             if look.displayMode == .console {
@@ -403,12 +405,7 @@ struct AppearanceSection: View {
             .task { await look.loadWebPalettes() }
             Toggle("New palette every day", isOn: $look.rotates).disabled(look.palette == .custom)
             if choosingColors {
-                listTitle("New today")
-                ForEach(look.newPalettes) { paletteRow($0) }
-                if !look.keptPalettes.isEmpty {
-                    listTitle("Hearted")
-                    ForEach(look.keptPalettes) { paletteRow($0) }
-                }
+                paletteList(id: "use") { s in paletteRow(s) }
                 listTitle("Your own")
                 schemeRow("Custom", colors: look.customPalette.contexts, canvas: nil, on: look.palette == .custom) { look.palette = .custom }
                 if look.webPalettes.isEmpty {
@@ -418,8 +415,22 @@ struct AppearanceSection: View {
                 }
             }
             if look.palette == .custom {
-                Menu("Start from a palette") {
-                    ForEach(look.palettes) { s in Button(s.name) { look.copyToCustom(s) } }
+                // Rows with swatches, not a menu: made-up names repeat, and a menu can't show which are hearted.
+                Button { withAnimation { choosingStart.toggle() } } label: {
+                    HStack {
+                        Text("Start from a palette")
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(choosingStart ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(choosingStart ? "Hides the palettes" : "Shows the palettes")
+                if choosingStart {
+                    paletteList(id: "start") { s in
+                        schemeRow(s.name, colors: Palette(s).contexts, canvas: s.canvas, on: false) { look.copyToCustom(s) }
+                    }
                 }
                 ForEach(0..<Palette.contextCount, id: \.self) { i in
                     ColorPicker("Level \(i + 1) color", selection: contextBinding(i), supportsOpacity: false)
@@ -470,6 +481,18 @@ struct AppearanceSection: View {
     private func listTitle(_ text: String) -> some View {
         Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
     }
+    /// Every palette on offer: all the hearted ones first, then the day's five (a hearted one of those is in both, so
+    /// the hearted group is always whole). `id` keeps the rows of two such lists apart.
+    @ViewBuilder
+    private func paletteList<Row: View>(id: String, @ViewBuilder row: @escaping (ColorSuite) -> Row) -> some View {
+        if !look.hearts.isEmpty {
+            listTitle("Hearted")
+            ForEach(look.hearts.map { PaletteEntry(id: id + " hearted " + $0.id, suite: $0) }) { row($0.suite) }
+        }
+        listTitle("New today")
+        ForEach(look.newPalettes.map { PaletteEntry(id: id + " new " + $0.id, suite: $0) }) { row($0.suite) }
+    }
+    private struct PaletteEntry: Identifiable { let id: String; let suite: ColorSuite }
     /// A palette in the list, with its heart.
     private func paletteRow(_ s: ColorSuite) -> some View {
         HStack(spacing: 4) {
