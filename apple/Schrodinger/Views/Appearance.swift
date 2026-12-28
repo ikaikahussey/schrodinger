@@ -117,8 +117,6 @@ final class Appearance {
     private struct OldRotation: Decodable { var rotates: Bool; var index: Int; var day: Int }
     var font: AppFontFamily { didSet { d.set(font.rawValue, forKey: "fontFamily") } }
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
-    /// Rows sit closer together, so more items fit on a screen.
-    var compactRows: Bool { didSet { d.set(compactRows, forKey: "compactRows") } }
     /// List or Console grid. Independent of the color scheme.
     var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
     /// The Console grid's tiles: rounded or rectangles (ConsoleGrid.swift).
@@ -126,7 +124,7 @@ final class Appearance {
     var suggestTitles: Bool { didSet { d.set(suggestTitles, forKey: "suggestTileTitles") } }
     var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
-    var rowPadding: CGFloat { compactRows ? 2 : 6 }
+    let rowPadding: CGFloat = 6
     /// Text size on the Mac, as a multiple of the standard size (View ▸ Bigger / Smaller / Actual Size).
     /// iPhone and iPad follow the system's Dynamic Type instead.
     var textScale: CGFloat { didSet { d.set(Double(textScale), forKey: "textScale") } }
@@ -172,7 +170,6 @@ final class Appearance {
         }
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
-        compactRows = d.bool(forKey: "compactRows")
         suggestTitles = d.object(forKey: "suggestTileTitles") as? Bool ?? true
         tileShape = ConsoleTileShape(saved: d.string(forKey: "consoleTileShape"))
         textScale = (d.object(forKey: "textScale") as? Double).map { CGFloat($0) } ?? 1

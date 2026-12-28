@@ -433,7 +433,6 @@ struct AppearanceSection: View {
             Picker("Font", selection: $look.font) {
                 ForEach(AppFontFamily.allCases) { f in Text(f.label).font(f.font(.body)).tag(f) }
             }
-            Toggle("Compact rows", isOn: $look.compactRows)
             Toggle("Sounds when moving items", isOn: $look.sounds)
         } header: {
             Text("Appearance")
