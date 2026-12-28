@@ -61,13 +61,13 @@ struct ConsoleNote: View {
     }
 }
 
-/// An item with nothing to show under it: the app's block cursor, where the first item would go (a widget cannot
+/// An item with nothing to show under it: a new item's oval, as in the app, where the first item would go (a widget cannot
 /// blink). Tap it to open the item in the app.
 struct EmptyCursor: View {
     let item: UUID
     let linked: Bool
     var body: some View {
-        let cursor = Rectangle().fill(.primary).frame(width: 12, height: 22)
+        let cursor = Capsule().fill(.primary.opacity(0.3)).overlay { Capsule().strokeBorder(.primary, lineWidth: 1) }.frame(width: 40, height: 16)
             .frame(width: 44, height: 44, alignment: .topLeading).contentShape(Rectangle())
         Group {
             if linked { Link(destination: WidgetLink.item(item)) { cursor } } else { cursor }

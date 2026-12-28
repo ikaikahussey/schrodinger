@@ -29,9 +29,11 @@ struct Store {
     /// A new quick note, after the ones already there.
     @discardableResult
     func createQuickNote(title: String = "") -> Node { create(title: title, parentID: Node.quickNotesID) }
-    /// A quick note with nothing in it at all: no text, notes, date, result, files, links or items under it.
-    func isEmptyNote(_ n: Node) -> Bool {
-        n.isQuickNote && [n.title, n.notes, n.goal].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// A quick note with nothing in it at all.
+    func isEmptyNote(_ n: Node) -> Bool { n.isQuickNote && isEmptyItem(n) }
+    /// Nothing in the item at all: no text, notes, date, result, files, links or items under it.
+    func isEmptyItem(_ n: Node) -> Bool {
+        [n.title, n.notes, n.goal].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             && n.due == nil && n.artifact == nil
             && children(of: n.id).isEmpty && attachments(for: n.id).isEmpty && itemLinks(of: n.id).isEmpty
     }

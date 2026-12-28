@@ -73,9 +73,12 @@ struct OutlineView: View {
     /// Row that should switch to its text field and take focus. Focus can't be set on a field that isn't on screen yet,
     /// so the row shows its field first, then claims focus (see NodeRow.claimEdit).
     @State private var editRequest: UUID?
-    /// The quick note just made with +. While it is open it is drawn in a card that floats over the outline, above
-    /// the keyboard, so it is on screen however long the outline is. Closed, it takes its place below the outline.
+    /// The new item being written, wherever it was started (see `newItem`). While it is open it is drawn over the
+    /// outline, above the keyboard, so it is on screen however long the outline is. Closed, it takes its place.
     @State private var floatingID: UUID?
+    /// The new item is still only a blinking oval: it has not been tapped or typed in yet, so its card and its
+    /// controls are not shown.
+    @State private var floatingBare = false
     @State private var drag = OutlineDrag()
     /// Where the outline is zoomed, kept while a search is on, to return to when it ends. Read `zoomID` for what is on screen.
     @State private var zoomPlace: UUID? = nil
@@ -206,7 +209,8 @@ struct OutlineView: View {
         zoomID == nil ? nil : PanelPalette.scheme(on: screenColor(kids: kids))
     }
 
-    private var childrenMap: [UUID?: [Node]] { Dictionary(grouping: all, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
+    /// Each item's children, in order. The new item being written is left out: it is drawn over the outline.
+    private var childrenMap: [UUID?: [Node]] { let new = floatingNote?.id; return Dictionary(grouping: all.filter { $0.id != new }, by: { $0.parentID }).mapValues { $0.sorted { ($0.position, $0.createdAt) < ($1.position, $1.createdAt) } } }
 
     /// The items each item is linked to. A link is one record and shows on both of its items.
     private var linkMap: [UUID: [ItemLink]] {
@@ -399,7 +403,7 @@ struct OutlineView: View {
         .onChange(of: sel.zoomRequest) { _, id in goTo(id) }
         // The widget's + : a new quick note, open for typing.
         .onChange(of: sel.quickNoteRequested, initial: true) { _, asked in
-            if asked { sel.quickNoteRequested = false; addQuickNote() }
+            if asked { sel.quickNoteRequested = false; newItem(under: Node.quickNotesID) }
         }
         .sheet(isPresented: moveSheetShown) {
             if let id = moveSheetID { MovePicker(nodeID: id) }
@@ -521,7 +525,7 @@ struct OutlineView: View {
     /// There is no bar or grip: the calendar, review and flagged boxes open from the nav column (see `navBoxButtons`).
     private func bottomBar(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
-            // The new quick note, floating over the outline (and above the keyboard) while it is being written.
+            // The new item, floating over the outline (and above the keyboard) while it is being written.
             if let n = floatingNote {
                 floatingCard(n, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -829,14 +833,14 @@ struct OutlineView: View {
     /// been crowded out of its row.
     @ViewBuilder
     private func cornerControl(barShown: Bool) -> some View {
-        if Self.navShowsOK(focused: focused, editRequest: editRequest, open: sel.infoID) {
+        if Self.navShowsOK(focused: focused, editRequest: editRequest, open: floatingBare && sel.infoID == floatingID ? nil : sel.infoID) {
             okButton { finishItem() }
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
         if barShown && focused == nil && editRequest == nil && !searchFocused {
             // + jots a quick note: it floats over the outline while it is written, then goes below the outline,
             // to be dragged into position. (An item is made in place from an open item's own controls, or with Command-Return.)
-            newItemButton { addQuickNote() }
+            newItemButton { newItem(under: Node.quickNotesID) }
         }
     }
 
@@ -1293,39 +1297,53 @@ struct OutlineView: View {
             .keyboardShortcut("n", modifiers: [.command, .shift])
     }
 
-    /// A new quick note, with the keyboard in it, floating over the outline (see `floatingID`).
-    private func addQuickNote() {
-        let n = store.createQuickNote()
+    /// A new item with the keyboard in it, floating over the outline (see `floatingID`): a quick note, made with +, or
+    /// the first item of an empty one. It is a blinking oval until it is tapped or typed in; `tapped`: it was already.
+    private func newItem(under parentID: UUID, assignee: Assignee? = nil, tapped: Bool = false) {
+        let n = store.create(parentID: parentID, assignee: assignee)
         store.save()
-        withAnimation(.snappy(duration: 0.22)) { floatingID = n.id; beginEdit(n.id) }
+        withAnimation(.snappy(duration: 0.22)) { floatingID = n.id; floatingBare = !tapped; beginEdit(n.id) }
     }
-    /// Deletes a quick note that was closed with nothing in it. The outline does this, not the note's row: the row in
+    /// The new item was tapped or typed in: its card and its controls come up around the oval.
+    private func openNewItem() { withAnimation(.snappy(duration: 0.22)) { floatingBare = false } }
+    /// Deletes a new item that was closed with nothing in it. The outline does this, not the note's row: the row in
     /// the floating card goes away as the note closes, before it can.
     private func discardIfEmpty(_ id: UUID) {
         Task { @MainActor in
             // After the row, on its way out, has saved what was typed and not saved yet.
             try? await Task.sleep(for: .milliseconds(150))
-            guard sel.infoID != id, focused != id, editRequest != id, let n = store.node(id), store.isEmptyNote(n) else { return }
+            guard sel.infoID != id, focused != id, editRequest != id, zoomID != id, let n = store.node(id), store.isEmptyItem(n) else { return }
             withAnimation(.snappy(duration: 0.22)) { store.delete(n); store.save() }
         }
     }
-    /// The floating note's card: the note's ordinary row (so everything an open item offers is there), on a raised card.
+    /// The new item: its ordinary row (so everything an open item offers is there), on a raised card once it is tapped
+    /// or typed in. Before that, its blinking oval alone.
     private func floatingCard(_ n: Node, kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]]) -> some View {
-        nodeTree(n, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: true)
+        nodeTree(n, depth: 0, kids: kids, files: files, links: links, advice: advice, ghosts: ghosts, trail: [], context: look.contextColor(0), active: true, tint: floatingBare ? Color.ink : nil)
             .padding(.trailing, 12).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { RoundedRectangle(cornerRadius: 16).fill(Color.canvas) }
+            .background { RoundedRectangle(cornerRadius: 16).fill(Color.canvas).opacity(floatingBare ? 0 : 1) }
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.ink.opacity(0.18), lineWidth: 1) }
-            .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.ink.opacity(floatingBare ? 0 : 0.18), lineWidth: 1) }
+            .shadow(color: .black.opacity(floatingBare ? 0 : 0.28), radius: 12, y: 4)
+            .overlay {
+                if floatingBare {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { openNewItem() }
+                        .accessibilityElement()
+                        .accessibilityLabel("New item")
+                        .accessibilityHint("Shows its controls")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { openNewItem() }
+                }
+            }
             .padding(.horizontal, 8).padding(.bottom, 8)
     }
-    /// The quick note that is floating over the outline now: the one made with +, for as long as it is open.
-    private var floatingNote: Node? { floatingID.flatMap { store.node($0) }.flatMap { pinnedNote($0) ? $0 : nil } }
+    /// The new item that is floating over the outline now, for as long as it is open.
+    private var floatingNote: Node? { floatingID.flatMap { $0 == zoomID ? nil : store.node($0) }.flatMap { pinnedNote($0) ? $0 : nil } }
 
-    /// A quick note that is open or being typed stays on screen whatever the search and the filters say (a new one
+    /// A quick note or a new item that is open or being typed stays on screen whatever the search and the filters say (a new one
     /// has no text to match yet).
-    private func pinnedNote(_ n: Node) -> Bool { n.isQuickNote && (sel.infoID == n.id || editRequest == n.id || focused == n.id) }
+    private func pinnedNote(_ n: Node) -> Bool { (n.isQuickNote || n.id == floatingID) && (sel.infoID == n.id || editRequest == n.id || focused == n.id) }
 
     /// The quick notes, below the outline, under a rule: items jotted down that have no place yet. Each one's mark
     /// blinks like a cursor until it is placed. Each is an ordinary row, so it
@@ -1333,9 +1351,7 @@ struct OutlineView: View {
     /// pull to the left, or "Move into Outline" in its menu, sends it to the end of the outline. Search and filters
     /// apply to them as to the outline. In History mode, deleted notes show here and can be brought back.
     @ViewBuilder private func quickNotesSection(kids: [UUID?: [Node]], files: [UUID: [Attachment]], links: [UUID: [ItemLink]], advice: [UUID: [Proposal]], ghosts: [UUID: [Proposal]], history: OutlineHistory?) -> some View {
-        // The note floating over the outline is drawn there, not here.
-        let floating = floatingNote?.id
-        let notes = (kids[Node.quickNotesID] ?? []).filter { $0.id != floating && (!limited || pinnedNote($0) || subtreeMatches($0, kids: kids)) }
+        let notes = (kids[Node.quickNotesID] ?? []).filter { !limited || pinnedNote($0) || subtreeMatches($0, kids: kids) }
         let tombs = history?.tombs[Node.quickNotesID] ?? []
         if !notes.isEmpty || !tombs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -1534,9 +1550,9 @@ struct OutlineView: View {
 
     /// Puts the keyboard in an item's text, where the item is: in its row, or in the grid in its tile.
     private func beginEdit(_ id: UUID) { sel.nodeID = id; sel.infoID = isTile(id) ? nil : id; editRequest = id }
-    /// The item is a tile now: the grid is on screen, and the item is neither the one focused on nor a quick note.
+    /// The item is a tile now: the grid is on screen, and the item is not the one focused on, a new one or a quick note.
     private func isTile(_ id: UUID) -> Bool {
-        guard gridShown, id != zoomID, let n = store.node(id) else { return false }
+        guard gridShown, id != zoomID, id != floatingID, let n = store.node(id) else { return false }
         return !store.isInQuickNotes(n)
     }
     /// Done: put the keyboard away and close the open item.
@@ -1736,12 +1752,12 @@ struct OutlineView: View {
         .animation(TileMotion.resize, value: tileResize?.weight)
         // The item's own layer of color: the tile that was moved into, now the size of the page.
         // The item's own layer of color is the whole screen's (`pageBackdrop`). An item with nothing at all behind its
-        // title shows a blinking cursor where its first item would go.
+        // title shows a new item's blinking oval where its first item would go, until that item is being written.
         .overlay(alignment: .topLeading) {
-            if let zoomed, Self.showsEmptyCursor(children: items.count, notes: zoomed.isProject ? zoomed.goal : zoomed.notes,
+            if let zoomed, floatingNote?.parentID != zoomed.id, Self.showsEmptyCursor(children: items.count, notes: zoomed.isProject ? zoomed.goal : zoomed.notes,
                                                  files: files[zoomed.id]?.count ?? 0, links: links[zoomed.id]?.count ?? 0,
                                                  hasResult: zoomed.artifact != nil, suggested: suggested) {
-                emptyCursor(under: zoomed, color: Color.ink)
+                emptyCursor(under: zoomed)
             }
         }
         .coordinateSpace(name: Self.tileSpace)
@@ -1760,19 +1776,16 @@ struct OutlineView: View {
             && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The page of an item with nothing under it: a block cursor, blinking as a quick note's mark
-    /// does. Tap it to start the first item here.
-    private func emptyCursor(under z: Node, color: Color) -> some View {
+    /// The page of an item with nothing under it: a new item's oval, blinking. Tap it to write the first item here.
+    private func emptyCursor(under z: Node) -> some View {
         Button {
             guard !tileGestureActive else { return }
-            let n = store.create(title: "", parentID: z.id, assignee: z.isProject ? nil : z.assignee)
-            store.save()
-            withAnimation(.snappy(duration: 0.22)) { beginEdit(n.id) }
+            newItem(under: z.id, assignee: z.isProject ? nil : z.assignee, tapped: true)
         } label: {
-            Rectangle().fill(color)
-                .frame(width: 14, height: 26)
+            StatusBar(state: .unset, assignee: .unassigned, isProject: false)
                 .modifier(CursorBlink())
-                .frame(width: 44, height: 44, alignment: .topLeading)
+                .padding(.top, 4)
+                .frame(width: 60, height: 44, alignment: .topLeading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2194,7 +2207,8 @@ struct OutlineView: View {
                     attachments: files[n.id] ?? [],
                     links: links[n.id] ?? [],
                     suggestions: advice[n.id] ?? [],
-                    focusCard: focusCard, showsMark: showsMark && !focusCard, pickedColor: pickedColors[n.id])
+                    focusCard: focusCard, showsMark: showsMark && !focusCard, isNew: n.id == floatingID, bare: n.id == floatingID && floatingBare, onType: { openNewItem() },
+                    pickedColor: pickedColors[n.id])
                 // Rails: one per ancestor, and the item's own from under its mark while its children are on screen.
                 .background { RailLines(trail: trail, own: open && !children.isEmpty && !focusCard && showsMark ? own : nil) }
                 .modifier(AddedMark(on: mark?.changes.contains(.added) ?? false))
@@ -2313,14 +2327,14 @@ struct OutlineView: View {
             let created: Node
             if n.id == zoomID || (!(kids[n.id] ?? []).isEmpty && !n.collapsed) { created = s.create(parentID: n.id, position: 0) }
             else { created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1) }
-            // Command-Return in the floating note: the next note floats in its place.
-            if n.id == floatingID && created.isQuickNote { floatingID = created.id }
+            // Command-Return in the new item: the next one floats in its place.
+            if n.id == floatingID && created.parentID == n.parentID { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .below:
             // New Item Below, by name: always next to this item, after it (and after its children on screen). Never a
             // child, which is what New Child Item is for.
             let created = s.create(parentID: n.parentID, assignee: n.isProject ? nil : n.assignee, position: n.position + 1)
-            if n.id == floatingID && created.isQuickNote { floatingID = created.id }
+            if n.id == floatingID { floatingID = created.id }
             s.save(); beginEdit(created.id)
         case .child:
             // New child at the end of this item's children, ready to type.
@@ -2328,7 +2342,7 @@ struct OutlineView: View {
             if n.collapsed { s.update(n) { $0.collapsed = false } }
             s.save(); beginEdit(created.id)
         case .tab:
-            let siblings = kids[n.parentID] ?? []
+            let siblings = s.children(of: n.parentID)
             guard let idx = siblings.firstIndex(where: { $0.id == n.id }), idx > 0 else { return }
             try? s.move(n, to: siblings[idx - 1].id, position: 999); s.save(); keep()
             Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
@@ -2336,6 +2350,7 @@ struct OutlineView: View {
             // A quick note has no level to move out of: outdenting it places it, at the end of the outline (zoomed
             // in: at the end of the zoomed item). The outline then scrolls to where it went.
             if n.isQuickNote {
+                if n.id == floatingID { floatingID = nil }   // it is written on in the outline, where it goes
                 withAnimation(.snappy(duration: 0.25)) { s.placeQuickNote(n, under: zoomID.flatMap { s.node($0)?.id }); s.save() }
                 Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
                 sel.revealID = n.id
@@ -2346,7 +2361,7 @@ struct OutlineView: View {
             Xylophone.shared.play(OutlinePitch.depth(shownDepth(n)))
         case .backspaceEmpty:
             guard (kids[n.id] ?? []).isEmpty else { return }
-            let siblings = kids[n.parentID] ?? []
+            let siblings = s.children(of: n.parentID)
             let idx = siblings.firstIndex(where: { $0.id == n.id }) ?? 0
             editRequest = nil; focused = nil
             if sel.nodeID == n.id { sel.nodeID = nil }
@@ -2354,7 +2369,7 @@ struct OutlineView: View {
             s.delete(n); s.save()
             if idx > 0 { beginEdit(siblings[idx - 1].id) }
         case .altUp, .altDown:
-            let siblings = kids[n.parentID] ?? []
+            let siblings = s.children(of: n.parentID)
             guard let idx = siblings.firstIndex(where: { $0.id == n.id }) else { return }
             let to = key == .altUp ? idx - 1 : idx + 1
             guard to >= 0, to < siblings.count else { return }
@@ -2826,6 +2841,11 @@ struct NodeRow: View {
     var focusCard = false
     /// The item's oval is drawn. Not in the Console grid, where tiles take its place.
     var showsMark = true
+    /// The item is the new one being written: its oval blinks.
+    var isNew = false
+    /// The new item is still only its blinking oval: no field around its text, no controls. Typing calls `onType`.
+    var bare = false
+    var onType: () -> Void = {}
     /// The palette place of the color picked for this item; nil: the color of its place in the outline.
     var pickedColor: Int? = nil
     @Environment(\.openURL) private var openURL
@@ -2944,6 +2964,8 @@ struct NodeRow: View {
     private var infoOpen: Bool { sel.infoID == node.id }
     /// The item's field is showing: its text, its Control Strip and its notes.
     private var open: Bool { NodeRow.showsControls(infoOpen: infoOpen, typing: editing, focusedOn: zoomed || focusCard) }
+    /// The item's field is drawn as a block of its own: not on the title card, nor on a new item that is only its oval.
+    private var boxed: Bool { open && !focusCard && !bare }
     /// The Control Strip shows on an item that is open or being typed in, and always on the item focused on.
     nonisolated static func showsControls(infoOpen: Bool, typing: Bool, focusedOn: Bool) -> Bool { infoOpen || typing || focusedOn }
     /// New Item Below is offered on a row, not on the item focused on: the item's level is not on screen there, so
@@ -3165,8 +3187,8 @@ struct NodeRow: View {
 
     /// The item's mark (its oval): the handle to open, zoom and move it. Before the text, or above the focus card.
     private var mark: some View {
-        DepthBars(node: node, depth: depth, hasChildren: hasChildren, trail: trail, color: color, open: open, hiddenCount: hiddenCount, countShown: zoomed,
-                  onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators, blink: node.isQuickNote && !lifting)
+        DepthBars(node: node, depth: depth, hasChildren: hasChildren, trail: trail, color: color, open: open && !bare, hiddenCount: hiddenCount, countShown: zoomed,
+                  onCheck: checkable ? { toggleChecked() } : nil, overdue: overdue, indicators: indicators, blink: (node.isQuickNote || isNew) && !lifting)
             .padding(.vertical, 4)   // wider grab area (the circle and the space left of it are a touch target)
             .contentShape(Rectangle())
             // Tap: open the item (again: close it). Hold: zoom in (on the zoomed item: zoom out). Hold and
@@ -3234,7 +3256,9 @@ struct NodeRow: View {
                 // a typed newline is caught here too). Command-Return makes a new item below. Several lines pasted
                 // without a list are joined into one, and the item stays open.
                 // Text with a list under its first line (pasted, usually): the list lines become children instead.
+                .tint(bare ? Color.clear : nil)   // the blinking oval is the cursor until something is typed
                 .onChange(of: title) { old, v in
+                    if bare && !v.isEmpty { onType() }
                     guard v.contains("\n") else { return }
                     if let kept = NodeRow.returnTyped(from: old, to: v) { title = kept; returnPressed(); return }
                     let lines = v.components(separatedBy: "\n")
@@ -3259,15 +3283,17 @@ struct NodeRow: View {
                 .onKeyPress(.return, phases: .down) { p in if p.modifiers.contains(.shift) { commit(); openNote(); return .handled }; return .ignored }
                 #endif
             // Not on the Console's title card: the item is already the page, and the path and the back button lead out.
-            if !focusCard {
+            if !focusCard && !bare {
             FieldIcon(systemImage: zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", width: ItemField.compact) { commit(); onZoom() }
                 .disabled(!zoomed && title.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help(zoomed ? "Zoom back out" : "Focus on this item")
                 .accessibilityLabel(zoomed ? "Zoom back out" : "Focus on this item")
             }
             }
-                shortTitleOffer
-                controlRow
+                if !bare {
+                    shortTitleOffer
+                    controlRow
+                }
             }
             }
             if !open { shortTitleOffer }
@@ -3322,10 +3348,10 @@ struct NodeRow: View {
             .padding(.top, fieldTop)
             .padding(.bottom, focusCard ? ItemField.top + 2 : open ? ItemField.top : 0)
             // The title card has no block of its own: it sits straight on the screen's color (the item's).
-            .background(open && !focusCard ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .background(boxed ? PanelPalette.field : .clear, in: RoundedRectangle(cornerRadius: 12))
             // Any other open item can sit on an item's color: its field gets the page color under it, so it reads.
-            .background(open && !focusCard ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .onPageColor(open && !focusCard)
+            .background(boxed ? Color.canvas : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .onPageColor(boxed)
             .padding(.leading, !showsMark ? StatusBar.margin : open ? -ItemField.inset : 0)
             // Middle of the first line of text lines up with the middle of the bars.
             .alignmentGuide(.rowLine) { d in (d[.firstTextBaseline] - fieldTop) * 0.65 + fieldTop }
