@@ -1281,6 +1281,7 @@ final class StoreTests: XCTestCase {
         s.save()
         XCTAssertTrue(s.isEmptyNote(blank))
         for n in [titled, noted, dated, parent, photo, outline] { XCTAssertFalse(s.isEmptyNote(n)) }
+        XCTAssertTrue(s.isEmptyItem(blank)); XCTAssertFalse(s.isEmptyItem(titled))
         s.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(-3600))
         XCTAssertEqual(s.quickNotes().count, 7, "just made: left alone")
         s.deleteEmptyNotes(untouchedSince: Date().addingTimeInterval(1), except: open.id)
