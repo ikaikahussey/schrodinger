@@ -3,7 +3,7 @@ import SwiftUI
 // History is a mode of the outline (header menu → History), not a screen of its own. While it is on, the outline
 // shows what changed in the chosen period, in place: items added are marked green, items deleted come back as
 // struck-through rows where they used to be (each with a Reinstate button), and a renamed item shows its old text
-// above it. A bar under the header names the period and has the Done button that leaves the mode.
+// above it. A bar under the header names the period; the round × at its right end (or Escape) leaves the mode.
 
 /// What History mode adds to the outline: a mark for each current item that changed, and the deleted items, by the
 /// item they were under.
@@ -37,15 +37,16 @@ struct OutlineHistory {
     }
 }
 
-/// The bar under the header while History mode is on: the period, what changed, and Done.
+/// The bar under the header while History mode is on: the period, what changed, and the × that leaves.
 struct HistoryBar: View {
     @Binding var period: HistoryPeriod
     let summary: String
-    let onDone: () -> Void
+    /// Text is being typed or an item is open: Escape belongs to that, not to the bar.
+    let typing: Bool
+    let onLeave: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "clock.arrow.circlepath").font(.system(size: 11, weight: .heavy)).foregroundStyle(Color.ink.opacity(0.6))
             Menu {
                 Picker("Period", selection: $period) { ForEach(HistoryPeriod.allCases) { Text($0.label).tag($0) } }
                     .pickerStyle(.inline)
@@ -55,13 +56,35 @@ struct HistoryBar: View {
             .accessibilityLabel("History period: " + period.label)
             Text(summary).font(Appearance.shared.font.font(.caption)).foregroundStyle(Color.ink.opacity(0.6)).lineLimit(1)
             Spacer(minLength: 4)
-            Button(action: onDone) { pill("DONE", systemImage: "xmark", fill: PanelPalette.peach) }
-                .help("Leave History")
-                .accessibilityLabel("Leave History")
+            leaveButton
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 12).padding(.bottom, 6)
         .background(Color.canvas)
+    }
+
+    /// The one way out: a round button with the nav buttons' look and size.
+    private var leaveButton: some View {
+        Button(action: onLeave) {
+            Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color.ink)
+                .frame(width: 36, height: 36)
+                .background {
+                    Circle().fill(Color.canvas)
+                        .overlay { Circle().strokeBorder(Color.ink.opacity(0.12), lineWidth: 1) }
+                        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+                }
+                .contentShape(Circle().inset(by: -4))
+        }
+        .background {
+            // A button of its own, so that turning Escape off while typing leaves the × working.
+            Button("Leave History", action: onLeave)
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(typing)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .help("Leave History (Escape)")
+        .accessibilityLabel("Leave History")
     }
 
     private func pill(_ text: String, systemImage: String, fill: Color) -> some View {
