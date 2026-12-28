@@ -149,6 +149,7 @@ struct ContentView: View {
         // Back in the foreground: time has passed, so the badge and the next notifications are brought up to date.
         .onChange(of: scenePhase) { _, p in
             if p == .active {
+                Appearance.shared.refreshHearts()
                 Appearance.shared.refreshDay()
                 Task { await Appearance.shared.loadWebPalettes() }
             }

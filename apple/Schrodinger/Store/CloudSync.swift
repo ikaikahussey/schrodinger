@@ -32,7 +32,7 @@ final class CloudSync {
             let type = e.type, ok = e.succeeded, err = e.error.map(CloudSync.describe)
             MainActor.assumeIsolated {
                 if ok {
-                    if type == .import { CloudSync.shared.lastImport = end }
+                    if type == .import { CloudSync.shared.lastImport = end; Appearance.shared.refreshHearts() }
                     if type == .export { CloudSync.shared.lastExport = end }
                     CloudSync.shared.lastError = nil
                 } else if let err { CloudSync.shared.lastError = err }
