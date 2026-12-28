@@ -494,7 +494,7 @@ struct OutlineView: View {
         VStack(spacing: 0) {
             filterTitle
             if let h = history {
-                HistoryBar(period: $historyPeriod, summary: h.summary) { withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
+                HistoryBar(period: $historyPeriod, summary: h.summary, typing: typingText) { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn = false } }
                     .transition(.opacity)
             }
         }
@@ -1186,8 +1186,9 @@ struct OutlineView: View {
                 Label("Show as \(other.label)", systemImage: other.symbol)
             }
             // What was added and deleted lately, shown on the outline itself; deleted items can be brought back.
-            Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn.toggle() } } label: {
-                Label(historyOn ? "Leave History" : "History", systemImage: "clock.arrow.circlepath")
+            // Not listed while it is on: the × in the History bar is the way out.
+            if !historyOn {
+                Button { finishTyping(); withAnimation(.snappy(duration: 0.22)) { historyOn = true } } label: { Label("History", systemImage: "clock.arrow.circlepath") }
             }
             // The fold button's hold, for where that button is not shown (the Console grid) or a hold is no use.
             Button { finishTyping(); setHarp(!harp) } label: { Label(harp ? "Leave Xylophone Mode" : "Xylophone Mode", systemImage: "pianokeys") }
