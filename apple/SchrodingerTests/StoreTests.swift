@@ -886,6 +886,15 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(look.isHearted(mine))
         look.toggleHeart(mine)
         XCTAssertEqual(look.keptPalettes.first, mine)
+        // Custom colors, chosen or copied from a palette, leave the hearts alone, also as stored.
+        let (palette, rotation, contexts, modes, selected) = (look.palette, look.rotation, look.customContexts, look.customModes, look.customSelected)
+        defer { look.restore(palette: palette, rotation: rotation); look.customContexts = contexts; look.customModes = modes; look.customSelected = selected }
+        look.palette = .custom
+        look.copyToCustom(mine)
+        XCTAssertTrue(look.isHearted(mine))
+        XCTAssertTrue(look.palettes.contains(mine))
+        let kept = UserDefaults.standard.data(forKey: "heartedPalettes").flatMap { try? JSONDecoder().decode([ColorSuite].self, from: $0) }
+        XCTAssertEqual(kept?.first, mine)
         XCTAssertEqual(look.palettes.count, 5 + before + 1)
         look.toggleHeart(mine)
         XCTAssertFalse(look.isHearted(mine))
