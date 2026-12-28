@@ -59,7 +59,7 @@ struct HistoryBar: View {
             leaveButton
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 12).padding(.bottom, 6)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
         .background(Color.canvas)
     }
 
@@ -76,13 +76,7 @@ struct HistoryBar: View {
                 }
                 .contentShape(Circle().inset(by: -4))
         }
-        .background {
-            // A button of its own, so that turning Escape off while typing leaves the × working.
-            Button("Leave History", action: onLeave)
-                .keyboardShortcut(.escape, modifiers: [])
-                .disabled(typing)
-                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
-        }
+        .keyboardShortcut(typing ? nil : KeyboardShortcut(.escape, modifiers: []))
         .help("Leave History (Escape)")
         .accessibilityLabel("Leave History")
     }
