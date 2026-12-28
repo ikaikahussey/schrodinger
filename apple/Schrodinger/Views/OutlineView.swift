@@ -2889,7 +2889,7 @@ struct NodeRow: View {
     private var store: Store { Store(ctx) }
     /// One size for every item's text. A top-level item's title is semibold; everything else is regular.
     private var titleFont: Font { node.isProject ? Appearance.shared.font.font(.body).weight(.semibold) : Appearance.shared.font.font(.body) }
-    /// A to-do has a check box in its mark (and on the title card).
+    /// A to-do has a check box in its mark (and, with its controls on show, beside the target).
     private var checkable: Bool { node.isTodo }
     /// Past due and not done.
     private var overdue: Bool { node.state != .done && (node.due?.isOverdue() ?? false) }
@@ -2965,27 +2965,6 @@ struct NodeRow: View {
     /// The focus card's due date, as text.
     nonisolated static func focusDue(_ due: Date) -> String {
         "DUE " + due.formatted(.dateTime.month(.abbreviated).day()).uppercased()
-    }
-    /// The focus card's first line on a to-do: its check box, then its date, or "Add date" when it has none and is open (tap
-    /// either for the calendar).
-    private var todoLine: some View {
-        HStack(spacing: 6) {
-            TodoBox(node: node, size: 20)
-            if node.due != nil || !done {
-            Button { commit(); showCalendar = true } label: {
-                Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
-                    .font(PanelPalette.label(.caption))
-                    .tracking(0.6)
-                    .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.5))
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Pick a date")
-            .accessibilityHint("Opens the calendar")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
     /// The line through a checked item's title while it is a field: a text field does not draw a strikethrough, so the
     /// same text lies over it with only its line showing.
@@ -3288,7 +3267,6 @@ struct NodeRow: View {
             }
             }
                 shortTitleOffer
-                if focusCard && checkable { todoLine }
                 controlRow
             }
             }
@@ -3614,15 +3592,37 @@ struct NodeRow: View {
         }
     }
 
-    /// The item field's controls, as bare glyphs on their own line under the title, always in the same places:
+    /// The item field's controls, as bare glyphs on their own line under the title, always in the same order:
+    /// to-do (the target) with, on a to-do, its check box joined to it and its date beside them;
     /// the AI (tap: have the AI do this now; touch and hold, or right-click on the Mac: apply a prompt, weave); apply
     /// a prompt; notes (shows the item's notes and puts the cursor there; the notes are hidden until then unless the
-    /// item has some); people; to-do (the target) and, on a to-do, the calendar; the item's color; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
+    /// item has some); people; the item's color; + (a menu on a tap: new item below, new child, attach, link to an item); and "more"
     /// (what the AI last brought back, delete). While a result awaits review the AI's place goes
     /// to Redo and Approve, and its prompt and weave are in "more". At the far end, the OK checkmark closes the item (or Return in its text, or Esc).
     /// Side of the OK checkmark at the end of the controls.
     static let okSize: CGFloat = 26
     @ViewBuilder private var controlRow: some View {
+        Group {
+            if node.isTodo {
+                // Too narrow for one line (a phone): the to-do's own controls stay where they are and the others go under
+                // them, so nothing runs off the edge.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) { todoControls; otherControls }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 0) { todoControls }.frame(minHeight: Self.okSize)
+                        otherControls
+                    }
+                }
+            } else {
+                HStack(spacing: 0) { todoControls; otherControls }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The first glyph lines up with the text's left edge.
+        .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    /// The controls after the to-do's.
+    @ViewBuilder private var otherControls: some View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
         let reviewing = node.state == .review
         let aiHelp: String = working ? "The AI is working on this" : "AI: hand off, apply a prompt, weave"
@@ -3656,7 +3656,6 @@ struct NodeRow: View {
             FieldIcon(systemImage: "person.crop.circle.badge.plus", on: !node.people.isEmpty, width: ItemField.compact) { openPeople() }
                 .help(node.people.isEmpty ? "Attach people" : "People on this item")
                 .accessibilityLabel("People")
-            todoControls
             colorControl
             // +: a menu, opened by a tap. A new item below, a new child, attachments, a link to another item. An item
             // with no text is removed when the keyboard leaves it, so it can't take a child, a sibling or an item
@@ -3702,21 +3701,47 @@ struct NodeRow: View {
             // On the item focused on it is here only while typing.
             if NodeRow.showsDone(typing: typing, focusedOn: zoomed) { doneButton }
         }
-        .frame(maxWidth: .infinity, minHeight: Self.okSize)   // the same height with and without the checkmark
-        // The first glyph lines up with the text's left edge.
-        .padding(.horizontal, -(ItemField.compact - 18) / 2)
+        .frame(minHeight: Self.okSize)   // the same height with and without the checkmark
     }
-    /// To-do: the target makes the item a to-do, or an ordinary item again. Lit while it is one; then the calendar is
-    /// beside it, for a date if it needs one (lit while it has one).
+    /// To-do: the target makes the item a to-do, or an ordinary item again. On a to-do its check box comes out of the
+    /// target and the two sit in one capsule, so the button and the box it makes read as one control; the date is next to
+    /// them. The target comes first and stays where it is: a second tap on it undoes the first, and never checks the box.
     @ViewBuilder private var todoControls: some View {
-        FieldIcon(systemImage: Store.todoSymbol, on: node.isTodo, width: ItemField.compact) { toggleTodo() }
-            .help(node.isTodo ? "To-do (tap to make it an ordinary item)" : "Make it a to-do")
-            .accessibilityLabel("To-do").accessibilityValue(node.isTodo ? "On" : "Off")
-        if node.isTodo {
-            FieldIcon(systemImage: "calendar", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
-                .help(node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date")
-                .accessibilityLabel(node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date")
+        HStack(spacing: 0) {
+            FieldIcon(systemImage: Store.todoSymbol, on: node.isTodo, width: ItemField.compact) { toggleTodo() }
+                .help(node.isTodo ? "To-do (tap to make it an ordinary item)" : "Make it a to-do")
+                .accessibilityLabel("To-do").accessibilityValue(node.isTodo ? "On" : "Off")
+            if node.isTodo {
+                TodoBox(node: node, size: 16, touch: 26)
+                    .frame(height: 24)
+                    .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+            }
         }
+        .background { if node.isTodo { Capsule().fill(Color.ink.opacity(0.1)).transition(.opacity) } }
+        if node.isTodo { dateControl }
+    }
+    /// A to-do's date, or a way to add one: in words on the title card, else the calendar (lit while there is a date).
+    @ViewBuilder private var dateControl: some View {
+        let label = node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date"
+        Group {
+            if focusCard && (node.due != nil || !done) {
+                Button { commit(); showCalendar = true } label: {
+                    Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
+                        .font(PanelPalette.label(.caption))
+                        .tracking(0.6)
+                        .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.6))
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .contentShape(Rectangle().inset(by: -4))
+                }
+                .buttonStyle(.plain)
+            } else {
+                FieldIcon(systemImage: "calendar", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
+            }
+        }
+        .help(label)
+        .accessibilityLabel(label).accessibilityHint("Opens the calendar")
     }
     /// The item's color: a box with the scheme's palette. Lit while the item has a color of its own choosing.
     private var colorControl: some View {
