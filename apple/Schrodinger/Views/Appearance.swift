@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// Where the colors come from: a palette (five new ones a day from the web, Shared/WebPalettes.swift, and those the user
 /// has hearted), or the user's own colors.
@@ -104,11 +105,15 @@ final class Appearance {
         }
     }
     private static let rotationKey = "paletteShown"
-    /// The palettes the user has kept, the latest first.
+    /// The palettes the user has kept, the latest first. The data store has them too, for the user's other devices
+    /// (`HeartedPalettes`); the copy in UserDefaults serves until the store is open, or if it can't be opened.
     private(set) var hearts: [ColorSuite] {
         didSet { if let data = try? JSONEncoder().encode(hearts) { d.set(data, forKey: Self.heartsKey) } }
     }
     private static let heartsKey = "heartedPalettes"
+    private var heartStore: HeartedPalettes?
+    /// Set once the store has every heart in UserDefaults. From then on a heart missing from the store was taken back.
+    private static let heartsStoredKey = "heartedPalettesStored"
     /// The web's list, once downloaded (empty: not yet).
     private(set) var webPalettes: [[String]]
     private static let webKey = "webPalettes"
@@ -201,7 +206,27 @@ final class Appearance {
     func isHearted(_ s: ColorSuite) -> Bool { hearts.contains { $0.id == s.id } }
     /// Keeps a palette for good, or lets it go.
     func toggleHeart(_ s: ColorSuite) {
-        if isHearted(s) { hearts.removeAll { $0.id == s.id } } else { hearts.insert(s, at: 0) }
+        let had = isHearted(s)
+        if had { hearts.removeAll { $0.id == s.id } } else { hearts.insert(s, at: 0) }
+        do {
+            guard let heartStore else { throw CocoaError(.persistentStoreOpen) }
+            if had { try heartStore.remove(s.id) } else { try heartStore.add([s]) }
+        } catch { d.set(false, forKey: Self.heartsStoredKey) }   // the next launch adds what is missing
+    }
+    /// Connects the hearts to the data store, at launch. The first time, those from before they synced go in.
+    func linkHearts(_ container: ModelContainer) {
+        let store = HeartedPalettes(container: container)
+        if !d.bool(forKey: Self.heartsStoredKey) {
+            guard (try? store.add(hearts)) != nil else { return }
+            d.set(true, forKey: Self.heartsStoredKey)
+        }
+        heartStore = store
+        refreshHearts()
+    }
+    /// Takes in hearts given or taken back on another device.
+    func refreshHearts() {
+        guard let now = try? heartStore?.all(), now != hearts else { return }
+        hearts = now
     }
     /// Another palette each day, out of `palettes`. Off holds the one showing.
     var rotates: Bool {

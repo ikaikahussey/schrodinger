@@ -100,6 +100,7 @@ enum ReminderRefresh {
         do { c = try ModelContainer(for: schema, configurations: [config]) }
         catch { openError = error; c = try! ModelContainer(for: schema, configurations: [ModelConfiguration("Schrodinger-local", schema: schema, cloudKitDatabase: .none)]) }
         CloudSync.shared.opened(sync: sync, error: openError)
+        if openError == nil { Appearance.shared.linkHearts(c) }   // the fallback store has no hearts to read
         Store(c.mainContext).migrateModesToTags()   // items from before modes became tags
         Store(c.mainContext).pruneDoneDated()       // checked-off dated items, a week after they were done
         Store(c.mainContext).pruneHistory()         // deleted-item history, 90 days back
