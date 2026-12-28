@@ -3602,12 +3602,32 @@ struct NodeRow: View {
     /// Side of the OK checkmark at the end of the controls.
     static let okSize: CGFloat = 26
     @ViewBuilder private var controlRow: some View {
+        Group {
+            if node.isTodo {
+                // Too narrow for one line (a phone): the to-do's own controls stay where they are and the others go under
+                // them, so nothing runs off the edge.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) { todoControls; otherControls }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 0) { todoControls }.frame(minHeight: Self.okSize)
+                        otherControls
+                    }
+                }
+            } else {
+                HStack(spacing: 0) { todoControls; otherControls }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The first glyph lines up with the text's left edge.
+        .padding(.horizontal, -(ItemField.compact - 18) / 2)
+    }
+    /// The controls after the to-do's.
+    @ViewBuilder private var otherControls: some View {
         let empty = title.trimmingCharacters(in: .whitespaces).isEmpty
         let reviewing = node.state == .review
         let aiHelp: String = working ? "The AI is working on this" : "AI: hand off, apply a prompt, weave"
         let moreHasMiddle: Bool = node.isQuickNote || reviewing
         HStack(spacing: 0) {
-            todoControls
             // The AI. (There is no glyph for who holds the item: handing an item to the AI makes the AI its holder.)
             // One wand, a menu on a tap: hand off, apply a prompt, weave (each named, so the choice is plain).
             HStack(spacing: 0) {
@@ -3681,9 +3701,7 @@ struct NodeRow: View {
             // On the item focused on it is here only while typing.
             if NodeRow.showsDone(typing: typing, focusedOn: zoomed) { doneButton }
         }
-        .frame(maxWidth: .infinity, minHeight: Self.okSize)   // the same height with and without the checkmark
-        // The first glyph lines up with the text's left edge.
-        .padding(.horizontal, -(ItemField.compact - 18) / 2)
+        .frame(minHeight: Self.okSize)   // the same height with and without the checkmark
     }
     /// To-do: the target makes the item a to-do, or an ordinary item again. On a to-do its check box comes out of the
     /// target and the two sit in one capsule, so the button and the box it makes read as one control; the date is next to
@@ -3702,30 +3720,24 @@ struct NodeRow: View {
         .background { if node.isTodo { Capsule().fill(Color.ink.opacity(0.1)).transition(.opacity) } }
         if node.isTodo { dateControl }
     }
-    /// A to-do's date, or a way to add one: in words on the title card where they fit, else the calendar (lit while
-    /// there is a date).
+    /// A to-do's date, or a way to add one: in words on the title card, else the calendar (lit while there is a date).
     @ViewBuilder private var dateControl: some View {
         let label = node.due.map { "Date: " + $0.agendaLabel } ?? "Add a date"
-        let icon = FieldIcon(systemImage: "calendar", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
         Group {
             if focusCard && (node.due != nil || !done) {
-                ViewThatFits(in: .horizontal) {
-                    Button { commit(); showCalendar = true } label: {
-                        Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
-                            .font(PanelPalette.label(.caption))
-                            .tracking(0.6)
-                            .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.6))
-                            .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 8)
-                            .frame(height: 24)
-                            .contentShape(Rectangle().inset(by: -4))
-                    }
-                    .buttonStyle(.plain)
-                    icon
+                Button { commit(); showCalendar = true } label: {
+                    Text(node.due.map(NodeRow.focusDue) ?? "ADD DATE")
+                        .font(PanelPalette.label(.caption))
+                        .tracking(0.6)
+                        .foregroundStyle(overdue ? Color.red : Color.ink.opacity(0.6))
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .contentShape(Rectangle().inset(by: -4))
                 }
-                .layoutPriority(1)   // measured with all the room the other controls leave
+                .buttonStyle(.plain)
             } else {
-                icon
+                FieldIcon(systemImage: "calendar", on: node.due != nil, width: ItemField.compact) { commit(); showCalendar = true }
             }
         }
         .help(label)
