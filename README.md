@@ -69,6 +69,30 @@ Paused or archived projects are skipped. Every AI action is logged in `activity`
 - Filters: Mine / AI's / Needs review / Blocked / Due this week, plus a mode filter.
 - Modes: `call`, `errand`, `email`, `write`, `research`, `meeting`, `admin`, `other`. Set via `#call` etc. in a title, the mode chip, or the Selected panel. **Batch by mode** flattens open leaf tasks across all active projects into mode groups (sorted by due date) so similar work can be done in one sitting; checkboxes work there too.
 
+## Labs and feedback
+
+The **Labs** tab in the side panel appears when Easier Labs (Easier Stack) is set up. It has:
+
+- **Try something new:** features you can turn on and off.
+- **Changes made from your feedback:** each with **Undo**.
+- **Tell us what to change:** sends only what you type. Nothing from the outline is attached.
+- **Suggestions:** a board with votes, and replies to what you sent.
+
+Settings the app reads from Easier Labs:
+
+| Setting | Values |
+|---|---|
+| `theme` | `console`, `light` |
+| `default_filter` | `all`, `human`, `ai`, `review`, `blocked`, `week` |
+| `default_view` | `outline`, `batch` |
+| `default_panel` | `inbox`, `review`, `detail`, `digest`, `calendar`, `activity` |
+
+In the page script, `flag('key')` says whether a Labs feature is on.
+
+**Set up:** turn on Easier Labs for the project in Easier Stack, give it the schema above (`PATCH /v1/projects/<id>/labs`), and set `EASIER_URL` and `EASIER_TOKEN` (an app token) on the host. The app has one user, so `apply: "auto"` fits: a change applies at once and can be undone. Without the two variables, or when Easier Stack can't be reached, the tab is hidden and the rest of the app is unaffected.
+
+The native app in `apple/` does not use Easier Labs yet.
+
 ## Themes
 
 Default is the dark console theme: black background, warm pastel rail segments with rounded elbows, pill controls, and a readable normal-width sans (Inter, system fallback) rather than condensed caps. A light theme is available via the Theme button; the choice persists in the browser. Rail segments act as shortcuts (Projects → outline, Tasks → batch view, Agents → activity).
@@ -79,6 +103,7 @@ Default is the dark console theme: black background, warm pastel rail segments w
 server/db.js      data layer (Postgres via pg, or embedded PGlite)
 api/index.js      Vercel function entry
 server/app.js     REST API
+server/labs.js    Easier Labs client and input checks (Labs tab)
 server/index.js   entry
 server/seed.js    sample data
 harness/index.js  scheduler, spawns sub-agents

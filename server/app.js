@@ -3,8 +3,9 @@ const path = require('node:path');
 const cal = require('./calendar');
 
 const { createAuth } = require('./auth');
+const { createLabs } = require('./labs');
 
-function createApp(db, harness, { auth = createAuth() } = {}) {
+function createApp(db, harness, { auth = createAuth(), labs = createLabs() } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
@@ -93,6 +94,22 @@ function createApp(db, harness, { auth = createAuth() } = {}) {
   app.get('/api/events', wrap(req => db.events({ from: req.query.from, to: req.query.to, project_id: req.query.project_id || null })));
 
   // Harness controls
+  // Labs and feedback (Easier Labs). Behind the same login as the rest of the API.
+  const labsWrap = fn => async (req, res) => {
+    try { res.json(await fn(req)); }
+    catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 400).json({ error: e.message, code: e.code }); }
+  };
+  app.get('/api/labs', labsWrap(() => labs.overview()));
+  app.post('/api/labs/used', labsWrap(async req => { await labs.used(Array.isArray(req.body.flags) ? req.body.flags.slice(0, 50) : []); return { ok: true }; }));
+  app.post('/api/labs/opt', labsWrap(req => labs.opt(req.body)));
+  app.post('/api/labs/feedback', labsWrap(req => labs.feedback(req.body)));
+  app.post('/api/labs/suggestions', labsWrap(req => labs.suggest(req.body)));
+  app.post('/api/labs/vote', labsWrap(req => labs.vote(req.body)));
+  app.post('/api/labs/settings', labsWrap(req => labs.settings(req.body)));
+  app.post('/api/labs/changes/:id/accept', labsWrap(req => labs.accept(req.params.id)));
+  app.post('/api/labs/changes/:id/decline', labsWrap(req => labs.decline(req.params.id)));
+  app.post('/api/labs/changes/:id/revert', labsWrap(req => labs.revert(req.params.id)));
+
   app.get('/api/harness/status', wrap(async () => ({ ...harness.status(), auth: auth.enabled, runs: await db.runs() })));
   // Scheduled entry point (Vercel Cron sends Authorization: Bearer $CRON_SECRET)
   app.get('/api/harness/cron', (req, res) => {
