@@ -158,6 +158,8 @@ struct ConsolePath: View {
         var color = Color.ink
     }
     let steps: [Step]
+    /// The page's left margin, which the logo's block runs through to the edge of the screen.
+    var margin: CGFloat = 0
     let go: (UUID?) -> Void
     /// The step a dragged tile would go to if let go now: ringed, a little bigger.
     var target: PathDrop? = nil
@@ -167,35 +169,73 @@ struct ConsolePath: View {
     nonisolated static let space = "consoleGrid"
 
     var body: some View {
-        WrapLayout(spacing: 6) {
-            crumb(id: nil, fill: Color.ink, label: "Whole outline") { CatLogo().frame(width: 26, height: 26) }
-            ForEach(steps) { step in
-                let name = step.title.isEmpty ? "Untitled" : step.title
-                crumb(id: step.id, fill: step.color, label: name) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
-                        Text(name).strikethrough(step.done).lineLimit(1).truncationMode(.tail)
+        HStack(alignment: .top, spacing: 6) {
+            logo
+            WrapLayout(spacing: 6) {
+                ForEach(steps) { step in
+                    let name = step.title.isEmpty ? "Untitled" : step.title
+                    crumb(id: step.id, fill: step.color, label: name) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.6)
+                            Text(name).strikethrough(step.done).lineLimit(1).truncationMode(.tail)
+                        }
                     }
                 }
             }
+            .padding(.top, (Self.logoHeight - Self.stepHeight) / 2)   // the first line is level with the logo
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Path")
     }
 
+    private static let logoHeight: CGFloat = 44
+    private static let stepHeight: CGFloat = 34
+    /// How far the logo's block is drawn past the left of the page: beyond the edge of the screen, whatever safe area
+    /// there is, and also while the block shrinks a little under a finger.
+    private static let bleed: CGFloat = 200
+
+    /// The whole outline: the cat on a block of color like the nav's (`navBlock`), the other way around. Its left side
+    /// runs off the screen and its right corners are rounded.
+    private var logo: some View {
+        let shape = UnevenRoundedRectangle(bottomTrailingRadius: TileNest.tileRadius, topTrailingRadius: TileNest.tileRadius)
+        return Button { go(nil) } label: {
+            CatLogo().frame(width: 26, height: 26)
+                .padding(.leading, margin).padding(.trailing, 14)
+                .frame(height: Self.logoHeight)
+                .background {
+                    shape.fill(Color.canvas).overlay { shape.fill(Color.ink.opacity(0.1)) }
+                        .padding(.leading, -Self.bleed)
+                }
+                .onPageColor()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ConsoleTileButtonStyle())
+        .help("Up to Whole outline")
+        .accessibilityLabel("Whole outline")
+        .accessibilityHint("Moves up to it")
+        .overlay {
+            if target == .top {
+                shape.strokeBorder(Color.ink, lineWidth: 3).padding(.leading, -Self.bleed).allowsHitTesting(false)
+            }
+        }
+        .scaleEffect(target == .top ? 1.12 : 1, anchor: .leading)
+        .animation(TileMotion.lift, value: target == .top)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { placed(.top, $0) }
+    }
+
     /// One step, tinted in its item's color.
-    private func crumb<Label: View>(id: UUID?, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
-        let spot: PathDrop = id.map { PathDrop.item($0) } ?? .top
+    private func crumb<Label: View>(id: UUID, fill: Color, label: String, @ViewBuilder content: () -> Label) -> some View {
+        let spot = PathDrop.item(id)
         let shape = Capsule()
         return Button { go(id) } label: {
             content()
                 .font(PanelPalette.label(.subheadline))
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 12)
-                .frame(minWidth: 40, minHeight: 34)
+                .frame(minWidth: 40, minHeight: Self.stepHeight)
                 // On the page color, whatever the screen's color is behind the path.
-                .background { shape.fill(fill.opacity(id == nil ? 0.15 : 0.4)).background(Color.canvas, in: shape) }
+                .background { shape.fill(fill.opacity(0.4)).background(Color.canvas, in: shape) }
                 .onPageColor()
                 .contentShape(shape)
         }

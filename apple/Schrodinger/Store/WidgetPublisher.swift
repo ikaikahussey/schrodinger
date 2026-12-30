@@ -44,7 +44,6 @@ enum WidgetPublisher {
         var next = snapshot(of: store, levelColors: levelColorHexes())
         let look = Appearance.shared
         next.display = look.displayMode.rawValue
-        next.tileShape = look.tileShape.rawValue
         next.darkTheme = look.colorScheme == .dark
         next.canvas = look.suite?.canvas
         next.palettes = look.palettes

@@ -124,10 +124,8 @@ final class Appearance {
     var sounds: Bool { didSet { d.set(sounds, forKey: "outlineSounds") } }
     /// List or Console grid. Independent of the color scheme.
     var displayMode: DisplayMode { didSet { d.set(displayMode.rawValue, forKey: "displayMode") } }
-    /// The Console grid's tiles: rounded or rectangles (ConsoleGrid.swift).
     /// A shorter title is offered for an item whose title is long, or cut short on its Console tile (`TitleSuggestions`).
     var suggestTitles: Bool { didSet { d.set(suggestTitles, forKey: "suggestTileTitles") } }
-    var tileShape: ConsoleTileShape { didSet { d.set(tileShape.rawValue, forKey: "consoleTileShape") } }
     /// Space above and below a row's line.
     let rowPadding: CGFloat = 6
     /// Text size on the Mac, as a multiple of the standard size (View ▸ Bigger / Smaller / Actual Size).
@@ -176,7 +174,6 @@ final class Appearance {
         font = AppFontFamily(rawValue: d.string(forKey: "fontFamily") ?? "") ?? .helveticaNeue
         sounds = d.object(forKey: "outlineSounds") as? Bool ?? true
         suggestTitles = d.object(forKey: "suggestTileTitles") as? Bool ?? true
-        tileShape = ConsoleTileShape(saved: d.string(forKey: "consoleTileShape"))
         textScale = (d.object(forKey: "textScale") as? Double).map { CGFloat($0) } ?? 1
         let env = EnvironmentValues()
         let start = Palette(TrendingPalettes.all[0], slots: true)

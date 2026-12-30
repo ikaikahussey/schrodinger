@@ -15,36 +15,10 @@ import SwiftData
 // moment, then move (a quick swipe scrolls the page; holding still opens the tile's menu). See TileArrange, below.
 // Searching, filtering, History and xylophone mode show the outline as a list (they show matches at every level).
 // A tile's size follows the number of items under it (TileMosaic, below), and those items are drawn inside it as
-// pieces of its own translucent color, two levels deep (TileNest, below). Its shape is chosen in Settings (Appearance
-// → Tile shape): rounded tiles with gaps, or rectangles that fill the page edge to edge with a hairline between them.
-// Rectangles, and every item's own page, are laid in rows that fill the screen, each tile wide enough to read
+// pieces of its own translucent color, two levels deep (TileNest, below). Every tile is the same shape, a rounded
+// rectangle with the corner radius of the nav's block (TileNest.tileRadius).
+// The tiles of an item's own page are laid in rows that fill the screen, each tile wide enough to read
 // (ConsoleDepth.page).
-
-/// The shape of the Console theme's tiles.
-enum ConsoleTileShape: String, CaseIterable, Identifiable {
-    case rounded, rectangle
-    var id: String { rawValue }
-    /// The shape saved in Settings. Rectangle and Tessellation were once two choices; both are now Rectangle, laid
-    /// out as the tessellation was.
-    init(saved: String?) { self = saved == "tessellation" ? .rectangle : ConsoleTileShape(rawValue: saved ?? "") ?? .rounded }
-    var label: String {
-        switch self { case .rounded: "Rounded"; case .rectangle: "Rectangle" }
-    }
-    /// The tile's corner radii.
-    var radii: TileNest.Radii {
-        switch self {
-        case .rounded: TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
-        case .rectangle: .zero
-        }
-    }
-    /// The outline drawn for a tile.
-    var outline: AnyShape { Self.outline(radii) }
-    /// The outline with these corner radii.
-    static func outline(_ r: TileNest.Radii) -> AnyShape {
-        if r == .zero { return AnyShape(Rectangle()) }
-        return AnyShape(UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading, bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing, style: .continuous))
-    }
-}
 
 /// What a tile shows about its item besides its title, count and due date: its attachments, links to other items and
 /// notes, its status, and the items under it (two levels) for the nest drawn inside it (see `TileNest`).
@@ -83,9 +57,6 @@ struct ConsoleTile: View {
     /// How big the tile is, 1 to 3 (see `TileMosaic`): a bigger tile has room for more avatars. Its text is the same
     /// size as every other tile's.
     var span = 1
-    var shape: ConsoleTileShape = .rounded
-    /// The tile's corners, when it is a piece of a zoomed item's page (nil: the tile shape's own).
-    var radii: TileNest.Radii? = nil
     /// The color of the zoomed item's screen, which the tile lies on (nil: it lies on the canvas).
     var page: Color? = nil
     var info = ConsoleTileInfo()
@@ -96,6 +67,9 @@ struct ConsoleTile: View {
     /// The item to offer a shorter title for when its title does not fit (nil: none is offered). See `TileTitle`.
     var offersTitleFor: UUID? = nil
     @Environment(\.colorScheme) private var scheme
+
+    /// The one shape of every tile: a rounded rectangle.
+    static let outline = RoundedRectangle(cornerRadius: TileNest.tileRadius, style: .continuous)
 
     /// The text sizes, the same on every tile whatever its size: the title, the status marks, the rest of the bottom row.
     static let titleStyle = Font.TextStyle.headline
@@ -116,8 +90,7 @@ struct ConsoleTile: View {
         // The ink is chosen for the color most of the tile shows: one layer over the page, or two where pieces sit.
         let ink = PanelPalette.text(on: TileNest.composite(fill, layers: layers, dark: scheme == .dark, over: page ?? .canvas))
         let small = span < 2
-        let radii = self.radii ?? shape.radii
-        let outline = ConsoleTileShape.outline(radii)
+        let outline = Self.outline
         VStack(alignment: .leading, spacing: 3) {
             // The title starts at the top of every tile, whatever else is on it, so titles line up across the grid.
             Group {
@@ -164,7 +137,7 @@ struct ConsoleTile: View {
         .overlay(alignment: .bottom) { if count > 0 && info.doneKids > 0 { progress(ink: ink).offset(y: 5) } }
         .foregroundStyle(ink)
         .environment(\.colorScheme, ink == .white ? .dark : .light)   // what is in it reads on the tile, not the screen
-        .padding(.horizontal, onPage ? 9 : 12).padding(.vertical, onPage ? 8 : 10)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         // Exactly the size the grid gives it (min 0 as well as max ∞): when its text needs more room than that, the
         // text gives way (the title is cut short), never the tile, which would run into the row below.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
@@ -174,7 +147,7 @@ struct ConsoleTile: View {
                 // A done piece of a page is an outline only, as it was inside the tile.
                 if onPage && done { outline.stroke(fill.opacity(TileNest.opacity), lineWidth: 3) }
                 else { outline.fill(fill.opacity(TileNest.opacity)) }
-                if !info.nest.isEmpty { TileNestView(items: info.nest, page: info.nestPage, fill: fill, radii: radii) }
+                if !info.nest.isEmpty { TileNestView(items: info.nest, page: info.nestPage, fill: fill) }
             }
         }
         // Nothing is drawn outside the tile: a long title is cut at the edge, never laid over the next tile.
@@ -297,17 +270,12 @@ struct TileNestView: View {
     let items: [TileNest.Item]
     var page: CGSize? = nil
     let fill: Color
-    /// The tile's corner radii, which the pieces in its corners follow.
-    var radii = TileNest.Radii.zero
 
     var body: some View {
         Canvas { ctx, size in
             let color = fill.opacity(TileNest.opacity)
-            for b in TileNest.boxes(items, page: page, in: CGRect(origin: .zero, size: size), radii: radii) {
-                let r = b.radii
-                let path = UnevenRoundedRectangle(topLeadingRadius: r.topLeading, bottomLeadingRadius: r.bottomLeading,
-                                                  bottomTrailingRadius: r.bottomTrailing, topTrailingRadius: r.topTrailing,
-                                                  style: .continuous).path(in: b.rect)
+            for b in TileNest.boxes(items, page: page, in: CGRect(origin: .zero, size: size), radius: TileNest.tileRadius) {
+                let path = RoundedRectangle(cornerRadius: b.radius, style: .continuous).path(in: b.rect)
                 if b.done {
                     ctx.stroke(path, with: .color(color), lineWidth: 1.5)
                 } else {

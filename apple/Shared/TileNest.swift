@@ -16,8 +16,17 @@ enum TileNest {
     /// The one gutter used everywhere in a tile: from the tile's edge to its pieces, between pieces, and from a
     /// piece's edge to the pieces inside it.
     static let gutter: CGFloat = 5
-    /// The corner radius of a piece's corners that are not in a corner of the piece around it.
+    /// The corner radius of every tile, all four corners: the same as the blocks the nav and the logo stand on.
+    static let tileRadius: CGFloat = 20
+    /// The least corner radius of a piece inside a tile.
     static let pieceRadius: CGFloat = 3
+    /// The corner radius of a piece of this size in a tile (or piece) with corner radius `outer`: one gutter less, so
+    /// the gutter stays even around the bend. Never so round that a small piece turns into an oval.
+    static func pieceRadius(in outer: CGFloat, size: CGSize, gutter: CGFloat = gutter) -> CGFloat {
+        capped(max(pieceRadius, outer - gutter), size: size)
+    }
+    /// `radius`, or less on something too small for it: a third of its shorter side, so its sides stay straight.
+    static func capped(_ radius: CGFloat, size: CGSize) -> CGFloat { min(radius, min(size.width, size.height) / 3) }
 
     struct Item: Equatable {
         var weight: Double
@@ -31,26 +40,19 @@ enum TileNest {
         var aspect: CGFloat? = nil
     }
 
-    /// Corner radii, clockwise from the top left as SwiftUI names them.
-    struct Radii: Equatable {
-        var topLeading: CGFloat = 0, bottomLeading: CGFloat = 0, bottomTrailing: CGFloat = 0, topTrailing: CGFloat = 0
-        static let zero = Radii()
-    }
-
     struct Box: Equatable {
         var rect: CGRect
         /// 1 for an item directly under the tile, 2 for one under that.
         var depth: Int
         var done: Bool
-        /// A piece in a corner of the piece (or tile) around it follows that corner's curve, one gutter in, so the
-        /// gutter stays even around the bend.
-        var radii = Radii()
+        /// Its corner radius, the same at all four corners.
+        var radius: CGFloat = 0
     }
 
-    /// The pieces for `items` inside `container` (the tile, or the piece they are in, with its corner radii `radii`),
+    /// The pieces for `items` inside `container` (the tile, or the piece they are in, with its corner radius `radius`),
     /// each level inside the piece above it, one `gutter` from the container's edge and from each other. Pieces too
     /// small to see are left out.
-    static func boxes(_ items: [Item], page: CGSize? = nil, aspect: CGFloat? = nil, in container: CGRect, radii: Radii = .zero, depth: Int = 1,
+    static func boxes(_ items: [Item], page: CGSize? = nil, aspect: CGFloat? = nil, in container: CGRect, radius: CGFloat = 0, depth: Int = 1,
                       gutter: CGFloat = gutter, minSide: CGFloat = 5) -> [Box] {
         let area = container.insetBy(dx: gutter / 2, dy: gutter / 2)
         guard depth <= maxDepth, !items.isEmpty, area.width >= minSide + gutter, area.height >= minSide + gutter else { return [] }
@@ -63,22 +65,13 @@ enum TileNest {
                 CGRect(x: area.minX + $0.minX * area.width, y: area.minY + $0.minY * area.height, width: $0.width * area.width, height: $0.height * area.height)
             }
         } ?? Treemap.layout(weights, in: area)
-        let inside = container.insetBy(dx: gutter, dy: gutter)
-        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.5 }
-        func corner(_ outer: CGFloat, _ touches: Bool) -> CGFloat { touches ? max(pieceRadius, outer - gutter) : pieceRadius }
         var out: [Box] = []
         for (item, r) in zip(shown, rects) {
             let piece = r.insetBy(dx: gutter / 2, dy: gutter / 2)
             guard piece.width >= minSide, piece.height >= minSide else { continue }
-            let l = near(piece.minX, inside.minX), rt = near(piece.maxX, inside.maxX)
-            let t = near(piece.minY, inside.minY), bt = near(piece.maxY, inside.maxY)
-            let cap = min(piece.width, piece.height) / 2
-            let pr = Radii(topLeading: min(cap, corner(radii.topLeading, t && l)),
-                           bottomLeading: min(cap, corner(radii.bottomLeading, bt && l)),
-                           bottomTrailing: min(cap, corner(radii.bottomTrailing, bt && rt)),
-                           topTrailing: min(cap, corner(radii.topTrailing, t && rt)))
-            out.append(Box(rect: piece, depth: depth, done: item.done, radii: pr))
-            out += boxes(item.children, page: item.page, aspect: item.aspect, in: piece, radii: pr, depth: depth + 1, gutter: gutter, minSide: minSide)
+            let pr = pieceRadius(in: radius, size: piece.size, gutter: gutter)
+            out.append(Box(rect: piece, depth: depth, done: item.done, radius: pr))
+            out += boxes(item.children, page: item.page, aspect: item.aspect, in: piece, radius: pr, depth: depth + 1, gutter: gutter, minSide: minSide)
         }
         return out
     }

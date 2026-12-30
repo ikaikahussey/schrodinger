@@ -383,7 +383,7 @@ struct RemindersSection: View {
     }
 }
 
-/// Color scheme, typeface, tile shape and outline sounds. Outline or Console is not chosen here: the nav and the menu
+/// Color scheme, typeface and outline sounds. Outline or Console is not chosen here: the nav and the menu
 /// switch it.
 struct AppearanceSection: View {
     @State private var look = Appearance.shared
@@ -393,9 +393,6 @@ struct AppearanceSection: View {
     @State private var choosingStart = false
     var body: some View {
         Section {
-            if look.displayMode == .console {
-                Picker("Tile shape", selection: $look.tileShape) { ForEach(ConsoleTileShape.allCases) { Text($0.label).tag($0) } }
-            }
             Toggle("Suggest short titles", isOn: $look.suggestTitles)
             HStack(spacing: 4) {
                 colorsRow

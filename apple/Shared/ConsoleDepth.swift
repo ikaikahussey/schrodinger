@@ -9,8 +9,6 @@ import CoreGraphics
 enum ConsoleDepth {
     /// The gap between the pieces of an item's own page, and around them.
     static let gutter: CGFloat = 8
-    /// The radius of a piece's corners that are not in a corner of the page.
-    static let pieceRadius: CGFloat = 5
     /// The narrowest a piece of a page gets: room for a word or two of its title.
     static let minTileWidth: CGFloat = 128
     /// The lowest a row of pieces gets, its gutter included: two lines of title over the bottom row.
@@ -113,15 +111,6 @@ enum ConsoleDepth {
         let area = container.insetBy(dx: halfW, dy: halfH)
         let x = area.minX + unit.minX * area.width + halfW, y = area.minY + unit.minY * area.height + halfH
         return CGRect(x: x, y: y, width: max(0, unit.width * area.width - halfW * 2), height: max(0, unit.height * area.height - halfH * 2))
-    }
-
-    /// The corner radii of the piece at `unit`: a piece in a corner of the page follows the page's curve, one gutter in.
-    static func radii(_ unit: CGRect, page: TileNest.Radii) -> TileNest.Radii {
-        let e: CGFloat = 0.001
-        let l = unit.minX < e, t = unit.minY < e, r = unit.maxX > 1 - e, b = unit.maxY > 1 - e
-        func corner(_ outer: CGFloat, _ touches: Bool) -> CGFloat { touches ? max(pieceRadius, outer - gutter) : pieceRadius }
-        return TileNest.Radii(topLeading: corner(page.topLeading, t && l), bottomLeading: corner(page.bottomLeading, b && l),
-                              bottomTrailing: corner(page.bottomTrailing, b && r), topTrailing: corner(page.topTrailing, t && r))
     }
 
     /// The item's rectangle part of the way through a zoom: `far` at 0 (a tile), `near` at 1 (the page). Its size

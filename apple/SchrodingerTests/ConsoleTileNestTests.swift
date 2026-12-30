@@ -43,13 +43,16 @@ final class ConsoleTileNestTests: XCTestCase {
         XCTAssertEqual(inner.map(\.minY).min()!, a.minY + g, accuracy: 0.01)
     }
 
-    /// A piece in a corner of a rounded tile follows the tile's curve, one gutter in; other corners are small.
-    func testCornerPiecesFollowTheTile() {
-        let radii = ConsoleTileShape.rounded.radii
-        let boxes = TileNest.boxes([TileNest.Item(weight: 1), TileNest.Item(weight: 1)], in: area, radii: radii)
-        let first = boxes[0]
-        XCTAssertEqual(first.radii.topLeading, radii.topLeading - TileNest.gutter, accuracy: 0.01)
-        XCTAssertEqual(boxes[1].radii.topLeading, TileNest.pieceRadius, accuracy: 0.01)
+    /// One shape at every level: each piece's corners are one gutter tighter than those of the piece around it, and
+    /// a small piece keeps straight sides instead of turning into an oval.
+    func testPiecesAreRoundedRectangles() {
+        let deep = TileNest.Item(weight: 1, children: [TileNest.Item(weight: 1)])
+        let roomy = TileNest.boxes([deep], in: CGRect(x: 0, y: 0, width: 200, height: 200), radius: TileNest.tileRadius)
+        XCTAssertEqual(roomy.map(\.radius), [TileNest.tileRadius - TileNest.gutter, TileNest.tileRadius - 2 * TileNest.gutter])
+        let many = Array(repeating: TileNest.Item(weight: 1), count: 20)
+        for b in TileNest.boxes(many, in: CGRect(x: 0, y: 0, width: 80, height: 60), radius: TileNest.tileRadius) {
+            XCTAssertLessThanOrEqual(b.radius, min(b.rect.width, b.rect.height) / 3 + 0.01)
+        }
     }
 
     /// Bigger items (more under them) get bigger pieces.

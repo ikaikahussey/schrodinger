@@ -108,13 +108,13 @@ final class WidgetTests: XCTestCase {
     }
 
     func testSnapshotFromAnOlderAppStillReads() throws {
-        // Written before the snapshot carried the app's display mode and tile shape.
+        // Written before the snapshot carried the app's display mode.
         let old = #"{"generated":0,"items":[],"levelColors":["CC5803"],"truncated":0}"#
         let snap = try XCTUnwrap(WidgetSnapshot.decode(Data(old.utf8)))
         XCTAssertNil(snap.display)
         XCTAssertEqual(snap.levelColors, ["CC5803"])
         var now = snap
-        now.display = "console"; now.tileShape = "tessellation"; now.darkTheme = true
+        now.display = "console"; now.darkTheme = true
         XCTAssertEqual(WidgetSnapshot.decode(try XCTUnwrap(now.encoded()))?.display, "console")
     }
 
