@@ -396,3 +396,77 @@ test('shared task: AI preps then hands back; human finishes or sends back; filte
     assert.equal(r.status, 400);
   } finally { server.close(); }
 });
+
+test('labs: off without Easier Stack; with it, calls go out for one subject, behind the login', async () => {
+  const { createLabs } = require('../server/labs');
+  const { createAuth } = require('../server/auth');
+  const { db } = await tmpDb();
+  const listen = app => new Promise(res => { const s = app.listen(0, () => res(s)); });
+  const caller = base => (m, u, b, headers = {}) => new Promise((res, rej) => {
+    const req = http.request(base + u, { method: m, headers: { 'content-type': 'application/json', ...headers } }, r => {
+      let d = ''; r.on('data', c => d += c); r.on('end', () => res({ status: r.statusCode, body: d ? JSON.parse(d) : null }));
+    });
+    req.on('error', rej); if (b) req.write(JSON.stringify(b)); req.end();
+  });
+
+  // A stand-in for Easier Stack that records what it is sent.
+  const seen = [];
+  const reply = {
+    state: { paused: false, flags: { 'board-view': true }, labs: [], settings: { theme: 'light' }, settingsSchema: {}, pending: [], changes: [], sent: [] },
+    board: { suggestions: [{ id: 'lit_1', title: 'Board view', votes: 1, voted: true }] },
+  };
+  const stack = http.createServer((req, res) => {
+    let d = ''; req.on('data', c => d += c); req.on('end', () => {
+      const op = req.url.replace('/labs/v1/', '');
+      seen.push({ op, auth: req.headers.authorization, body: JSON.parse(d) });
+      if (op === 'feedback' && seen.filter(s => s.op === 'feedback').length > 1) { res.writeHead(429, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'daily_limit', message: 'limit' } })); }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(reply[op] || { ok: true }));
+    });
+  });
+  await new Promise(res => stack.listen(0, res));
+  const stackUrl = `http://127.0.0.1:${stack.address().port}`;
+
+  const off = await listen(createApp(db, H(db), { labs: createLabs({ url: '', token: '' }) }));
+  const on = await listen(createApp(db, H(db), { labs: createLabs({ url: stackUrl + '/', token: 'ptk_test' }) }));
+  const gated = await listen(createApp(db, H(db), { auth: createAuth({ password: 'pw' }), labs: createLabs({ url: stackUrl, token: 'ptk_test' }) }));
+  const dead = await listen(createApp(db, H(db), { labs: createLabs({ url: 'http://127.0.0.1:1', token: 'ptk_test' }) }));
+  try {
+    const offCall = caller(`http://127.0.0.1:${off.address().port}`);
+    assert.deepEqual((await offCall('GET', '/api/labs')).body, { available: false });
+    assert.equal((await offCall('POST', '/api/labs/feedback', { text: 'hello' })).status, 503);
+    assert.deepEqual((await caller(`http://127.0.0.1:${dead.address().port}`)('GET', '/api/labs')).body, { available: false }, 'an unreachable Easier Stack leaves the app working');
+    assert.equal(seen.length, 0);
+
+    const call = caller(`http://127.0.0.1:${on.address().port}`);
+    const view = (await call('GET', '/api/labs')).body;
+    assert.equal(view.available, true);
+    assert.equal(view.flags['board-view'], true);
+    assert.equal(view.suggestions[0].title, 'Board view');
+
+    assert.equal((await call('POST', '/api/labs/feedback', { kind: 'bug', text: '  Sorting is wrong  ', subject: 'someone-else', extra: 'x' })).status, 200);
+    const sent = seen.find(s => s.op === 'feedback');
+    assert.equal(sent.auth, 'Bearer ptk_test');
+    assert.deepEqual(sent.body, { subject: 'owner', kind: 'bug', text: 'Sorting is wrong', context: { app: 'web' } }, 'only the typed words go out, and the browser cannot choose the subject');
+    assert.equal((await call('POST', '/api/labs/feedback', { text: 'again' })).status, 429);
+
+    for (const [path, body] of [['/api/labs/feedback', { text: '' }], ['/api/labs/feedback', { text: 'x'.repeat(4001) }], ['/api/labs/suggestions', {}],
+      ['/api/labs/vote', { itemId: 'a b', on: true }], ['/api/labs/vote', { itemId: 'lit_1' }], ['/api/labs/opt', { flag: 'Bad Flag', on: true }], ['/api/labs/changes/a%20b/accept', {}]]) {
+      const before = seen.length;
+      assert.equal((await call('POST', path, body)).status, 400, path);
+      assert.equal(seen.length, before, `${path} was refused before leaving the server`);
+    }
+    await call('POST', '/api/labs/vote', { itemId: 'lit_1', on: false });
+    await call('POST', '/api/labs/opt', { flag: 'board-view', on: true });
+    await call('POST', '/api/labs/settings', { settings: { theme: 'console' } });
+    await call('POST', '/api/labs/changes/lch_1/revert');
+    await call('POST', '/api/labs/used', { flags: ['board-view'] });
+    assert.deepEqual(seen.slice(-5).map(s => [s.op, s.body]), [
+      ['vote', { subject: 'owner', itemId: 'lit_1', on: false }], ['opt', { subject: 'owner', flag: 'board-view', on: true }],
+      ['settings', { subject: 'owner', settings: { theme: 'console' } }], ['revert', { subject: 'owner', changeId: 'lch_1' }],
+      ['state', { subject: 'owner', used: ['board-view'] }]]);
+
+    const locked = caller(`http://127.0.0.1:${gated.address().port}`);
+    assert.equal((await locked('GET', '/api/labs')).status, 401);
+    assert.equal((await locked('POST', '/api/labs/feedback', { text: 'no login' })).status, 401);
+  } finally { for (const s of [off, on, gated, dead, stack]) s.close(); }
+});

@@ -195,6 +195,7 @@ const api = (m, u, b) => fetch(u, { method:m, headers:{'content-type':'applicati
   .then(async r => { const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
 
 let TREE = [], INBOX = [], SEL = null, FILTER = 'all', PANEL = 'inbox', MODES = [], MODE = '', VIEW = 'outline', BYMODE = {};
+let LABS = { available: false };
 const $ = s => document.querySelector(s);
 const today = () => new Date().toLocaleDateString('sv');
 const weekOut = () => new Date(Date.now() + 7*86400e3).toISOString().slice(0,10);
@@ -396,6 +397,7 @@ function findSiblings(n) { return n.parent_id ? findNode(n.parent_id).children :
 function select(id, panel = 'detail', doRender = true) { SEL = id; PANEL = panel; if (doRender) { renderOutline(); } renderPanel(); }
 
 function renderPanel() {
+  if (PANEL === 'labs' && !LABS.available) PANEL = 'inbox';
   const p = $('#panel'); p.innerHTML = '';
   const tabs = el('div'); tabs.style.cssText = 'display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap';
   const mk = (k, label) => { const b = el('button'); b.innerHTML = label; if (PANEL === k) b.classList.add('primary'); b.onclick = () => { PANEL = k; renderPanel(); }; tabs.appendChild(b); };
@@ -406,8 +408,9 @@ function renderPanel() {
   mk('digest', 'Digest');
   mk('calendar', 'Calendar');
   mk('activity', 'Activity');
+  if (LABS.available) mk('labs', `Labs${LABS.pending.length ? `<span class="badge">${LABS.pending.length}</span>` : ''}`);
   p.appendChild(tabs);
-  ({ inbox: renderInbox, review: renderReview, detail: renderDetail, digest: renderDigest, activity: renderActivity, calendar: renderCalendar })[PANEL](p);
+  ({ inbox: renderInbox, review: renderReview, detail: renderDetail, digest: renderDigest, activity: renderActivity, calendar: renderCalendar, labs: renderLabs })[PANEL](p);
 }
 const yourTurn = n => n.assignee === 'shared' && n.ai_status === 'done' && n.state !== 'done';
 function countReview() { let c = 0; (function walk(l){ for (const n of l) { if (n.state === 'review' || yourTurn(n)) c++; walk(n.children); } })(TREE); return c; }
@@ -586,6 +589,99 @@ function renderBatch(root) {
   root.appendChild(wrap);
 }
 
+// ---------- Labs and feedback (Easier Labs) ----------
+// Features to try, feedback, suggestions, and changes made from that feedback.
+// The tab appears only when the server has Labs set up.
+const SETTING_NAMES = { theme: 'Theme', default_filter: 'Opening filter', default_view: 'Opening view', default_panel: 'Opening panel' };
+const VIEWS = ['outline', 'batch'], PANELS = ['inbox', 'review', 'detail', 'digest', 'calendar', 'activity'], THEMES = ['console', 'light'];
+/** True when a Labs feature is on. Reports the use, so unused features can be retired. */
+function flag(key) {
+  const on = !!(LABS.available && LABS.flags[key]);
+  if (on && !flag.seen.has(key)) { flag.seen.add(key); api('POST', '/api/labs/used', { flags: [key] }).catch(() => {}); }
+  return on;
+}
+flag.seen = new Set();
+
+// Settings this app reads. Anything else in the reply is ignored.
+function applyLabsSettings(first) {
+  const s = LABS.settings || {};
+  if (THEMES.includes(s.theme)) { document.body.dataset.theme = s.theme; try { localStorage.setItem('theme', s.theme); } catch {} }
+  if (!first) return;
+  const filters = [...$('#filter').options].map(o => o.value);
+  if (filters.includes(s.default_filter)) { FILTER = s.default_filter; $('#filter').value = FILTER; }
+  if (VIEWS.includes(s.default_view)) { VIEW = s.default_view; $('#viewToggle').textContent = VIEW === 'outline' ? 'Batch by mode' : 'Outline'; }
+  if (PANELS.includes(s.default_panel)) PANEL = s.default_panel;
+}
+async function loadLabs(first = false) {
+  try { LABS = await api('GET', '/api/labs'); } catch { LABS = { available: false }; }
+  if (LABS.available) applyLabsSettings(first);
+  else if (PANEL === 'labs') PANEL = 'inbox';
+}
+const labsDo = (m, u, b) => api(m, u, b).then(() => loadLabs()).then(() => { renderOutline(); renderPanel(); }).catch(e => alert(e.message));
+
+function describeChange(c) {
+  if (c.kind === 'flag') return `Turn on “${(LABS.labs.find(f => f.key === c.flag) || { title: c.flag }).title}”`;
+  return Object.entries(c.settings || {}).map(([k, v]) => `${SETTING_NAMES[k] || k}: ${v === null ? 'back to default' : v}`).join(', ');
+}
+function renderLabs(p) {
+  const card = (c, buttons) => {
+    const d = el('div', 'card');
+    d.innerHTML = `<div class="t">${esc(describeChange(c))}</div><div>${esc(c.reason)}</div>`;
+    const a = el('div', 'actions');
+    for (const [label, cls, fn] of buttons) { const b = el('button', cls); b.textContent = label; b.onclick = fn; a.appendChild(b); }
+    d.appendChild(a); return d;
+  };
+  if (LABS.pending.length) {
+    p.appendChild(h2('Changes waiting for you'));
+    for (const c of LABS.pending) p.appendChild(card(c, [
+      ['Accept', 'primary', () => labsDo('POST', `/api/labs/changes/${c.id}/accept`)],
+      ['Decline', '', () => labsDo('POST', `/api/labs/changes/${c.id}/decline`)]]));
+  }
+  if (LABS.labs.length) {
+    p.appendChild(h2('Try something new'));
+    for (const f of LABS.labs) {
+      const row = el('label', 'card'); row.style.cssText = 'display:flex;gap:10px;align-items:flex-start;cursor:pointer';
+      const box = el('input'); box.type = 'checkbox'; box.checked = f.on;
+      box.onchange = () => labsDo('POST', '/api/labs/opt', { flag: f.key, on: box.checked });
+      const text = el('div'); text.innerHTML = `<div class="t">${esc(f.title)}${f.forYou ? ' · made for you' : ''}</div><div>${esc(f.description)}</div>`;
+      row.append(box, text); p.appendChild(row);
+    }
+  }
+  if (LABS.changes.length) {
+    p.appendChild(h2('Changes made from your feedback'));
+    for (const c of LABS.changes) p.appendChild(card(c, [['Undo', '', () => labsDo('POST', `/api/labs/changes/${c.id}/revert`)]]));
+  }
+
+  p.appendChild(h2('Tell us what to change'));
+  const kind = el('select'); kind.id = 'labsKind';
+  for (const [v, t] of [['feedback', 'An idea'], ['bug', 'A problem']]) { const o = el('option'); o.value = v; o.textContent = t; kind.appendChild(o); }
+  const ta = el('textarea'); ta.id = 'labsText'; ta.rows = 4; ta.maxLength = 4000; ta.placeholder = 'What should change?'; ta.style.cssText = 'width:100%;box-sizing:border-box;margin:8px 0';
+  const send = el('button', 'primary'); send.id = 'labsSend'; send.textContent = 'Send';
+  send.onclick = () => { if (ta.value.trim()) labsDo('POST', '/api/labs/feedback', { kind: kind.value, text: ta.value }); };
+  p.append(kind, ta, send);
+  p.appendChild(em('Sends only what you type here. Nothing from your outline is attached.'));
+
+  const replies = LABS.sent.filter(x => x.reply);
+  if (replies.length) { p.appendChild(h2('Replies')); for (const r of replies) p.appendChild(em(r.reply)); }
+
+  p.appendChild(h2('Suggestions'));
+  const row = el('div'); row.style.cssText = 'display:flex;gap:6px;margin-bottom:8px';
+  const title = el('input'); title.id = 'labsSuggest'; title.maxLength = 120; title.placeholder = 'Suggest something'; title.style.flex = '1';
+  const add = el('button'); add.textContent = 'Add';
+  add.onclick = () => { if (title.value.trim()) labsDo('POST', '/api/labs/suggestions', { title: title.value }); };
+  row.append(title, add); p.appendChild(row);
+  const STATUS = { planned: 'Planned', in_progress: 'In progress', shipped: 'Done' };
+  for (const g of LABS.suggestions) {
+    const c = el('div', 'card'); c.style.cssText = 'display:flex;gap:10px;align-items:flex-start';
+    const v = el('button', g.voted ? 'primary' : ''); v.textContent = g.votes; v.title = g.voted ? 'Remove your vote' : 'Vote';
+    v.setAttribute('aria-pressed', String(g.voted));
+    v.onclick = () => labsDo('POST', '/api/labs/vote', { itemId: g.id, on: !g.voted });
+    const text = el('div'); text.innerHTML = `<div class="t">${esc(g.title)}${STATUS[g.status] ? ` · ${STATUS[g.status]}` : ''}</div>${g.reply ? `<div>${esc(g.reply)}</div>` : ''}`;
+    c.append(v, text); p.appendChild(c);
+  }
+  if (!LABS.suggestions.length) p.appendChild(em('None yet.'));
+}
+
 // ---------- Theme ----------
 (function(){ let t = 'console'; try { t = localStorage.getItem('theme') || 'console'; } catch {} document.body.dataset.theme = t; })();
 document.querySelectorAll('#rail i[data-go]').forEach(i => i.onclick = () => {
@@ -593,7 +689,11 @@ document.querySelectorAll('#rail i[data-go]').forEach(i => i.onclick = () => {
   if (go === 'agents') { PANEL = 'activity'; renderPanel(); return; }
   if (VIEW !== go) { VIEW = go; $('#viewToggle').textContent = VIEW === 'outline' ? 'Batch by mode' : 'Outline'; refresh(); }
 });
-$('#theme').onclick = () => { const t = document.body.dataset.theme === 'console' ? 'light' : 'console'; document.body.dataset.theme = t; try { localStorage.setItem('theme', t); } catch {} };
+$('#theme').onclick = () => {
+  const t = document.body.dataset.theme === 'console' ? 'light' : 'console'; document.body.dataset.theme = t; try { localStorage.setItem('theme', t); } catch {}
+  // Keep the choice with the rest of the Labs settings, when the project has a theme setting.
+  if (LABS.available && LABS.settingsSchema?.theme) api('POST', '/api/labs/settings', { settings: { theme: t } }).then(() => { LABS.settings.theme = t; }).catch(() => {});
+};
 
 // ---------- Header ----------
 $('#modeFilter').onchange = e => { MODE = e.target.value; renderOutline(); };
@@ -613,8 +713,9 @@ function h2(t) { const e = el('h2'); e.textContent = t; return e; }
 function em(t) { const e = el('p','empty'); e.textContent = t; return e; }
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
 
-refresh();
-setInterval(() => { if (document.activeElement?.classList.contains('title')) return; refresh(); }, 8000);
+loadLabs(true).then(refresh);
+setInterval(() => { if (document.activeElement?.classList.contains('title')) return; if (PANEL === 'labs' && document.activeElement?.closest('#panel')) return; refresh(); }, 8000);
+setInterval(() => { if (!document.hidden && !(PANEL === 'labs' && document.activeElement?.closest('#panel'))) loadLabs().then(renderPanel); }, 300000);
 </script>
 </body>
 </html>
