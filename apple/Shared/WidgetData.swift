@@ -47,9 +47,6 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var truncated: Int = 0
     /// How the app lays the outline out: "list" or "console" (chosen in the nav or the menu). Nil from an older app.
     var display: String? = nil
-    /// The app's Console tile shape: "rounded" or "rectangle" ("tessellation" in data from
-    /// older versions, drawn the same as "rectangle").
-    var tileShape: String? = nil
     /// The color scheme draws the app dark whatever the system setting (a palette with a dark page).
     var darkTheme: Bool? = nil
     /// The palette's page color, as hex. Nil: the system's (custom colors, or an older app).

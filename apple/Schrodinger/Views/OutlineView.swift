@@ -433,7 +433,6 @@ struct OutlineView: View {
             // the steps after the logo come and go). Not over the xylophone's keys.
             if !harp {
                 consolePath(path(to: zoomed?.id), zoomed: zoomed, kids: kids)
-                    .padding(.leading, Self.gridIndent)
                     .padding(.top, 6)
                     .padding(.bottom, 10)
                     .zIndex(1)   // read over a page as it inflates, and over the outer level's tiles as they go by
@@ -785,7 +784,7 @@ struct OutlineView: View {
     private var navBlock: some View {
         GeometryReader { geo in
             if geo.size.height > 2 * Self.navBlockPadding {
-                let shape = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20)
+                let shape = UnevenRoundedRectangle(topLeadingRadius: TileNest.tileRadius, bottomLeadingRadius: TileNest.tileRadius)
                 shape.fill(Color.canvas).overlay { shape.fill(Color.ink.opacity(0.1)) }
             }
         }
@@ -1724,7 +1723,6 @@ struct OutlineView: View {
         // the tile itself floats over the grid under the pointer.
         let tiles = Array(items.enumerated())
         let most = tiles.map { Self.childCount(of: $0.element.id, kids: kids) }.max() ?? 0
-        let shape = look.tileShape
         let byID = Dictionary(tiles.map { ($0.element.id, $0) }, uniquingKeysWith: { a, _ in a })
         let baseOrder = tiles.map(\.element.id)
         let order = tileDrag.map { d in d.order.filter { byID[$0] != nil } + baseOrder.filter { !d.order.contains($0) } } ?? baseOrder
@@ -1738,13 +1736,12 @@ struct OutlineView: View {
         // change the tiles' size.
         let room = consoleRoom
         let height = plan.height(filling: room)
-        let corners: [UUID: TileNest.Radii] = page == nil ? [:] : Dictionary(zip(shown, plan.units).map { ($0.element.id, ConsoleDepth.radii($1, page: shape.radii)) }, uniquingKeysWith: { a, _ in a })
         let layout: AnyLayout = page != nil
             ? AnyLayout(ConsolePageLayout(units: plan.units, height: height))
-            : shape == .rectangle ? AnyLayout(ConsolePageLayout(units: plan.units, height: height, gutter: 2)) : AnyLayout(MosaicLayout(room: room))
+            : AnyLayout(MosaicLayout(room: room))
         return layout {
             ForEach(shown, id: \.element.id) { i, n in
-                placedTile(n, fill: tileColor(n, slot: childSlot(n, of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), shape: shape, radii: corners[n.id], page: page, order: baseOrder, most: most)
+                placedTile(n, fill: tileColor(n, slot: childSlot(n, of: pageSlot, index: i)), kids: kids, info: tileInfo(n, kids: kids, files: files, links: links), page: page, order: baseOrder, most: most)
             }
         }
         .animation(.snappy(duration: 0.3), value: tiles.map { Self.childCount(of: $0.element.id, kids: kids) })
@@ -1763,7 +1760,7 @@ struct OutlineView: View {
         }
         .coordinateSpace(name: Self.tileSpace)
         .overlay(alignment: .topLeading) {
-            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(t.element, of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, shape: shape, radii: corners[d.id], page: page) }
+            if let d = tileDrag, let t = byID[d.id] { floatingTile(t.element, fill: tileColor(t.element, slot: childSlot(t.element, of: pageSlot, index: t.offset)), drag: d, kids: kids, info: tileInfo(t.element, kids: kids, files: files, links: links), most: most, page: page) }
         }
         .sensoryFeedback(.selection, trigger: tileDrag?.order)
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.into) { _, new in new != nil }
@@ -1795,13 +1792,13 @@ struct OutlineView: View {
     }
 
     /// A tile in its place in the level: its size for the layout, its frame for drags and the zoom.
-    private func placedTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?, order: [UUID], most: Int) -> some View {
+    private func placedTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo, page: Color?, order: [UUID], most: Int) -> some View {
         let span = tileSpan(n.id, kids: kids, most: most)
         // The dragged tile stays in place (hidden, so its drag goes on) behind its slot.
         let lifted = tileDrag?.id == n.id
-        return consoleTile(n, fill: fill, kids: kids, info: info, span: span, shape: shape, radii: radii, page: page, order: order, most: most)
+        return consoleTile(n, fill: fill, kids: kids, info: info, span: span, page: page, order: order, most: most)
             .opacity(lifted ? 0 : 1)
-            .overlay { if lifted { TileSlot(outline: ConsoleTileShape.outline(radii ?? shape.radii)) } }
+            .overlay { if lifted { TileSlot(outline: AnyShape(ConsoleTile.outline)) } }
             .layoutValue(key: TileSpanKey.self, value: span)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.tileSpace)) } action: { tileFrames[n.id] = $0 }
     }
@@ -1812,7 +1809,7 @@ struct OutlineView: View {
         let steps: [ConsolePath.Step] = trail.dropLast().compactMap { id in
             store.node(id).map { ConsolePath.Step(id: id, title: $0.title, done: $0.isChecked, color: pageColor($0, kids: kids)) }
         }
-        return ConsolePath(steps: steps, go: { id in if !tileGestureActive, id != zoomID { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
+        return ConsolePath(steps: steps, margin: Self.gridIndent, go: { id in if !tileGestureActive, id != zoomID { zoom(to: id) } }, target: tileDrag.flatMap { $0.landing == nil ? $0.path : nil }, placed: { pathFrames[$0] = $1 })
         .sensoryFeedback(.impact(weight: .light), trigger: tileDrag?.path) { _, new in new != nil }
     }
 
@@ -1892,12 +1889,12 @@ struct OutlineView: View {
     }
 
     /// One tile, in its color (`fill`, see `tileColor`). `page`: the color of the zoomed item's page it is on, if any.
-    private func consoleTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, shape: ConsoleTileShape = .rounded, radii: TileNest.Radii? = nil, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
+    private func consoleTile(_ n: Node, fill: Color, kids: [UUID?: [Node]], info: ConsoleTileInfo = ConsoleTileInfo(), span: Int = 1, page: Color? = nil, order: [UUID] = [], most: Int = 0) -> some View {
         let done = n.isChecked
         let grip = hoveredTile == n.id || tileResize?.id == n.id
         let typed = isTyped(n.id)
         let holdsMore = n.due != nil || n.artifact != nil || info.attachments > 0 || info.links > 0
-        let tile = ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, shape: shape, radii: radii, page: page, info: info,
+        let tile = ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: done, ai: n.assignee == .ai, due: n.due, fill: fill, span: span, page: page, info: info,
                         people: peopleDirectory.people(on: n),
                         editor: typed ? AnyView(TileTitleField(node: n, store: store, focused: $focused, editRequest: $editRequest, saveRequest: sel.saveRequest,
                                                                holdsMore: holdsMore, onDone: { endEdit() }, onNew: { addTile(after: n) })) : nil,
@@ -1925,7 +1922,7 @@ struct OutlineView: View {
             }
         }
         // The tile a dragged tile would go into if let go now: ringed, a little bigger.
-        .overlay { if intoTarget == n.id { TileIntoMark(outline: ConsoleTileShape.outline(radii ?? shape.radii), ink: PanelPalette.text(on: fill)).transition(.opacity) } }
+        .overlay { if intoTarget == n.id { TileIntoMark(outline: AnyShape(ConsoleTile.outline), ink: PanelPalette.text(on: fill)).transition(.opacity) } }
         .scaleEffect(intoTarget == n.id ? 1.04 : 1)
         .animation(TileMotion.lift, value: intoTarget == n.id)
         // Drag a tile to put it somewhere else among the tiles or into another (a finger holds a moment first).
@@ -2023,10 +2020,10 @@ struct OutlineView: View {
 
     /// The dragged tile, over the grid: it follows the pointer, lifted (a little bigger, with a shadow), and settles
     /// into its slot when let go.
-    private func floatingTile(_ n: Node, fill: Color, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, shape: ConsoleTileShape, radii: TileNest.Radii?, page: Color?) -> some View {
+    private func floatingTile(_ n: Node, fill: Color, drag d: TileDragState, kids: [UUID?: [Node]], info: ConsoleTileInfo, most: Int, page: Color?) -> some View {
         let frame = d.landing ?? d.start.offsetBy(dx: d.translation.width, dy: d.translation.height)
         return ConsoleTile(title: n.title, count: Self.childCount(of: n.id, kids: kids), done: n.isChecked,
-                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), shape: shape, radii: radii, page: page, info: info,
+                           ai: n.assignee == .ai, due: n.due, fill: fill, span: tileSpan(n.id, kids: kids, most: most), page: page, info: info,
                            people: peopleDirectory.people(on: n))
             .frame(width: frame.width, height: frame.height)
             .scaleEffect(d.lifted ? 1.05 : 1)
@@ -2149,8 +2146,8 @@ struct OutlineView: View {
         }
     }
 
-    /// Tiles here are sized by area, not in grid cells: rectangles, or a zoomed item's page.
-    private var sizedByArea: Bool { zoomID != nil || look.tileShape == .rectangle }
+    /// Tiles here are sized by area, not in grid cells: a zoomed item's page.
+    private var sizedByArea: Bool { zoomID != nil }
     private func tileResizeBegan(_ id: UUID, kids: [UUID?: [Node]], most: Int) {
         guard tileDrag == nil, tileResize == nil, let start = tileFrames[id] else { return }
         let span = tileSpan(id, kids: kids, most: most), weight = tileWeight(id)

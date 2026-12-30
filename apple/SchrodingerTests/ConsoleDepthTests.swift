@@ -111,13 +111,4 @@ final class ConsoleDepthTests: XCTestCase {
         }
         XCTAssertEqual(ConsoleDepth.colorSlot(parent: 3, index: 5, colors: 1), 3)
     }
-
-    /// Pieces in the corners of the page follow its curve; the rest have small corners.
-    func testCorners() {
-        let page = TileNest.Radii(topLeading: 22, bottomLeading: 4, bottomTrailing: 22, topTrailing: 4)
-        let whole = ConsoleDepth.radii(CGRect(x: 0, y: 0, width: 1, height: 1), page: page)
-        XCTAssertEqual(whole.topLeading, 14)
-        XCTAssertEqual(whole.topTrailing, ConsoleDepth.pieceRadius)
-        XCTAssertEqual(ConsoleDepth.radii(CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2), page: page).topLeading, ConsoleDepth.pieceRadius)
-    }
 }

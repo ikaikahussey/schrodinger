@@ -1120,15 +1120,6 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(Treemap.layout([], in: rect), [])
     }
 
-    /// Rectangle and Tessellation are one shape now; either saved choice is read as Rectangle.
-    func testSavedTileShape() {
-        XCTAssertEqual(ConsoleTileShape.allCases, [.rounded, .rectangle])
-        XCTAssertEqual(ConsoleTileShape(saved: "tessellation"), .rectangle)
-        XCTAssertEqual(ConsoleTileShape(saved: "rectangle"), .rectangle)
-        XCTAssertEqual(ConsoleTileShape(saved: "rounded"), .rounded)
-        XCTAssertEqual(ConsoleTileShape(saved: nil), .rounded)
-    }
-
     /// The corner "OK" is there whenever an item is open or being typed in, and only then.
     func testOKShowsWheneverAnItemIsOpen() {
         let id = UUID()
